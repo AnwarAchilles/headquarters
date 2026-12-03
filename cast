@@ -74,24 +74,104 @@ use Headquarters\Echoes;
 use Headquarters\Auth;
 
 /**
- * C O M M A N D S
- *   php cast                    the short list
- *   php cast <command> --help   everything about one command
- * Every command is registered with hq_command(): its summary (the list), usage, options and notes (--help).
- * group: main (the list) · dev (the list, under "Developer") · hidden (used by start / AI clients, not listed)
+ * C O M M A N D S: plain Chanter::cast('name --spells', fn, 'summary'), and `php cast` shows Rune's list.
+ * `php cast <command> --help` prints the usage, options and notes from HQ_HELP (hq_help() at the top of a cast).
  */
-$GLOBALS['HQ_COMMANDS'] = [];
+$GLOBALS['HQ_HELP'] = [
+  'setup' => [
+    'usage' => [
+      'php cast setup' => 'asks for what is missing',
+      'php cast setup --domain=hq.example.com' => 'use (or switch to) this domain',
+      'php cast setup --relogin' => 'sign in to Cloudflare again (wrong zone picked)',
+      'php cast setup --local' => 'no public address: this computer only',
+    ],
+    'options' => [
+      '--domain=<host>' => 'the public address, e.g. hq.example.com',
+      '--password=<text>' => 'the owner password (8+ characters)',
+      '--relogin' => 'open the Cloudflare login again',
+      '--local' => 'forget the domain',
+      '--yes' => 'no questions: keep what is saved',
+    ],
+    'notes' => [
+      'The domain must be on Cloudflare (nameservers changed at your registrar, zone Active).',
+      'One Cloudflare login covers one zone and is shared with other projects (orphic):',
+      'setup keeps the other login as ~/.cloudflared/cert-<zone>.pem and swaps it back when needed.',
+      'Setup creates the tunnel and the DNS record; php cast start only runs them.',
+    ],
+  ],
+  'start' => [
+    'usage' => [
+      'php cast start' => 'server + the domain from setup (each in its own window)',
+      'php cast start --local' => 'server only, this computer',
+      'php cast start --quick' => 'server + a temporary *.trycloudflare.com address',
+    ],
+    'options' => [
+      '--local' => 'no public address this time',
+      '--quick' => 'temporary address, no domain or login needed',
+      '--port=<n>' => 'another port (default 8000, remembered)',
+    ],
+    'notes' => [
+      'Dashboard: http://127.0.0.1:<port> (this computer only). MCP: <address>/mcp.',
+      'Close the windows to stop. Something wrong? php cast doctor',
+    ],
+  ],
+  'doctor' => [
+    'usage' => [
+      'php cast doctor' => 'this computer, the domain and the MCP endpoint',
+      'php cast doctor --domain=hq.example.com' => 'check another address',
+    ],
+    'options' => [
+      '--domain=<host>' => 'the address to check (default: the one from setup)',
+    ],
+    'notes' => [
+      'Every ✕ comes with the command that fixes it. Run doctor again after the fix.',
+    ],
+  ],
+  'connect' => [
+    'usage' => [
+      'php cast connect' => 'the address and the steps for each client',
+    ],
+    'notes' => [
+      'After connecting, say in a chat: "pakai profile dari Headquarters".',
+    ],
+  ],
+  'password' => [
+    'usage' => [
+      'php cast password' => 'show the state, or set it (asks)',
+      'php cast password --set=<text>' => 'set or change it (signs every client out)',
+      'php cast password --signout' => 'sign every AI client out',
+      'php cast password --off' => 'remove it: the public address is OPEN',
+    ],
+    'notes' => [
+      'This computer (http://127.0.0.1) never asks for it.',
+    ],
+  ],
+  'profiles' => [
+    'usage' => [
+      'php cast profiles' => 'the list',
+      'php cast profiles --examples' => 'add the example profiles (storage/examples)',
+    ],
+    'options' => [
+      '--examples' => 'add the examples that are missing',
+      '--force' => 'with --examples: overwrite them',
+    ],
+  ],
+  'build' => [
+    'notes' => [
+      'dist/index.php = src/vessel/exura.{css,js} + src/index.*',
+      'dist/api.php = src/vessel/exura.php + src/api.php',
+    ],
+  ],
+  'lint' => [
+    'notes' => [
+      'php -l for PHP, node --check for JS (skipped without Node.js).',
+    ],
+  ],
+];
 
-function hq_command(string $name, array $about, callable $run): void
+function hq_title(string $what): void
 {
-  $GLOBALS['HQ_COMMANDS'][$name] = $about + ['group' => 'main', 'usage' => [], 'options' => [], 'notes' => []];
-  Chanter::cast($name, function () use ($name, $run) {
-    if (Chanter::spell('help')) {
-      hq_help($name);
-      return;
-    }
-    $run();
-  }, $about['summary']);
+  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} $what{{nl}}{{nl}}");
 }
 
 /** The value of --key=value, or null (a bare --key gives null too). */
@@ -101,51 +181,31 @@ function hq_opt(string $key): ?string
   return is_string($v) && $v !== '' ? $v : null;
 }
 
-function hq_title(string $what): void
+/** --help: print the details of a command and tell the cast to stop. */
+function hq_help(string $name): bool
 {
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} $what{{nl}}{{nl}}");
-}
-
-function hq_help(string $name): void
-{
-  $c = $GLOBALS['HQ_COMMANDS'][$name];
-  hq_title(strtoupper($name));
-  Whisper::echo(" {$c['summary']}{{nl}}");
-  if ($c['usage']) {
-    Whisper::echo("{{nl}} {{color-info}}Usage{{color-end}}{{nl}}");
-    foreach ($c['usage'] as $line => $what) {
-      Whisper::echo('   ' . str_pad($line, 48) . "{{color-secondary}}$what{{color-end}}{{nl}}");
-    }
+  if (!Chanter::spell('help')) {
+    return false;
   }
-  if ($c['options']) {
-    Whisper::echo("{{nl}} {{color-info}}Options{{color-end}}{{nl}}");
-    foreach ($c['options'] as $flag => $what) {
-      Whisper::echo('   ' . str_pad($flag, 22) . "{{color-secondary}}$what{{color-end}}{{nl}}");
+  $c = $GLOBALS['HQ_HELP'][$name] + ['usage' => [], 'options' => [], 'notes' => []];
+  hq_title(strtoupper($name));
+  foreach (['usage' => 'Usage', 'options' => 'Options'] as $key => $label) {
+    if ($c[$key]) {
+      Whisper::echo(" {{color-info}}$label{{color-end}}{{nl}}");
+      foreach ($c[$key] as $left => $what) {
+        Whisper::echo('   ' . str_pad($left, $key === 'usage' ? 48 : 22) . "{{color-secondary}}$what{{color-end}}{{nl}}");
+      }
+      Whisper::echo('{{nl}}');
     }
   }
   if ($c['notes']) {
-    Whisper::echo("{{nl}} {{color-info}}Notes{{color-end}}{{nl}}");
+    Whisper::echo(" {{color-info}}Notes{{color-end}}{{nl}}");
     foreach ($c['notes'] as $note) {
       Whisper::echo("   {{color-secondary}}$note{{color-end}}{{nl}}");
     }
   }
+  return true;
 }
-
-// `php cast` (and `php cast --help`): the short list instead of Rune's main hall
-Chanter::cast('rune', function () {
-  hq_title('v' . Headquarters::VERSION . ' {{color-secondary}}management for multiple AI agents{{color-end}}');
-  foreach (['main' => '', 'dev' => 'Developer'] as $group => $label) {
-    if ($label) {
-      Whisper::echo("{{nl}} {{color-secondary}}$label{{color-end}}{{nl}}");
-    }
-    foreach ($GLOBALS['HQ_COMMANDS'] as $name => $c) {
-      if ($c['group'] === $group) {
-        Whisper::echo(' {{color-info}}php cast ' . str_pad($name, 10) . "{{color-end}}{$c['summary']}{{nl}}");
-      }
-    }
-  }
-  Whisper::echo("{{nl}} {{color-secondary}}Details of one command:{{color-end}} php cast <command> --help{{nl}}");
-}, 'The list of commands');
 
 /* ─────────────────────────── shared helpers ─────────────────────────── */
 
@@ -408,28 +468,10 @@ function hq_http_hint(array $r): string
 
 /* ═══════════════════════════ S E T U P ═══════════════════════════ */
 
-hq_command('setup', [
-  'summary' => 'Set up the domain, the Cloudflare login and the owner password (also to change them)',
-  'usage' => [
-    'php cast setup' => 'asks for what is missing',
-    'php cast setup --domain=hq.example.com' => 'use (or switch to) this domain',
-    'php cast setup --relogin' => 'sign in to Cloudflare again (wrong zone picked)',
-    'php cast setup --local' => 'no public address: this computer only',
-  ],
-  'options' => [
-    '--domain=<host>' => 'the public address, e.g. hq.example.com',
-    '--password=<text>' => 'the owner password (8+ characters)',
-    '--relogin' => 'open the Cloudflare login again',
-    '--local' => 'forget the domain',
-    '--yes' => 'no questions: keep what is saved',
-  ],
-  'notes' => [
-    'The domain must be on Cloudflare (nameservers changed at your registrar, zone Active).',
-    'One Cloudflare login covers one zone and is shared with other projects (orphic):',
-    'setup keeps the other login as ~/.cloudflared/cert-<zone>.pem and swaps it back when needed.',
-    'Setup creates the tunnel and the DNS record; php cast start only runs them.',
-  ],
-], function () {
+Chanter::cast('setup --domain --password --relogin --local --yes', function () {
+  if (hq_help('setup')) {
+    return;
+  }
   $yes = (bool) Chanter::spell('yes');
   $ask = function (string $question, string $default = '') use ($yes) {
     if ($yes) {
@@ -517,27 +559,14 @@ hq_command('setup', [
     : " {{color-warning}}!{{color-end}} Password    {{color-secondary}}none — anyone with the address can read your profiles: php cast password{{color-end}}{{nl}}");
 
   Whisper::echo("{{nl}} {{color-info}}Next{{color-end}}  php cast start  →  php cast doctor  →  php cast connect{{nl}}");
-});
+}, 'Domain, Cloudflare login, tunnel, password');
 
 /* ═══════════════════════════ S T A R T ═══════════════════════════ */
 
-hq_command('start', [
-  'summary' => 'Run Headquarters: dashboard + MCP, and the public address when a domain is set',
-  'usage' => [
-    'php cast start' => 'server + the domain from setup (each in its own window)',
-    'php cast start --local' => 'server only, this computer',
-    'php cast start --quick' => 'server + a temporary *.trycloudflare.com address',
-  ],
-  'options' => [
-    '--local' => 'no public address this time',
-    '--quick' => 'temporary address, no domain or login needed',
-    '--port=<n>' => 'another port (default 8000, remembered)',
-  ],
-  'notes' => [
-    'Dashboard: http://127.0.0.1:<port> (this computer only). MCP: <address>/mcp.',
-    'Close the windows to stop. Something wrong? php cast doctor',
-  ],
-], function () {
+Chanter::cast('start --local --quick --port', function () {
+  if (hq_help('start')) {
+    return;
+  }
   $saved = hq_saved();
   $port = (int) (hq_opt('port') ?? $saved['port']);
   $domain = $saved['domain'];
@@ -586,10 +615,10 @@ hq_command('start', [
     Whisper::echo(" {{color-success}}✓{{color-end}} MCP         https://$domain/mcp{{nl}}");
   }
   Whisper::echo("{{nl}} {{color-secondary}}Close the windows to stop · check: php cast doctor · connect an AI: php cast connect{{color-end}}{{nl}}");
-});
+}, 'Run the dashboard + MCP (+ the tunnel)');
 
 // hidden: the two windows of start
-hq_command('serve', ['summary' => 'The server window of start', 'group' => 'hidden'], function () {
+Chanter::cast('serve --port --url', function () {
   $port = (int) (hq_opt('port') ?? hq_saved()['port']);
   $url = "http://127.0.0.1:$port";
   // the public address (domain) is what links handed to MCP clients should use
@@ -601,9 +630,9 @@ hq_command('serve', ['summary' => 'The server window of start', 'group' => 'hidd
   hq_title('SERVER {{color-secondary}}v' . Headquarters::VERSION . '{{color-end}}');
   Whisper::echo(" Dashboard  $url{{nl}} MCP        " . Headquarters::url() . "/mcp{{nl}} {{color-secondary}}Stop: Ctrl+C or close this window{{color-end}}{{nl}}{{nl}}");
   passthru(implode(' ', [escapeshellarg(PHP_BINARY), "-S 127.0.0.1:$port", '-t ' . escapeshellarg(__DIR__ . '/dist'), escapeshellarg(__DIR__ . '/dist/index.php')]));
-});
+}, 'The server (start opens it)');
 
-hq_command('tunnel', ['summary' => 'The tunnel window of start', 'group' => 'hidden'], function () {
+Chanter::cast('tunnel --port --name', function () {
   $port = (int) (hq_opt('port') ?? hq_saved()['port']);
   $bin = hq_cloudflared();
   if (!$bin) {
@@ -618,19 +647,14 @@ hq_command('tunnel', ['summary' => 'The tunnel window of start', 'group' => 'hid
     Whisper::echo(" {{color-secondary}}Your address is the https://*.trycloudflare.com line below; MCP = <address>/mcp{{color-end}}{{nl}}{{nl}}");
     passthru(escapeshellarg($bin) . " tunnel --no-autoupdate --url $origin");
   }
-});
+}, 'The tunnel (start opens it)');
 
 /* ═══════════════════════════ D O C T O R ═══════════════════════════ */
 
-hq_command('doctor', [
-  'summary' => 'Check everything and say how to fix what is wrong',
-  'usage' => [
-    'php cast doctor' => 'this computer, the domain and the MCP endpoint',
-    'php cast doctor --domain=hq.example.com' => 'check another address',
-  ],
-  'options' => ['--domain=<host>' => 'the address to check (default: the one from setup)'],
-  'notes' => ['Every ✕ comes with the command that fixes it. Run doctor again after the fix.'],
-], function () {
+Chanter::cast('doctor --domain', function () {
+  if (hq_help('doctor')) {
+    return;
+  }
   $saved = hq_saved();
   $port = $saved['port'];
   $domain = hq_clean_domain(hq_opt('domain') ?? (string) $saved['domain']);
@@ -710,15 +734,14 @@ hq_command('doctor', [
   Whisper::echo("{{nl}}" . ($problems
     ? " {{color-danger}}$problems problem(s){{color-end}} — do the → lines, then php cast doctor again{{nl}}"
     : " {{color-success}}Ready.{{color-end}} Connect an AI: php cast connect{{nl}}"));
-});
+}, 'Check everything, show the fix');
 
 /* ═══════════════════════════ C O N N E C T ═══════════════════════════ */
 
-hq_command('connect', [
-  'summary' => 'How to connect an AI (Claude.ai, Claude Code, Claude Desktop)',
-  'usage' => ['php cast connect' => 'the address and the steps for each client'],
-  'notes' => ['After connecting, say in a chat: "pakai profile dari Headquarters".'],
-], function () {
+Chanter::cast('connect', function () {
+  if (hq_help('connect')) {
+    return;
+  }
   $saved = hq_saved();
   $local = "http://127.0.0.1:{$saved['port']}/mcp";
   $public = $saved['domain'] ? "https://{$saved['domain']}/mcp" : null;
@@ -731,10 +754,10 @@ hq_command('connect', [
   Whisper::echo("{{nl}} {{color-info}}Claude Desktop, Cursor{{color-end}} {{color-secondary}}(stdio, this computer){{color-end}}{{nl}}");
   echo json_encode(['mcpServers' => ['headquarters' => ['command' => PHP_BINARY, 'args' => [__FILE__, 'mcp']]]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
   Whisper::echo("{{nl}} {{color-secondary}}Then in a chat: \"pakai profile dari Headquarters\"{{color-end}}{{nl}}");
-});
+}, 'How to connect an AI to the MCP');
 
 // hidden: the stdio MCP server an AI client starts (php cast connect prints its configuration)
-hq_command('mcp', ['summary' => 'MCP over stdio (started by an AI client)', 'group' => 'hidden'], function () {
+Chanter::cast('mcp', function () {
   // stdout belongs to the protocol: one JSON-RPC message per line; notes go to stderr
   McpServer::logger(fn($m) => fwrite(STDERR, '[headquarters-mcp] ' . $m . PHP_EOL));
   McpServer::log('Headquarters MCP ' . Headquarters::VERSION . ' ready on stdio');
@@ -751,20 +774,14 @@ hq_command('mcp', ['summary' => 'MCP over stdio (started by an AI client)', 'gro
     }
   }
   exit(0); // the client closed stdin: leave quietly, without the footer on stdout
-});
+}, 'MCP over stdio (for AI clients)');
 
 /* ═══════════════════════════ P A S S W O R D ═══════════════════════════ */
 
-hq_command('password', [
-  'summary' => 'The owner password AI clients sign in with on the public address',
-  'usage' => [
-    'php cast password' => 'show the state, or set it (asks)',
-    'php cast password --set=<text>' => 'set or change it (signs every client out)',
-    'php cast password --signout' => 'sign every AI client out',
-    'php cast password --off' => 'remove it: the public address is OPEN',
-  ],
-  'notes' => ['This computer (http://127.0.0.1) never asks for it.'],
-], function () {
+Chanter::cast('password --set --signout --off', function () {
+  if (hq_help('password')) {
+    return;
+  }
   $set = hq_opt('set');
   if ($set === null && !Auth::enabled() && !Chanter::spell('off') && !Chanter::spell('signout')) {
     $set = trim((string) Whisper::call(' New owner password (8+ characters, empty = cancel): '));
@@ -791,18 +808,14 @@ hq_command('password', [
   hq_title('PASSWORD');
   Whisper::echo(' ' . ($a['enabled'] ? '{{color-success}}on{{color-end}}' : '{{color-warning}}off — the public address is open{{color-end}}')
     . " {{color-secondary}}· {$a['clients']} client(s)" . ($a['names'] ? ' (' . implode(', ', $a['names']) . ')' : '') . " · {$a['tokens']} signed in{{color-end}}{{nl}}");
-});
+}, 'Owner password for the AI sign-in');
 
 /* ═══════════════════════════ P R O F I L E S ═══════════════════════════ */
 
-hq_command('profiles', [
-  'summary' => 'List the agent profiles (add and edit them on the dashboard)',
-  'usage' => [
-    'php cast profiles' => 'the list',
-    'php cast profiles --examples' => 'add the example profiles (storage/examples)',
-  ],
-  'options' => ['--examples' => 'add the examples that are missing', '--force' => 'with --examples: overwrite them'],
-], function () {
+Chanter::cast('profiles --examples --force', function () {
+  if (hq_help('profiles')) {
+    return;
+  }
   if (Chanter::spell('examples')) {
     foreach (glob(__DIR__ . '/storage/examples/*.json') ?: [] as $file) {
       $p = json_decode((string) file_get_contents($file), true) ?: [];
@@ -824,15 +837,14 @@ hq_command('profiles', [
     $state = $p['active'] ? '{{color-success}}●{{color-end}}' : '{{color-secondary}}○{{color-end}}';
     Whisper::echo(" $state {{color-info}}" . str_pad($p['id'], 20) . "{{color-end}}{$p['name']}{{color-secondary}}" . ($p['role'] ? " — {$p['role']}" : '') . "{{color-end}}{{nl}}");
   }
-});
+}, 'List the agent profiles');
 
 /* ═══════════════════════════ D E V E L O P E R ═══════════════════════════ */
 
-hq_command('build', [
-  'summary' => 'Bundle src/ into dist/ (after editing the dashboard or the API)',
-  'group' => 'dev',
-  'notes' => ['dist/index.php = src/vessel/exura.{css,js} + src/index.*', 'dist/api.php = src/vessel/exura.php + src/api.php'],
-], function () {
+Chanter::cast('build', function () {
+  if (hq_help('build')) {
+    return;
+  }
   Crafter::item('ui', function () {
     Crafter::seed('DIST', __DIR__ . '/dist/index.php');
     Crafter::seed('TYPE', 'plain');
@@ -850,13 +862,12 @@ hq_command('build', [
     Crafter::shard(__DIR__ . '/src/api.php');
   });
   Crafter::spark('api');
-});
+}, 'Bundle src/ into dist/');
 
-hq_command('lint', [
-  'summary' => 'Syntax check of every PHP and JS file',
-  'group' => 'dev',
-  'notes' => ['php -l for PHP, node --check for JS (skipped without Node.js).'],
-], function () {
+Chanter::cast('lint', function () {
+  if (hq_help('lint')) {
+    return;
+  }
   $files = array_merge(
     [__FILE__, __DIR__ . '/src/index.php', __DIR__ . '/src/api.php', __DIR__ . '/dist/index.php', __DIR__ . '/dist/api.php'],
     glob(__DIR__ . '/core/*.php') ?: [], glob(__DIR__ . '/core/*/*.php') ?: [],
@@ -877,7 +888,7 @@ hq_command('lint', [
       : " {{color-success}}✓{{color-end}} {{color-secondary}}$name{{color-end}}{{nl}}");
   }
   Whisper::echo($failed ? "{{nl}}{{color-danger}}$failed file(s) with errors{{color-end}}{{nl}}" : "{{nl}}{{color-success}}All files pass{{color-end}}{{nl}}");
-});
+}, 'Syntax check PHP + JS');
 
 #sentinel-codex
 Chanter::end();

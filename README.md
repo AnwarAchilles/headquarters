@@ -42,7 +42,7 @@ Every chat is a session (`storage/sessions.json`): HTTP clients get an `Mcp-Sess
 
 ## Commands
 
-`php cast` lists them; `php cast <command> --help` shows usage, options and notes.
+`php cast` lists them (Rune's list, with the options); `php cast <command> --help` shows usage and notes.
 
 | Command | What it does |
 | --- | --- |

@@ -7,7 +7,7 @@ Same skeleton as Orphic (`../orphic`, the reference) — keep it: Rune `cast`, E
 ## Layout
 ```
 cast                  every command: setup, start, doctor, connect, password, profiles; dev build, lint; hidden serve/tunnel/mcp.
-                      One hq_command() registry (summary/usage/options/notes) answers `php cast <cmd> --help`
+                      Plain Chanter::cast('name --spells', fn, 'summary') (Rune's list); details in HQ_HELP, hq_help() answers `--help`
 core/ (Headquarters\) Headquarters (paths, url, slug, cut), Echoes, Liberation, Auth, Profile (storage/profiles/<id>.json),
                       Session (storage/sessions.json: every MCP chat), Mcp/{Server, Tools, RpcException}
 src/                  THE WEB — edit here, then `php cast build`:
