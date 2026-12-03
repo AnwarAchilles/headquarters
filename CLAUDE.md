@@ -6,7 +6,8 @@ Same skeleton as Orphic (`../orphic`, the reference) — keep it: Rune `cast`, E
 
 ## Layout
 ```
-cast                  every command (build, serve, start, tunnel, check, setup, mcp, mcp-config, profiles, seed, auth, echoes, lint)
+cast                  every command: setup, start, doctor, connect, password, profiles; dev build, lint; hidden serve/tunnel/mcp.
+                      One hq_command() registry (summary/usage/options/notes) answers `php cast <cmd> --help`
 core/ (Headquarters\) Headquarters (paths, url, slug, cut), Echoes, Liberation, Auth, Profile (storage/profiles/<id>.json),
                       Session (storage/sessions.json: every MCP chat), Mcp/{Server, Tools, RpcException}
 src/                  THE WEB — edit here, then `php cast build`:
@@ -14,10 +15,11 @@ src/                  THE WEB — edit here, then `php cast build`:
   api.php             ExuraPHP routes: mcp, status, profiles/profile, sessions/session
   index.head.html · index.html · index.css · index.js   dashboard: Home (/) + Profiles (/profiles), Exura.router
 dist/                 web root, BUILT (dist/index.php + dist/api.php git-ignored); dist/assets/brand/
-storage/examples/     example profiles (`php cast seed`)
+storage/examples/     example profiles (`php cast profiles --examples`)
 ```
 
 ## Gotchas
+- Cloudflare: cert.pem = one zone (shared with orphic). `setup` reads its zone (API, cached ~/.cloudflared/zones.json), parks other logins as cert-<zone>.pem, and is the only place that creates the tunnel + DNS record; `start` only runs them.
 - Crafter strips `<script>`, `</script>`, `<style>`, `<?php`, `<?=`, `?>` from shards: never write them in src (index.html is static, no PHP).
 - MCP HTTP: `initialize` makes a session and answers `Mcp-Session-Id`; a request without it gets a guessed `anon-<hash>` session. stdio = `stdio-<id>` per process. Tools take the session from `Server::current()`.
 - Exura answers errors with `{error: {message}}`; user-facing errors go through `hq_fail()` (422/404).

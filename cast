@@ -9,7 +9,7 @@
  *
  * Run this script using:
  *   $ php cast
- *   $ php cast grimoire
+ *   $ php cast <command> --help
  */
 require_once __DIR__ . '/vendor/autoload.php';
 
@@ -65,50 +65,6 @@ Keeper::begin();
 
 // ✦ Main logic lives here
 
-/**
- * B U I L D  —  src/ → dist/ with Crafter (the relic-web-exura way)
- *   php cast build
- *     dist/index.php   the dashboard: src/vessel/{exura.css, exura.js} + src/index.{head.html, html, css, js, php}
- *     dist/api.php     the API: src/vessel/exura.php + src/api.php (every /api/* request, MCP included)
- * Edit only src/. Exura itself lands in src/vessel/ with `php exura setup`.
- */
-Chanter::cast('build', function () {
-  Crafter::item('ui', function () {
-    Crafter::seed('DIST', __DIR__ . '/dist/index.php');
-    Crafter::seed('TYPE', 'plain');
-    Crafter::seed('LANGUAGE', ['html', 'css', 'js', 'php']);
-    foreach (['vessel/exura.css', 'vessel/exura.js', 'index.head.html', 'index.html', 'index.css', 'index.js', 'index.php'] as $file) {
-      Crafter::shard(__DIR__ . '/src/' . $file);
-    }
-  });
-  Crafter::spark('ui');
-
-  Crafter::item('api', function () {
-    Crafter::seed('DIST', __DIR__ . '/dist/api.php');
-    Crafter::seed('TYPE', 'plain');
-    Crafter::seed('LANGUAGE', ['php']);
-    Crafter::shard(__DIR__ . '/src/vessel/exura.php');
-    Crafter::shard(__DIR__ . '/src/api.php');
-  });
-  Crafter::spark('api');
-}, 'Bundle src/ into dist/index.php (dashboard) and dist/api.php (API + MCP)');
-
-/**
- * H E A D Q U A R T E R S
- * Management for multiple AI agents — the casts of this runite:
- *   php cast setup                     guided first-time setup (example profiles, your domain, owner password)
- *   php cast start                     serve + tunnel in their own windows (Specter)
- *   php cast serve                     dashboard + HTTP API + MCP on http://127.0.0.1:8000
- *   php cast tunnel                    expose MCP through Cloudflare Tunnel (cloudflared via Rune Liberation)
- *   php cast check                     check the machine and the MCP endpoint
- *   php cast mcp                       MCP server over stdio (Claude Desktop, Claude Code, ...)
- *   php cast mcp-config                print the MCP client configuration for this machine
- *   php cast profiles                  list the agent profiles
- *   php cast seed                      copy storage/examples/*.json into storage/profiles
- *   php cast auth --password=…         owner password: OAuth for MCP clients from outside
- *   php cast echoes                    this machine's settings (.echoes/data.json)
- *   php cast lint                      syntax check of every PHP and JS file
- */
 use Headquarters\Headquarters;
 use Headquarters\Liberation;
 use Headquarters\Mcp\Server as McpServer;
@@ -117,19 +73,95 @@ use Headquarters\Session;
 use Headquarters\Echoes;
 use Headquarters\Auth;
 
-/** The remembered server settings: port, hostname, tunnel name (data.json "server"). */
+/**
+ * C O M M A N D S
+ *   php cast                    the short list
+ *   php cast <command> --help   everything about one command
+ * Every command is registered with hq_command(): its summary (the list), usage, options and notes (--help).
+ * group: main (the list) · dev (the list, under "Developer") · hidden (used by start / AI clients, not listed)
+ */
+$GLOBALS['HQ_COMMANDS'] = [];
+
+function hq_command(string $name, array $about, callable $run): void
+{
+  $GLOBALS['HQ_COMMANDS'][$name] = $about + ['group' => 'main', 'usage' => [], 'options' => [], 'notes' => []];
+  Chanter::cast($name, function () use ($name, $run) {
+    if (Chanter::spell('help')) {
+      hq_help($name);
+      return;
+    }
+    $run();
+  }, $about['summary']);
+}
+
+/** The value of --key=value, or null (a bare --key gives null too). */
+function hq_opt(string $key): ?string
+{
+  $v = Chanter::spell($key);
+  return is_string($v) && $v !== '' ? $v : null;
+}
+
+function hq_title(string $what): void
+{
+  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} $what{{nl}}{{nl}}");
+}
+
+function hq_help(string $name): void
+{
+  $c = $GLOBALS['HQ_COMMANDS'][$name];
+  hq_title(strtoupper($name));
+  Whisper::echo(" {$c['summary']}{{nl}}");
+  if ($c['usage']) {
+    Whisper::echo("{{nl}} {{color-info}}Usage{{color-end}}{{nl}}");
+    foreach ($c['usage'] as $line => $what) {
+      Whisper::echo('   ' . str_pad($line, 48) . "{{color-secondary}}$what{{color-end}}{{nl}}");
+    }
+  }
+  if ($c['options']) {
+    Whisper::echo("{{nl}} {{color-info}}Options{{color-end}}{{nl}}");
+    foreach ($c['options'] as $flag => $what) {
+      Whisper::echo('   ' . str_pad($flag, 22) . "{{color-secondary}}$what{{color-end}}{{nl}}");
+    }
+  }
+  if ($c['notes']) {
+    Whisper::echo("{{nl}} {{color-info}}Notes{{color-end}}{{nl}}");
+    foreach ($c['notes'] as $note) {
+      Whisper::echo("   {{color-secondary}}$note{{color-end}}{{nl}}");
+    }
+  }
+}
+
+// `php cast` (and `php cast --help`): the short list instead of Rune's main hall
+Chanter::cast('rune', function () {
+  hq_title('v' . Headquarters::VERSION . ' {{color-secondary}}management for multiple AI agents{{color-end}}');
+  foreach (['main' => '', 'dev' => 'Developer'] as $group => $label) {
+    if ($label) {
+      Whisper::echo("{{nl}} {{color-secondary}}$label{{color-end}}{{nl}}");
+    }
+    foreach ($GLOBALS['HQ_COMMANDS'] as $name => $c) {
+      if ($c['group'] === $group) {
+        Whisper::echo(' {{color-info}}php cast ' . str_pad($name, 10) . "{{color-end}}{$c['summary']}{{nl}}");
+      }
+    }
+  }
+  Whisper::echo("{{nl}} {{color-secondary}}Details of one command:{{color-end}} php cast <command> --help{{nl}}");
+}, 'The list of commands');
+
+/* ─────────────────────────── shared helpers ─────────────────────────── */
+
+/** The remembered settings (.echoes/data.json server.*): port, domain, tunnel name. */
 function hq_saved(): array
 {
   $s = (array) Echoes::get('server', []);
-  return array_filter(['port' => $s['port'] ?? null, 'hostname' => $s['hostname'] ?? null, 'name' => $s['tunnel'] ?? null], fn($v) => $v !== null && $v !== '');
+  return ['port' => (int) ($s['port'] ?? 8000) ?: 8000, 'domain' => $s['hostname'] ?? null, 'tunnel' => $s['tunnel'] ?? 'headquarters'];
 }
 
-function hq_remember(int $port, ?string $hostname, ?string $name): void
+function hq_remember(int $port, ?string $domain, ?string $tunnel): void
 {
   Echoes::set('server.port', $port);
-  Echoes::set('server.hostname', $hostname ?: null);
-  Echoes::set('server.tunnel', $name ?: null);
-  Echoes::set('server.url', $hostname ? "https://$hostname" : null);
+  Echoes::set('server.hostname', $domain ?: null);
+  Echoes::set('server.tunnel', $tunnel ?: null);
+  Echoes::set('server.url', $domain ? "https://$domain" : null);
 }
 
 /** Run a program without a shell (array arguments: safe on Windows); returns [exit code, output lines]. */
@@ -142,283 +174,207 @@ function hq_run(array $command): array
   $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
   fclose($pipes[1]);
   fclose($pipes[2]);
-  $code = proc_close($process);
-  return [$code, preg_split('/\r?\n/', trim($out))];
+  return [proc_close($process), preg_split('/\r?\n/', trim($out))];
 }
 
-Chanter::cast('serve --host --port --public --url', function () {
-  $host = Chanter::spell('public') ? '0.0.0.0' : (Chanter::spell('host') ?: '127.0.0.1');
-  $port = (int) (Chanter::spell('port') ?: 8000);
-  $url = 'http://' . ($host === '0.0.0.0' ? '127.0.0.1' : $host) . ':' . $port;
-  // the public address (tunnel / domain) is what links handed to MCP clients should use
-  $public = Chanter::spell('url');
-  if (is_string($public) && $public !== '') {
-    putenv('HQ_URL=' . rtrim($public, '/'));
-  } elseif (!getenv('HQ_URL') && !Echoes::get('server.url')) {
-    putenv('HQ_URL=' . $url); // nothing remembered (.echoes/data.json server.url): links point here
-  }
-  if (!is_file(__DIR__ . '/dist/index.php')) {
-    Whisper::echo("{{color-danger}}{{icon-warning}} dist/index.php is missing — run: php cast build{{nl}}");
-    return;
-  }
-
-  $command = implode(' ', [
-    escapeshellarg(PHP_BINARY),
-    '-S ' . $host . ':' . $port,
-    '-t ' . escapeshellarg(__DIR__ . '/dist'),
-    escapeshellarg(__DIR__ . '/dist/index.php'),
-  ]);
-
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} SERVE {{color-secondary}}v" . Headquarters::VERSION . "{{color-end}}");
-  Whisper::echo("{{nl}} {{color-secondary}}Dashboard {{color-end}}$url");
-  Whisper::echo("{{nl}} {{color-secondary}}API       {{color-end}}$url/api/status");
-  Whisper::echo("{{nl}} {{color-secondary}}MCP       {{color-end}}$url/mcp");
-  if (Headquarters::url() !== $url) {
-    Whisper::echo("{{nl}} {{color-secondary}}Public    {{color-end}}" . Headquarters::url() . '/mcp');
-  }
-  Whisper::echo("{{nl}} {{color-secondary}}Stop with [{{color-danger}}Ctrl+C{{color-secondary}}].{{color-end}}{{nl}}{{nl}}");
-  passthru($command);
-}, 'Run the dashboard, the HTTP API and the MCP HTTP endpoint (--port=8000 --host= --public --url=<public address>)');
-
-Chanter::cast('mcp', function () {
-  // stdout belongs to the protocol: one JSON-RPC message per line; notes go to stderr
-  McpServer::logger(fn($m) => fwrite(STDERR, '[headquarters-mcp] ' . $m . PHP_EOL));
-  McpServer::log('Headquarters MCP ' . Headquarters::VERSION . ' ready on stdio');
-  $session = 'stdio-' . Session::id();
-  while (($line = fgets(STDIN)) !== false) {
-    $line = trim($line);
-    if ($line === '') {
-      continue;
-    }
-    $answer = McpServer::handleJson($line, $session, 'stdio');
-    if ($answer !== null) {
-      fwrite(STDOUT, $answer . "\n");
-      fflush(STDOUT);
-    }
-  }
-  exit(0); // the client closed stdin: leave quietly, without the footer on stdout
-}, 'Run the MCP server over stdio');
-
-Chanter::cast('mcp-config', function () {
-  $config = ['mcpServers' => ['headquarters' => ['command' => PHP_BINARY, 'args' => [__FILE__, 'mcp']]]];
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} MCP CONFIG{{nl}}");
-  Whisper::echo("{{nl}} {{color-secondary}}stdio — Claude Desktop (claude_desktop_config.json), Cursor, ...{{color-end}}{{nl}}");
-  echo json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
-  Whisper::echo("{{nl}} {{color-secondary}}Claude Code{{color-end}}{{nl}}");
-  echo 'claude mcp add headquarters -- ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' mcp' . PHP_EOL;
-  Whisper::echo("{{nl}} {{color-secondary}}HTTP (while `php cast serve` runs){{color-end}}{{nl}}");
-  echo 'claude mcp add --transport http headquarters ' . Headquarters::url() . '/mcp' . PHP_EOL;
-}, 'Print the MCP client configuration');
-
-/**
- * P R O F I L E S
- *   php cast profiles            list them
- *   php cast seed [--force]      copy storage/examples/*.json (example profiles) into storage/profiles
- */
-Chanter::cast('profiles', function () {
-  $list = Profile::all();
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} PROFILES{{nl}}{{nl}}");
-  if (!$list) {
-    Whisper::echo(" {{color-secondary}}None yet — php cast seed, or add one on the dashboard{{color-end}}{{nl}}");
-  }
-  foreach ($list as $p) {
-    $state = $p['active'] ? '{{color-success}}●{{color-end}}' : '{{color-secondary}}○{{color-end}}';
-    Whisper::echo(" $state {{color-info}}{$p['id']}{{color-end}} {$p['name']} {{color-secondary}}" . ($p['role'] ? "— {$p['role']}" : '') . "{{color-end}}{{nl}}");
-  }
-}, 'List the agent profiles');
-
-Chanter::cast('seed --force', function () {
-  foreach (glob(__DIR__ . '/storage/examples/*.json') ?: [] as $file) {
-    $p = json_decode((string) file_get_contents($file), true) ?: [];
-    $id = Headquarters::slug((string) ($p['id'] ?? basename($file, '.json')));
-    if (Profile::has($id)) {
-      if (!Chanter::spell('force')) {
-        Whisper::echo("{{color-secondary}}- $id exists (use --force){{nl}}");
-        continue;
-      }
-      Profile::delete($id);
-    }
-    [$p, $errors] = Profile::save(['id' => $id] + $p);
-    Whisper::echo($errors
-      ? "{{color-danger}}{{icon-warning}} $id: " . implode(' ', $errors) . "{{nl}}"
-      : "{{color-success}}{{icon-success}} $id{{nl}}");
-  }
-}, 'Copy storage/examples/*.json into storage/profiles (--force to overwrite)');
-
-/**
- * T U N N E L  —  Cloudflare Tunnel, kept by Rune Liberation in @liberation/cloudflared@<version>/
- *   php cast tunnel --install                                        fetch cloudflared for this OS
- *   php cast tunnel                                                  quick tunnel (random *.trycloudflare.com, no account)
- *   php cast tunnel --login                                          authorize your Cloudflare account (once)
- *   php cast tunnel --name=hq --hostname=hq.example.com              named tunnel on your own domain
- *   php cast tunnel --token=<token>                                  tunnel created in the Cloudflare dashboard
- */
-/** Let Rune Liberation download a tool: php cast sentinel --runtime-url=<url> --name=<name>@latest */
-function hq_liberate(string $name, string $url): bool
+function hq_answers(int $port): bool
 {
-  passthru(escapeshellarg(PHP_BINARY) . ' -d memory_limit=-1 ' . escapeshellarg(__FILE__) . ' sentinel --runtime-url=' . escapeshellarg($url) . ' --name=' . escapeshellarg("$name@latest"), $code);
-  return $code === 0 && Liberation::find($name, $name) !== null;
+  return (bool) @fsockopen('127.0.0.1', $port, $errno, $errstr, 1);
 }
+
+function hq_built(): bool
+{
+  return is_file(__DIR__ . '/dist/index.php') && is_file(__DIR__ . '/dist/api.php');
+}
+
+function hq_php(string $args): void
+{
+  passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . $args);
+}
+
+/** "hq.anwarachilles.pro" → "anwarachilles.pro" (the Cloudflare zone); "x.example.co.id" → "example.co.id". */
+function hq_zone(string $domain): string
+{
+  $labels = explode('.', $domain);
+  $second = $labels[count($labels) - 2] ?? '';
+  $take = count($labels) >= 3 && in_array($second, ['co', 'or', 'ac', 'go', 'my', 'web', 'sch', 'com', 'net', 'org', 'gov', 'edu'], true) ? 3 : 2;
+  return implode('.', array_slice($labels, -$take));
+}
+
+function hq_clean_domain(string $domain): string
+{
+  return strtolower(trim((string) preg_replace('#^https?://#', '', $domain), '/ '));
+}
+
+/* ─────────────────────────── Cloudflare ─────────────────────────── */
 
 function hq_cloudflared(): ?string
 {
   return Liberation::find('cloudflared', 'cloudflared');
 }
 
-function hq_cloudflared_url(): string
+/** Fetch cloudflared into @liberation/ (Rune Liberation) when it is missing. */
+function hq_cloudflared_install(): ?string
 {
+  if ($bin = hq_cloudflared()) {
+    return $bin;
+  }
   $arch = in_array(strtolower(php_uname('m')), ['aarch64', 'arm64'], true) ? 'arm64' : 'amd64';
-  return 'https://github.com/cloudflare/cloudflared/releases/latest/download/' . match (PHP_OS_FAMILY) {
+  $url = 'https://github.com/cloudflare/cloudflared/releases/latest/download/' . match (PHP_OS_FAMILY) {
     'Windows' => "cloudflared-windows-$arch.exe",
     'Darwin'  => "cloudflared-darwin-$arch.tgz",
     default   => "cloudflared-linux-$arch",
   };
+  Whisper::echo(" {{color-secondary}}fetching cloudflared through Rune Liberation…{{color-end}}{{nl}}");
+  hq_php('sentinel --runtime-url=' . escapeshellarg($url) . ' --name=cloudflared@latest');
+  return hq_cloudflared();
 }
 
-function hq_cloudflared_cert(): string
+/** ~/.cloudflared — where cloudflared keeps the login (cert.pem) and the tunnel credentials. */
+function hq_cf_dir(): string
 {
-  $home = getenv('USERPROFILE') ?: getenv('HOME') ?: '';
-  return $home . DIRECTORY_SEPARATOR . '.cloudflared' . DIRECTORY_SEPARATOR . 'cert.pem';
+  return (getenv('USERPROFILE') ?: getenv('HOME') ?: '') . DIRECTORY_SEPARATOR . '.cloudflared';
 }
 
-Chanter::cast('tunnel --install --login --name --hostname --token --port', function () {
-  $port = (int) (Chanter::spell('port') ?: 8000);
-  $origin = "http://127.0.0.1:$port";
+function hq_cert(string $zone = ''): string
+{
+  return hq_cf_dir() . DIRECTORY_SEPARATOR . ($zone === '' ? 'cert.pem' : "cert-$zone.pem");
+}
 
-  if (Chanter::spell('install') || !hq_cloudflared()) {
-    Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} TUNNEL {{color-secondary}}fetching cloudflared through Rune Liberation{{color-end}}{{nl}}");
-    if (!hq_liberate('cloudflared', hq_cloudflared_url()) || Chanter::spell('install')) {
-      return;
-    }
+/** The zone id inside a cloudflared login (cert.pem = base64 JSON {zoneID, accountID, apiToken}). */
+function hq_cert_token(?string $file = null): array
+{
+  $file ??= hq_cert();
+  if (!is_file($file)) {
+    return [];
   }
-  $bin = hq_cloudflared();
-  if (!$bin) {
-    Whisper::echo("{{color-danger}}{{icon-warning}} cloudflared is not available. Try: php cast tunnel --install{{nl}}");
-    return;
-  }
-  $cf = escapeshellarg($bin);
+  $body = preg_replace('/-----[^-]+-----|\s+/', '', (string) file_get_contents($file));
+  $token = json_decode((string) base64_decode($body), true);
+  return is_array($token) ? $token : [];
+}
 
-  if (Chanter::spell('login')) {
-    passthru("$cf tunnel login");
-    return;
+/** ~/.cloudflared/zones.json: zone id → zone name, written when a login is made or recognised. */
+function hq_zone_names(?array $add = null): array
+{
+  $file = hq_cf_dir() . DIRECTORY_SEPARATOR . 'zones.json';
+  $names = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
+  if ($add) {
+    $names = $add + $names;
+    @file_put_contents($file, json_encode($names, JSON_PRETTY_PRINT) . "\n");
   }
-
-  if (!@fsockopen('127.0.0.1', $port, $errno, $errstr, 1)) {
-    Whisper::echo("{{color-danger}}{{icon-warning}} Nothing answers on $origin — start it first: php cast serve --port=$port{{nl}}");
-    return;
-  }
-
-  $token = Chanter::spell('token');
-  $name = Chanter::spell('name');
-  $hostname = Chanter::spell('hostname');
-
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} TUNNEL {{color-secondary}}$origin{{color-end}}");
-  if ($token && $token !== '1') {
-    Whisper::echo("{{nl}} {{color-secondary}}dashboard tunnel — set its public hostname to $origin{{color-end}}{{nl}}{{nl}}");
-    passthru("$cf tunnel --no-autoupdate run --token " . escapeshellarg($token));
-  } elseif ($name && $hostname && $name !== '1' && $hostname !== '1') {
-    $n = escapeshellarg($name);
-    exec("$cf tunnel create $n 2>&1", $out); // already existing is fine
-    exec("$cf tunnel route dns --overwrite-dns $n " . escapeshellarg($hostname) . ' 2>&1', $out);
-    Whisper::echo("{{nl}} {{color-secondary}}MCP       {{color-end}}https://$hostname/mcp");
-    Whisper::echo("{{nl}} {{color-secondary}}Dashboard {{color-end}}this computer only — $origin{{nl}}{{nl}}");
-    passthru("$cf tunnel --no-autoupdate run --url " . escapeshellarg($origin) . " $n");
-  } else {
-    Whisper::echo("{{nl}} {{color-secondary}}quick tunnel — look for the https://*.trycloudflare.com address below; MCP lives at <address>/mcp{{color-end}}{{nl}}{{nl}}");
-    passthru("$cf tunnel --no-autoupdate --url " . escapeshellarg($origin));
-  }
-}, 'Expose MCP through Cloudflare Tunnel (--install --login --name= --hostname= --token= --port=8000)');
+  return $names;
+}
 
 /**
- * S T A R T  —  build when needed, then serve + tunnel, each in its own window (Specter)
- *   php cast start --hostname=hq.example.com   first time: remembered in .echoes/data.json
- *   php cast start                             next times
- *   php cast start --quick                     tunnel on a random *.trycloudflare.com address
- *   php cast start --local                     only the server, no tunnel
- *   php cast start --forget                    forget the remembered hostname
+ * The zone a cloudflared login (cert.pem) belongs to: asked from the Cloudflare API with the login's own token,
+ * else what zones.json remembers. Null when there is no login or nothing can tell.
  */
-Chanter::cast('start --port --name --hostname --quick --local --forget', function () {
-  if (Chanter::spell('forget')) {
-    foreach (['hostname', 'tunnel', 'url'] as $key) { Echoes::forget("server.$key"); }
-    Whisper::echo("{{color-success}}{{icon-success}} Forgot the remembered tunnel settings{{nl}}");
-    return;
+function hq_cert_zone(?string $file = null): ?string
+{
+  $token = hq_cert_token($file);
+  if (empty($token['zoneID'])) {
+    return null;
   }
-  $saved = hq_saved();
-  $spell = fn($key) => (($v = Chanter::spell($key)) && $v !== '1') ? $v : null;
-
-  $port = (int) ($spell('port') ?? $saved['port'] ?? 8000);
-  $hostname = $spell('hostname') ?? $saved['hostname'] ?? null;
-  $name = $spell('name') ?? $saved['name'] ?? 'headquarters';
-  $mode = Chanter::spell('local') ? 'local' : (Chanter::spell('quick') ? 'quick' : ($hostname ? 'named' : 'local'));
-  if ($hostname) {
-    hq_remember($port, $hostname, $name);
-  }
-
-  $desktop = PHP_OS_FAMILY === 'Windows' || PHP_OS_FAMILY === 'Darwin'
-    || (getenv('DISPLAY') && trim((string) shell_exec('command -v gnome-terminal 2>/dev/null')) !== '');
-  $window = fn($title) => ['title' => $title, 'visible' => (bool) $desktop, 'exit' => false, 'blocking' => false];
-
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} START{{nl}}");
-
-  // 0. the bundle
-  if (!is_file(__DIR__ . '/dist/index.php') || !is_file(__DIR__ . '/dist/api.php')) {
-    passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' build');
-  }
-
-  // 1. the server
-  if (@fsockopen('127.0.0.1', $port, $errno, $errstr, 1)) {
-    Whisper::echo(" {{color-secondary}}Port $port already answers — using it{{color-end}}{{nl}}");
-  } else {
-    $url = $mode === 'named' ? ' --url=https://' . $hostname : '';
-    Specter::cast("{{self}} serve --port=$port$url", $window('Headquarters - Serve'));
-    $ready = false;
-    for ($i = 0; $i < 50 && !$ready; $i++) {
-      usleep(200000);
-      $ready = (bool) @fsockopen('127.0.0.1', $port, $errno, $errstr, 1);
+  if (!empty($token['apiToken']) && function_exists('curl_init')) {
+    $curl = curl_init('https://api.cloudflare.com/client/v4/zones/' . rawurlencode($token['zoneID']));
+    curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+      CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token['apiToken']]]);
+    $answer = json_decode((string) curl_exec($curl), true);
+    curl_close($curl);
+    if ($name = $answer['result']['name'] ?? null) {
+      hq_zone_names([$token['zoneID'] => $name]);
+      return $name;
     }
-    if (!$ready) {
-      Whisper::echo("{{color-danger}}{{icon-warning}} The server did not answer on port $port — check its window{{nl}}");
-      return;
-    }
-    Whisper::echo(" {{color-success}}{{icon-success}}{{color-end}} Dashboard http://127.0.0.1:$port{{nl}}");
   }
-
-  // 2. the tunnel
-  if ($mode === 'named') {
-    if (!hq_cloudflared()) {
-      Whisper::echo("{{color-danger}}{{icon-warning}} cloudflared is missing — run: php cast tunnel --install{{nl}}");
-      return;
-    }
-    Specter::cast("{{self}} tunnel --port=$port --name=$name --hostname=$hostname", $window('Headquarters - Tunnel'));
-    Whisper::echo(" {{color-success}}{{icon-success}}{{color-end}} Tunnel    https://$hostname{{nl}}");
-    Whisper::echo(" {{color-secondary}}MCP       {{color-end}}https://$hostname/mcp{{nl}}");
-  } elseif ($mode === 'quick') {
-    Specter::cast("{{self}} tunnel --port=$port", $window('Headquarters - Tunnel'));
-    Whisper::echo(" {{color-success}}{{icon-success}}{{color-end}} Tunnel    see the *.trycloudflare.com address in its window{{nl}}");
-  } else {
-    Whisper::echo(" {{color-secondary}}No tunnel — add one with --hostname=<your domain> or --quick{{color-end}}{{nl}}");
-  }
-  Whisper::echo(" {{color-secondary}}Close the windows to stop.{{color-end}}{{nl}}");
-}, 'Start serve + tunnel in their own windows (--hostname= remembered, --quick, --local, --port=, --forget)');
+  return hq_zone_names()[$token['zoneID']] ?? null;
+}
 
 /**
- * C H E C K  &  S E T U P
- *   php cast setup                          guided first-time setup (example profiles, domain + tunnel, owner password)
- *   php cast check                          check the machine and the MCP endpoint (remembered domain, else local)
- *   php cast check --url=https://my.domain  check a given address
+ * Make sure cloudflared is signed in for $zone. One login = one zone (cert.pem), shared by every project:
+ * the login of another zone is kept as cert-<zone>.pem and put back when that zone is needed again,
+ * so switching domains never asks to delete a file. $again = sign in once more even when it looks right.
  */
+function hq_cloudflare_login(string $bin, string $zone, bool $again = false): bool
+{
+  $cert = hq_cert();
+  if (is_file($cert)) {
+    $current = hq_cert_zone();
+    if ($current === $zone && !$again) {
+      Whisper::echo(" {{color-success}}✓{{color-end}} Cloudflare  {{color-secondary}}signed in for $zone{{color-end}}{{nl}}");
+      return true;
+    }
+    if ($current === null && !$again) {
+      Whisper::echo(" {{color-warning}}!{{color-end}} Cloudflare  {{color-secondary}}signed in, zone unknown (offline?) — if the address does not work: php cast setup --relogin{{color-end}}{{nl}}");
+      return true;
+    }
+    $keep = hq_cert($current ?? 'old-' . date('Ymd-His'));
+    @unlink($keep);
+    rename($cert, $keep);
+    Whisper::echo(" {{color-secondary}}  the login for " . ($current ?? 'another zone') . ' is kept as ' . basename($keep) . "{{color-end}}{{nl}}");
+  }
+  if (!$again && is_file(hq_cert($zone)) && copy(hq_cert($zone), $cert)) {
+    Whisper::echo(" {{color-success}}✓{{color-end}} Cloudflare  {{color-secondary}}earlier login for $zone put back{{color-end}}{{nl}}");
+    return true;
+  }
+  Whisper::echo(" {{color-info}}→{{color-end}} A browser opens: sign in to Cloudflare and pick {{color-info}}$zone{{color-end}}{{nl}}");
+  passthru(escapeshellarg($bin) . ' tunnel login');
+  if (!is_file($cert)) {
+    Whisper::echo(" {{color-danger}}✕{{color-end}} Cloudflare  {{color-secondary}}not signed in{{color-end}}{{nl}}");
+    return false;
+  }
+  $got = hq_cert_zone();
+  if ($got !== null && $got !== $zone) {
+    Whisper::echo(" {{color-danger}}✕{{color-end}} Cloudflare  {{color-secondary}}you picked $got, the domain needs $zone — run: php cast setup --relogin{{color-end}}{{nl}}");
+    return false;
+  }
+  @copy($cert, hq_cert($zone)); // remembered for the next switch
+  if ($got === null && ($id = hq_cert_token()['zoneID'] ?? null)) {
+    hq_zone_names([$id => $zone]); // the API could not tell: trust the zone that was asked for
+  }
+  Whisper::echo(" {{color-success}}✓{{color-end}} Cloudflare  {{color-secondary}}signed in for $zone{{color-end}}{{nl}}");
+  return true;
+}
+
+/** The names of the tunnels of the signed-in account (null when cloudflared cannot list them). */
+function hq_tunnels(string $bin): ?array
+{
+  [$code, $out] = hq_run([$bin, 'tunnel', 'list', '--output', 'json']);
+  $list = $code === 0 ? json_decode(implode("\n", $out), true) : null;
+  return is_array($list) ? array_column($list, 'name') : null;
+}
+
+/** Nameservers of a zone on Cloudflare? null = cannot tell. */
+function hq_on_cloudflare(string $zone): ?bool
+{
+  $names = array_column(@dns_get_record($zone, DNS_NS) ?: [], 'target');
+  if (!$names && function_exists('curl_init')) {
+    // Windows DNS often refuses NS lookups: ask Cloudflare DNS over HTTPS.
+    $c = curl_init('https://cloudflare-dns.com/dns-query?type=NS&name=' . rawurlencode($zone));
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_HTTPHEADER => ['Accept: application/dns-json']]);
+    $json = json_decode((string) curl_exec($c), true);
+    curl_close($c);
+    $names = array_column($json['Answer'] ?? [], 'data');
+  }
+  if (!$names) {
+    return null;
+  }
+  foreach ($names as $name) {
+    if (str_ends_with(rtrim(strtolower((string) $name), '.'), '.ns.cloudflare.com')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* ─────────────────────────── HTTP (doctor) ─────────────────────────── */
+
 function hq_http(string $method, string $url, ?string $body = null, array $headers = []): array
 {
   $start = microtime(true);
   $curl = curl_init($url);
   curl_setopt_array($curl, [
-    CURLOPT_CUSTOMREQUEST => $method,
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_HEADER => true,
-    CURLOPT_FOLLOWLOCATION => true,
-    CURLOPT_TIMEOUT => 15,
-    CURLOPT_CONNECTTIMEOUT => 8,
-    CURLOPT_USERAGENT => 'headquarters-check',
+    CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true,
+    CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_USERAGENT => 'headquarters-doctor',
     CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json', 'Accept: application/json, text/event-stream'], $headers),
   ]);
   if ($body !== null) {
@@ -439,256 +395,468 @@ function hq_http_hint(array $r): string
 {
   $e = strtolower($r['error']);
   return match (true) {
-    str_contains($e, 'certificate') || str_contains($e, 'ssl') => 'SSL: PHP cannot verify HTTPS — set curl.cainfo in php.ini to an existing cacert.pem',
-    str_contains($e, 'resolve') => 'the domain does not resolve — check the DNS record (php cast tunnel creates it)',
-    str_contains($e, 'refused') || str_contains($e, 'connect') => 'nothing answers — start it: php cast start',
-    str_contains($e, 'timed out') => 'timed out — the server or the tunnel is not running',
-    in_array($r['code'], [502, 503, 504, 530], true) => "HTTP {$r['code']} from Cloudflare — the tunnel is up but the local server is not (php cast start)",
-    $r['code'] === 404 => 'HTTP 404 — this address is not a Headquarters server (wrong hostname or path?)',
+    str_contains($e, 'certificate') || str_contains($e, 'ssl') => 'PHP cannot verify HTTPS — set curl.cainfo in php.ini to a cacert.pem',
+    str_contains($e, 'resolve') => 'the domain does not resolve yet',
+    str_contains($e, 'refused') || str_contains($e, 'connect') => 'nothing answers',
+    str_contains($e, 'timed out') => 'timed out',
+    in_array($r['code'], [502, 503, 504, 530], true) => "HTTP {$r['code']} from Cloudflare — the tunnel is not running (php cast start)",
+    $r['code'] === 404 => 'HTTP 404 — not a Headquarters server',
     $r['code'] > 0 => "HTTP {$r['code']}",
     default => $r['error'] ?: 'no answer',
   };
 }
 
-Chanter::cast('check --url --port', function () {
-  $saved = hq_saved();
-  $port = (int) ((Chanter::spell('port') && Chanter::spell('port') !== '1') ? Chanter::spell('port') : ($saved['port'] ?? 8000));
-  $url = Chanter::spell('url');
-  $url = ($url && $url !== '1') ? $url : (!empty($saved['hostname']) ? 'https://' . $saved['hostname'] : "http://127.0.0.1:$port");
-  $url = rtrim(preg_match('#^https?://#', $url) ? $url : 'https://' . $url, '/');
+/* ═══════════════════════════ S E T U P ═══════════════════════════ */
 
-  $failed = 0;
-  $line = function (bool $ok, string $label, string $detail, bool $soft = false) use (&$failed) {
-    if (!$ok && !$soft) {
-      $failed++;
-    }
-    $mark = $ok ? '{{color-success}}✓{{color-end}}' : ($soft ? '{{color-warning}}!{{color-end}}' : '{{color-danger}}✕{{color-end}}');
-    Whisper::echo(" $mark " . str_pad($label, 13) . "{{color-secondary}}$detail{{color-end}}{{nl}}");
-  };
-
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} CHECK {{color-secondary}}$url{{color-end}}{{nl}}{{nl}}");
-
-  Whisper::echo(" {{color-info}}This machine{{color-end}}{{nl}}");
-  $line(version_compare(PHP_VERSION, '8.2', '>='), 'PHP', PHP_VERSION);
-  $line(function_exists('curl_init'), 'curl', function_exists('curl_init') ? 'on' : 'off — enable extension=curl in php.ini');
-  $line(is_file(__DIR__ . '/dist/index.php') && is_file(__DIR__ . '/dist/api.php'), 'Build', is_file(__DIR__ . '/dist/index.php') ? 'dist/ ready' : 'missing — php cast build');
-  $line(count(Profile::all(true)) > 0, 'Profiles', count(Profile::all(true)) . ' active' . (Profile::all(true) ? '' : ' — php cast seed, or add one on the dashboard'), true);
-  $cf = hq_cloudflared();
-  $line((bool) $cf, 'cloudflared', $cf ? basename(dirname($cf)) : 'missing — php cast tunnel --install (needed for a public address)', true);
-  if (!empty($saved['hostname'])) {
-    $line(is_file(hq_cloudflared_cert()), 'Cloudflare', is_file(hq_cloudflared_cert()) ? 'authorized' : 'not authorized — php cast tunnel --login', true);
-  }
-  $local = (bool) @fsockopen('127.0.0.1', $port, $errno, $errstr, 1);
-  $line($local, 'Local server', $local ? "http://127.0.0.1:$port" : "not running on port $port — php cast start", !str_starts_with($url, 'http://127.0.0.1'));
-
-  $public = !str_starts_with($url, 'http://127.0.0.1') && !str_starts_with($url, 'http://localhost');
-  $auth = Auth::summary();
-  $line($auth['enabled'] || !$public, 'Access', $auth['enabled']
-    ? "OAuth on · {$auth['clients']} client(s) · {$auth['tokens']} token(s)"
-    : ($public ? 'OPEN — anyone with the address can read your profiles: php cast auth --password' : 'open (local only)'), !$public);
-  if (!function_exists('curl_init')) {
-    return;
-  }
-
-  Whisper::echo("{{nl}} {{color-info}}MCP endpoint{{color-end}}{{nl}}");
-  if ($public && $auth['enabled']) {
-    $mcp = hq_http('POST', "$url/mcp", '{"jsonrpc":"2.0","id":1,"method":"ping"}');
-    $line($mcp['code'] === 401, 'Protected', $mcp['code'] === 401 ? "/mcp answers 401 without a token · {$mcp['ms']} ms" : hq_http_hint($mcp));
-    $prm = json_decode(hq_http('GET', "$url/.well-known/oauth-protected-resource/mcp")['body'], true);
-    $line(($prm['resource'] ?? '') === "$url/mcp", 'Resource', $prm ? 'oauth-protected-resource → ' . ($prm['authorization_servers'][0] ?? '?') : 'no answer');
-  } else {
-    $init = hq_http('POST', "$url/mcp", json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize',
-      'params' => ['protocolVersion' => '2025-06-18', 'capabilities' => new stdClass(), 'clientInfo' => ['name' => 'headquarters-check', 'version' => Headquarters::VERSION]]]));
-    $info = json_decode($init['body'], true)['result'] ?? null;
-    $session = preg_match('/^Mcp-Session-Id:\s*(\S+)/mi', $init['head'], $m) ? $m[1] : null;
-    $line((bool) $info, 'initialize', $info ? "protocol {$info['protocolVersion']} · {$info['serverInfo']['name']} {$info['serverInfo']['version']} · {$init['ms']} ms" : hq_http_hint($init));
-    $line((bool) $session, 'session', $session ? 'Mcp-Session-Id ' . substr($session, 0, 12) . '…' : 'no Mcp-Session-Id header');
-    if ($info) {
-      $headers = $session ? ["Mcp-Session-Id: $session"] : [];
-      $tools = json_decode(hq_http('POST', "$url/mcp", '{"jsonrpc":"2.0","id":2,"method":"tools/list"}', $headers)['body'], true)['result']['tools'] ?? [];
-      $line(count($tools) > 0, 'tools/list', count($tools) . ' tools — ' . implode(', ', array_column($tools, 'name')));
-      $call = json_decode(hq_http('POST', "$url/mcp", '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hq_list_profiles","arguments":{}}}', $headers)['body'], true)['result'] ?? null;
-      $line($call && empty($call['isError']), 'tools/call', $call ? 'hq_list_profiles → ' . count($call['structuredContent']['profiles'] ?? []) . ' profile(s)' : 'no answer');
-      if ($session) {
-        hq_http('DELETE', "$url/mcp", null, $headers); // the check is not a chat: leave no session behind
-      }
-    }
-  }
-
-  Whisper::echo("{{nl}}");
-  if ($failed === 0) {
-    Whisper::echo(" {{color-success}}{{icon-success}} Ready.{{color-end}} Connector URL: {{color-info}}$url/mcp{{color-end}}{{nl}}");
-    Whisper::echo($public
-      ? " {{color-secondary}}Claude.ai → Settings → Connectors → Add custom connector → paste the URL.{{color-end}}{{nl}}"
-      : " {{color-secondary}}Local only. For Claude.ai you need a public address: php cast setup (or php cast start --quick){{color-end}}{{nl}}");
-  } else {
-    Whisper::echo(" {{color-danger}}{{icon-warning}} $failed problem(s) — fix the ✕ lines above, then run php cast check again.{{color-end}}{{nl}}");
-  }
-}, 'Check the machine and the MCP endpoint (--url=https://your.domain, default: remembered domain or local)');
-
-Chanter::cast('setup --hostname --name --port --password --yes', function () {
+hq_command('setup', [
+  'summary' => 'Set up the domain, the Cloudflare login and the owner password (also to change them)',
+  'usage' => [
+    'php cast setup' => 'asks for what is missing',
+    'php cast setup --domain=hq.example.com' => 'use (or switch to) this domain',
+    'php cast setup --relogin' => 'sign in to Cloudflare again (wrong zone picked)',
+    'php cast setup --local' => 'no public address: this computer only',
+  ],
+  'options' => [
+    '--domain=<host>' => 'the public address, e.g. hq.example.com',
+    '--password=<text>' => 'the owner password (8+ characters)',
+    '--relogin' => 'open the Cloudflare login again',
+    '--local' => 'forget the domain',
+    '--yes' => 'no questions: keep what is saved',
+  ],
+  'notes' => [
+    'The domain must be on Cloudflare (nameservers changed at your registrar, zone Active).',
+    'One Cloudflare login covers one zone and is shared with other projects (orphic):',
+    'setup keeps the other login as ~/.cloudflared/cert-<zone>.pem and swaps it back when needed.',
+    'Setup creates the tunnel and the DNS record; php cast start only runs them.',
+  ],
+], function () {
   $yes = (bool) Chanter::spell('yes');
   $ask = function (string $question, string $default = '') use ($yes) {
     if ($yes) {
       return $default;
     }
-    $answer = Whisper::call($question . ($default !== '' ? " [$default]" : '') . ': ');
+    $answer = trim((string) Whisper::call(" $question" . ($default !== '' ? " [$default]" : '') . ': '));
     return $answer === '' ? $default : $answer;
   };
-  $spell = fn($key) => (($v = Chanter::spell($key)) && $v !== '1') ? $v : null;
   $saved = hq_saved();
+  hq_title('SETUP');
 
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} SETUP{{nl}}{{nl}}");
-
-  // 1. PHP
+  // 1. this machine
   if (version_compare(PHP_VERSION, '8.2', '<')) {
     Whisper::echo(" {{color-danger}}✕{{color-end}} PHP " . PHP_VERSION . " — Headquarters needs PHP 8.2+{{nl}}");
     return;
   }
-  Whisper::echo(" {{color-success}}✓{{color-end}} PHP " . PHP_VERSION . "{{nl}}");
-
-  // 2. the bundle + example profiles
-  passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' build');
+  hq_php('build > ' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'));
+  Whisper::echo(" {{color-success}}✓{{color-end}} Build       {{color-secondary}}" . (hq_built() ? 'dist/ ready' : 'failed — php cast build') . "{{color-end}}{{nl}}");
   if (!Profile::all()) {
-    passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' seed');
+    hq_php('profiles --examples > ' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'));
   }
-  Whisper::echo(" {{color-success}}✓{{color-end}} Profiles: " . count(Profile::all()) . "{{nl}}{{nl}}");
+  Whisper::echo(" {{color-success}}✓{{color-end}} Profiles    {{color-secondary}}" . count(Profile::all()) . "{{color-end}}{{nl}}");
 
-  // 3. public address
-  Whisper::echo(" {{color-info}}Public address{{color-end}} {{color-secondary}}(needed for Claude.ai; your domain must use Cloudflare DNS){{color-end}}{{nl}}");
-  $hostname = $spell('hostname') ?? $ask(' Hostname, e.g. hq.example.com (empty = local only)', $saved['hostname'] ?? '');
-  $hostname = strtolower(trim(preg_replace('#^https?://#', '', $hostname), '/ '));
-  $port = (int) ($spell('port') ?? $saved['port'] ?? 8000);
-
-  if ($hostname === '') {
-    Whisper::echo(" {{color-secondary}}Local only. Run it with: php cast start --local (or --quick for a temporary public address){{color-end}}{{nl}}");
+  // 2. the domain
+  if (Chanter::spell('local')) {
+    hq_remember($saved['port'], null, $saved['tunnel']);
+    Whisper::echo(" {{color-success}}✓{{color-end}} Local only  {{color-secondary}}run it with: php cast start{{color-end}}{{nl}}");
     return;
   }
-  if (!preg_match('/^([a-z0-9-]+\.)+[a-z]{2,}$/', $hostname)) {
-    Whisper::echo(" {{color-danger}}✕{{color-end}} \"$hostname\" is not a hostname{{nl}}");
+  $domain = hq_clean_domain(hq_opt('domain') ?? $ask('Domain, e.g. hq.example.com (empty = this computer only)', (string) $saved['domain']));
+  if ($domain === '') {
+    hq_remember($saved['port'], null, $saved['tunnel']);
+    Whisper::echo(" {{color-success}}✓{{color-end}} Local only  {{color-secondary}}run it with: php cast start{{color-end}}{{nl}}");
     return;
   }
-  $name = $spell('name') ?? $saved['name'] ?? Headquarters::slug(explode('.', $hostname)[0]);
-
-  if (!hq_cloudflared()) {
-    hq_liberate('cloudflared', hq_cloudflared_url());
-  }
-  if (!hq_cloudflared()) {
-    Whisper::echo(" {{color-danger}}✕{{color-end}} cloudflared could not be fetched — php cast tunnel --install{{nl}}");
+  if (!preg_match('/^([a-z0-9-]+\.)+[a-z]{2,}$/', $domain)) {
+    Whisper::echo(" {{color-danger}}✕{{color-end}} \"$domain\" is not a domain{{nl}}");
     return;
   }
-  Whisper::echo(" {{color-success}}✓{{color-end}} cloudflared{{nl}}");
-
-  if (!is_file(hq_cloudflared_cert())) {
-    Whisper::echo(" {{color-secondary}}A browser opens: sign in to Cloudflare and pick the zone of $hostname.{{color-end}}{{nl}}");
-    passthru(escapeshellarg(hq_cloudflared()) . ' tunnel login');
+  $zone = hq_zone($domain);
+  if (hq_on_cloudflare($zone) === false) {
+    Whisper::echo(" {{color-warning}}!{{color-end}} DNS         {{color-secondary}}$zone does not use Cloudflare nameservers yet — the address works once the zone is Active{{color-end}}{{nl}}");
   }
-  if (!is_file(hq_cloudflared_cert())) {
-    Whisper::echo(" {{color-danger}}✕{{color-end}} Cloudflare is not authorized — php cast tunnel --login{{nl}}");
+
+  // 3. cloudflared + the login of this zone
+  $bin = hq_cloudflared_install();
+  if (!$bin) {
+    Whisper::echo(" {{color-danger}}✕{{color-end}} cloudflared {{color-secondary}}could not be fetched — check the internet connection, then php cast setup{{color-end}}{{nl}}");
     return;
   }
-  Whisper::echo(" {{color-success}}✓{{color-end}} Cloudflare authorized{{nl}}");
+  Whisper::echo(" {{color-success}}✓{{color-end}} cloudflared {{color-secondary}}" . basename(dirname($bin)) . "{{color-end}}{{nl}}");
+  if (!hq_cloudflare_login($bin, $zone, (bool) Chanter::spell('relogin'))) {
+    return;
+  }
 
-  hq_remember($port, $hostname, $name);
-  Whisper::echo(" {{color-success}}✓{{color-end}} Remembered: tunnel \"$name\" → https://$hostname (port $port){{nl}}");
+  // 4. the tunnel and its DNS record
+  $tunnel = $saved['domain'] === $domain ? $saved['tunnel'] : (Headquarters::slug(explode('.', $domain)[0]) ?: 'headquarters');
+  $names = hq_tunnels($bin) ?? [];
+  if (!in_array($tunnel, $names, true)) {
+    [$code, $out] = hq_run([$bin, 'tunnel', 'create', $tunnel]);
+    if ($code !== 0) {
+      Whisper::echo(" {{color-danger}}✕{{color-end}} Tunnel      {{color-secondary}}" . end($out) . "{{color-end}}{{nl}}");
+      return;
+    }
+  }
+  Whisper::echo(" {{color-success}}✓{{color-end}} Tunnel      {{color-secondary}}$tunnel{{color-end}}{{nl}}");
+  [$code, $out] = hq_run([$bin, 'tunnel', 'route', 'dns', '--overwrite-dns', $tunnel, $domain]);
+  Whisper::echo(($code === 0 ? " {{color-success}}✓{{color-end}}" : " {{color-danger}}✕{{color-end}}") . " DNS record  {{color-secondary}}" . preg_replace('/^\S+\s+(INF|ERR)\s+/', '', (string) end($out)) . "{{color-end}}{{nl}}");
+  if ($code !== 0) {
+    return;
+  }
+  hq_remember($saved['port'], $domain, $tunnel);
 
-  // 4. a public address must not be open: the owner password turns OAuth on
+  // 5. the owner password: a public address must not be open
   if (!Auth::enabled()) {
-    $password = $spell('password') ?? ($yes ? '' : $ask(' Owner password for the public address (connecting AI clients; empty = leave it OPEN)', ''));
-    if ($password !== '') {
+    $password = hq_opt('password') ?? ($yes ? '' : $ask('Owner password, 8+ characters (AI clients sign in with it; empty = OPEN)'));
+    if (strlen($password) >= 8) {
       Auth::setPassword($password);
+    } elseif ($password !== '') {
+      Whisper::echo(" {{color-warning}}!{{color-end}} Password    {{color-secondary}}too short, not set — php cast password{{color-end}}{{nl}}");
     }
   }
   Whisper::echo(Auth::enabled()
-    ? " {{color-success}}✓{{color-end}} Protected: OAuth for MCP clients{{nl}}{{nl}}"
-    : " {{color-warning}}!{{color-end}} OPEN: anyone with the address can read your profiles — php cast auth --password{{nl}}{{nl}}");
-  Whisper::echo(" {{color-info}}Next{{color-end}}{{nl}}");
-  Whisper::echo("  1. php cast start{{nl}}");
-  Whisper::echo("  2. php cast check{{nl}}");
-  Whisper::echo("  3. Claude.ai → Settings → Connectors → Add custom connector → https://$hostname/mcp → Connect → owner password → Allow{{nl}}");
-}, 'Guided first-time setup: build, example profiles, your domain + Cloudflare Tunnel + owner password (--hostname= --password= --yes)');
+    ? " {{color-success}}✓{{color-end}} Password    {{color-secondary}}set (OAuth for AI clients){{color-end}}{{nl}}"
+    : " {{color-warning}}!{{color-end}} Password    {{color-secondary}}none — anyone with the address can read your profiles: php cast password{{color-end}}{{nl}}");
 
-/**
- * A U T H  —  who may use Headquarters from outside (OAuth 2.1 for MCP clients)
- *   php cast auth                       status
- *   php cast auth --password=…          set the owner password (turns protection on); --password alone asks for it
- *   php cast auth --revoke              sign every client out
- *   php cast auth --off                 remove the password: the public address is OPEN again
- * Requests from this machine itself (http://127.0.0.1) never need it.
- */
-Chanter::cast('auth --password --revoke --off', function () {
-  $password = Chanter::spell('password');
-  if ($password === true || $password === '1') {
-    $password = (string) Whisper::call(' New owner password: ');
+  Whisper::echo("{{nl}} {{color-info}}Next{{color-end}}  php cast start  →  php cast doctor  →  php cast connect{{nl}}");
+});
+
+/* ═══════════════════════════ S T A R T ═══════════════════════════ */
+
+hq_command('start', [
+  'summary' => 'Run Headquarters: dashboard + MCP, and the public address when a domain is set',
+  'usage' => [
+    'php cast start' => 'server + the domain from setup (each in its own window)',
+    'php cast start --local' => 'server only, this computer',
+    'php cast start --quick' => 'server + a temporary *.trycloudflare.com address',
+  ],
+  'options' => [
+    '--local' => 'no public address this time',
+    '--quick' => 'temporary address, no domain or login needed',
+    '--port=<n>' => 'another port (default 8000, remembered)',
+  ],
+  'notes' => [
+    'Dashboard: http://127.0.0.1:<port> (this computer only). MCP: <address>/mcp.',
+    'Close the windows to stop. Something wrong? php cast doctor',
+  ],
+], function () {
+  $saved = hq_saved();
+  $port = (int) (hq_opt('port') ?? $saved['port']);
+  $domain = $saved['domain'];
+  $mode = Chanter::spell('local') ? 'local' : (Chanter::spell('quick') ? 'quick' : ($domain ? 'domain' : 'local'));
+  if ($port !== $saved['port']) {
+    Echoes::set('server.port', $port);
   }
-  if (is_string($password) && $password !== '') {
-    if (strlen($password) < 8) {
-      Whisper::echo("{{color-danger}}{{icon-warning}} Use at least 8 characters{{nl}}");
+  $desktop = PHP_OS_FAMILY === 'Windows' || PHP_OS_FAMILY === 'Darwin'
+    || (getenv('DISPLAY') && trim((string) shell_exec('command -v gnome-terminal 2>/dev/null')) !== '');
+  $window = fn($title) => ['title' => $title, 'visible' => (bool) $desktop, 'exit' => false, 'blocking' => false];
+
+  hq_title('START');
+  if (!hq_built()) {
+    hq_php('build');
+  }
+
+  // 1. the server
+  if (hq_answers($port)) {
+    Whisper::echo(" {{color-secondary}}Port $port already answers — using it{{color-end}}{{nl}}");
+  } else {
+    Specter::cast("{{self}} serve --port=$port" . ($mode === 'domain' ? " --url=https://$domain" : ''), $window('Headquarters - Server'));
+    for ($i = 0; $i < 50 && !hq_answers($port); $i++) {
+      usleep(200000);
+    }
+    if (!hq_answers($port)) {
+      Whisper::echo(" {{color-danger}}✕{{color-end}} The server did not start on port $port — see its window{{nl}}");
       return;
     }
-    Auth::setPassword($password);
-    Auth::revoke(); // a new password signs everything out
-    Whisper::echo("{{color-success}}{{icon-success}} Owner password set — protection is on, every client signs in again{{nl}}");
   }
-  if (Chanter::spell('revoke')) {
+  Whisper::echo(" {{color-success}}✓{{color-end}} Dashboard   http://127.0.0.1:$port{{nl}}");
+
+  // 2. the public address
+  if ($mode === 'local') {
+    Whisper::echo(" {{color-success}}✓{{color-end}} MCP         http://127.0.0.1:$port/mcp {{color-secondary}}(this computer){{color-end}}{{nl}}");
+    if (!$domain) {
+      Whisper::echo(" {{color-secondary}}  Public address: php cast setup (domain) or php cast start --quick{{color-end}}{{nl}}");
+    }
+  } elseif (!hq_cloudflared() && !hq_cloudflared_install()) {
+    Whisper::echo(" {{color-danger}}✕{{color-end}} cloudflared is missing — php cast setup{{nl}}");
+    return;
+  } elseif ($mode === 'quick') {
+    Specter::cast("{{self}} tunnel --port=$port", $window('Headquarters - Tunnel'));
+    Whisper::echo(" {{color-success}}✓{{color-end}} MCP         {{color-secondary}}<the *.trycloudflare.com address in the Tunnel window>/mcp{{color-end}}{{nl}}");
+  } else {
+    Specter::cast("{{self}} tunnel --port=$port --name={$saved['tunnel']}", $window('Headquarters - Tunnel'));
+    Whisper::echo(" {{color-success}}✓{{color-end}} MCP         https://$domain/mcp{{nl}}");
+  }
+  Whisper::echo("{{nl}} {{color-secondary}}Close the windows to stop · check: php cast doctor · connect an AI: php cast connect{{color-end}}{{nl}}");
+});
+
+// hidden: the two windows of start
+hq_command('serve', ['summary' => 'The server window of start', 'group' => 'hidden'], function () {
+  $port = (int) (hq_opt('port') ?? hq_saved()['port']);
+  $url = "http://127.0.0.1:$port";
+  // the public address (domain) is what links handed to MCP clients should use
+  if ($public = hq_opt('url')) {
+    putenv('HQ_URL=' . rtrim($public, '/'));
+  } elseif (!getenv('HQ_URL') && !Echoes::get('server.url')) {
+    putenv("HQ_URL=$url");
+  }
+  hq_title('SERVER {{color-secondary}}v' . Headquarters::VERSION . '{{color-end}}');
+  Whisper::echo(" Dashboard  $url{{nl}} MCP        " . Headquarters::url() . "/mcp{{nl}} {{color-secondary}}Stop: Ctrl+C or close this window{{color-end}}{{nl}}{{nl}}");
+  passthru(implode(' ', [escapeshellarg(PHP_BINARY), "-S 127.0.0.1:$port", '-t ' . escapeshellarg(__DIR__ . '/dist'), escapeshellarg(__DIR__ . '/dist/index.php')]));
+});
+
+hq_command('tunnel', ['summary' => 'The tunnel window of start', 'group' => 'hidden'], function () {
+  $port = (int) (hq_opt('port') ?? hq_saved()['port']);
+  $bin = hq_cloudflared();
+  if (!$bin) {
+    Whisper::echo("{{color-danger}}✕ cloudflared is missing — php cast setup{{nl}}");
+    return;
+  }
+  $origin = escapeshellarg("http://127.0.0.1:$port");
+  hq_title('TUNNEL');
+  if ($name = hq_opt('name')) {
+    passthru(escapeshellarg($bin) . " tunnel --no-autoupdate run --url $origin " . escapeshellarg($name));
+  } else {
+    Whisper::echo(" {{color-secondary}}Your address is the https://*.trycloudflare.com line below; MCP = <address>/mcp{{color-end}}{{nl}}{{nl}}");
+    passthru(escapeshellarg($bin) . " tunnel --no-autoupdate --url $origin");
+  }
+});
+
+/* ═══════════════════════════ D O C T O R ═══════════════════════════ */
+
+hq_command('doctor', [
+  'summary' => 'Check everything and say how to fix what is wrong',
+  'usage' => [
+    'php cast doctor' => 'this computer, the domain and the MCP endpoint',
+    'php cast doctor --domain=hq.example.com' => 'check another address',
+  ],
+  'options' => ['--domain=<host>' => 'the address to check (default: the one from setup)'],
+  'notes' => ['Every ✕ comes with the command that fixes it. Run doctor again after the fix.'],
+], function () {
+  $saved = hq_saved();
+  $port = $saved['port'];
+  $domain = hq_clean_domain(hq_opt('domain') ?? (string) $saved['domain']);
+  $problems = 0;
+  $line = function (?bool $ok, string $label, string $detail, string $fix = '') use (&$problems) {
+    // true ✓ · false ✕ (a problem) · null ! (worth knowing)
+    $problems += $ok === false ? 1 : 0;
+    $mark = $ok === true ? '{{color-success}}✓{{color-end}}' : ($ok === false ? '{{color-danger}}✕{{color-end}}' : '{{color-warning}}!{{color-end}}');
+    Whisper::echo(" $mark " . str_pad($label, 13) . "{{color-secondary}}$detail{{color-end}}{{nl}}");
+    if ($fix !== '' && $ok !== true) {
+      Whisper::echo('   ' . str_repeat(' ', 13) . "{{color-info}}→ $fix{{color-end}}{{nl}}");
+    }
+  };
+  hq_title('DOCTOR');
+
+  Whisper::echo(" {{color-info}}This computer{{color-end}}{{nl}}");
+  $line(version_compare(PHP_VERSION, '8.2', '>='), 'PHP', PHP_VERSION, 'install PHP 8.2 or newer');
+  $line(function_exists('curl_init'), 'curl', function_exists('curl_init') ? 'on' : 'off', 'enable extension=curl in php.ini');
+  $line(hq_built(), 'Build', hq_built() ? 'dist/ ready' : 'missing', 'php cast build');
+  $active = count(Profile::all(true));
+  $line($active ? true : null, 'Profiles', "$active active", 'php cast profiles --examples, or add one on the dashboard');
+  $local = hq_answers($port);
+  $line($local, 'Server', $local ? "http://127.0.0.1:$port" : "not running on port $port", 'php cast start');
+
+  if ($domain !== '') {
+    $zone = hq_zone($domain);
+    Whisper::echo("{{nl}} {{color-info}}Public address{{color-end}} {{color-secondary}}https://$domain{{color-end}}{{nl}}");
+    $onCf = hq_on_cloudflare($zone);
+    $line($onCf, 'DNS zone', $onCf === null ? "cannot read the nameservers of $zone" : ($onCf ? "$zone is on Cloudflare" : "$zone does not use Cloudflare nameservers"),
+      "Cloudflare dashboard → add $zone → change the nameservers at your registrar → wait for Active");
+    $bin = hq_cloudflared();
+    $line($bin ? true : false, 'cloudflared', $bin ? basename(dirname($bin)) : 'missing', 'php cast setup');
+    $login = is_file(hq_cert()) ? hq_cert_zone() : false;
+    $line($login === $zone ? true : ($login === null ? null : false), 'Login',
+      $login === false ? 'not signed in to Cloudflare' : ($login === null ? 'signed in, zone unknown' : ($login === $zone ? "signed in for $zone" : "signed in for $login, the domain needs $zone")),
+      $login === null ? 'php cast setup --relogin' : 'php cast setup (signs in for ' . $zone . ', keeps the other login)');
+    if ($bin) {
+      $names = hq_tunnels($bin);
+      $line($names === null ? null : in_array($saved['tunnel'], $names, true), 'Tunnel',
+        $names === null ? 'cannot list the tunnels' : (in_array($saved['tunnel'], $names, true) ? $saved['tunnel'] : "\"{$saved['tunnel']}\" does not exist"), 'php cast setup');
+    }
+    $record = (bool) @dns_get_record($domain, DNS_CNAME | DNS_A | DNS_AAAA);
+    $line($record, 'DNS record', $record ? "$domain resolves" : "$domain has no DNS record", 'php cast setup (creates it)');
+    $line(Auth::enabled(), 'Password', Auth::enabled() ? 'set — OAuth for AI clients' : 'none — the address is OPEN', 'php cast password');
+    $base = "https://$domain";
+  } else {
+    Whisper::echo("{{nl}} {{color-info}}Public address{{color-end}}{{nl}}");
+    $line(null, 'Domain', 'none — this computer only', 'php cast setup (domain) or php cast start --quick');
+    $base = "http://127.0.0.1:$port";
+  }
+
+  Whisper::echo("{{nl}} {{color-info}}MCP endpoint{{color-end}} {{color-secondary}}$base/mcp{{color-end}}{{nl}}");
+  if (!function_exists('curl_init')) {
+    $line(false, 'MCP', 'needs curl');
+  } elseif ($domain !== '' && Auth::enabled()) {
+    $r = hq_http('POST', "$base/mcp", '{"jsonrpc":"2.0","id":1,"method":"ping"}');
+    $line($r['code'] === 401, 'Locked', $r['code'] === 401 ? "answers 401 without a sign-in · {$r['ms']} ms" : hq_http_hint($r), $problems ? 'fix the ✕ above first' : 'php cast start');
+    if ($r['code'] === 401) {
+      $prm = json_decode(hq_http('GET', "$base/.well-known/oauth-protected-resource/mcp")['body'], true);
+      $line(($prm['resource'] ?? '') === "$base/mcp", 'OAuth', $prm ? 'sign-in page found' : 'no answer');
+    }
+  } else {
+    $init = hq_http('POST', "$base/mcp", json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize',
+      'params' => ['protocolVersion' => '2025-06-18', 'capabilities' => new stdClass(), 'clientInfo' => ['name' => 'headquarters-doctor', 'version' => Headquarters::VERSION]]]));
+    $info = json_decode($init['body'], true)['result'] ?? null;
+    $line((bool) $info, 'initialize', $info ? "{$info['serverInfo']['name']} {$info['serverInfo']['version']} · {$init['ms']} ms" : hq_http_hint($init), $problems ? 'fix the ✕ above first' : 'php cast start');
+    if ($info) {
+      $session = preg_match('/^Mcp-Session-Id:\s*(\S+)/mi', $init['head'], $m) ? ["Mcp-Session-Id: {$m[1]}"] : [];
+      $call = json_decode(hq_http('POST', "$base/mcp", '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hq_list_profiles","arguments":{}}}', $session)['body'], true)['result'] ?? null;
+      $line($call && empty($call['isError']), 'Profiles', $call ? 'hq_list_profiles → ' . count($call['structuredContent']['profiles'] ?? []) . ' profile(s)' : 'no answer');
+      if ($session) {
+        hq_http('DELETE', "$base/mcp", null, $session); // the check is not a chat: leave no session behind
+      }
+    }
+  }
+
+  Whisper::echo("{{nl}}" . ($problems
+    ? " {{color-danger}}$problems problem(s){{color-end}} — do the → lines, then php cast doctor again{{nl}}"
+    : " {{color-success}}Ready.{{color-end}} Connect an AI: php cast connect{{nl}}"));
+});
+
+/* ═══════════════════════════ C O N N E C T ═══════════════════════════ */
+
+hq_command('connect', [
+  'summary' => 'How to connect an AI (Claude.ai, Claude Code, Claude Desktop)',
+  'usage' => ['php cast connect' => 'the address and the steps for each client'],
+  'notes' => ['After connecting, say in a chat: "pakai profile dari Headquarters".'],
+], function () {
+  $saved = hq_saved();
+  $local = "http://127.0.0.1:{$saved['port']}/mcp";
+  $public = $saved['domain'] ? "https://{$saved['domain']}/mcp" : null;
+  hq_title('CONNECT');
+  Whisper::echo(" {{color-info}}Claude.ai{{color-end}} {{color-secondary}}(needs the public address){{color-end}}{{nl}}");
+  Whisper::echo($public
+    ? "   Settings → Connectors → Add custom connector → {{color-info}}$public{{color-end}}{{nl}}   Connect → owner password → Allow{{nl}}"
+    : "   {{color-secondary}}no domain yet: php cast setup, or php cast start --quick and use <address>/mcp{{color-end}}{{nl}}");
+  Whisper::echo("{{nl}} {{color-info}}Claude Code{{color-end}}{{nl}}   claude mcp add --transport http headquarters " . ($public ?? $local) . "{{nl}}");
+  Whisper::echo("{{nl}} {{color-info}}Claude Desktop, Cursor{{color-end}} {{color-secondary}}(stdio, this computer){{color-end}}{{nl}}");
+  echo json_encode(['mcpServers' => ['headquarters' => ['command' => PHP_BINARY, 'args' => [__FILE__, 'mcp']]]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+  Whisper::echo("{{nl}} {{color-secondary}}Then in a chat: \"pakai profile dari Headquarters\"{{color-end}}{{nl}}");
+});
+
+// hidden: the stdio MCP server an AI client starts (php cast connect prints its configuration)
+hq_command('mcp', ['summary' => 'MCP over stdio (started by an AI client)', 'group' => 'hidden'], function () {
+  // stdout belongs to the protocol: one JSON-RPC message per line; notes go to stderr
+  McpServer::logger(fn($m) => fwrite(STDERR, '[headquarters-mcp] ' . $m . PHP_EOL));
+  McpServer::log('Headquarters MCP ' . Headquarters::VERSION . ' ready on stdio');
+  $session = 'stdio-' . Session::id();
+  while (($line = fgets(STDIN)) !== false) {
+    $line = trim($line);
+    if ($line === '') {
+      continue;
+    }
+    $answer = McpServer::handleJson($line, $session, 'stdio');
+    if ($answer !== null) {
+      fwrite(STDOUT, $answer . "\n");
+      fflush(STDOUT);
+    }
+  }
+  exit(0); // the client closed stdin: leave quietly, without the footer on stdout
+});
+
+/* ═══════════════════════════ P A S S W O R D ═══════════════════════════ */
+
+hq_command('password', [
+  'summary' => 'The owner password AI clients sign in with on the public address',
+  'usage' => [
+    'php cast password' => 'show the state, or set it (asks)',
+    'php cast password --set=<text>' => 'set or change it (signs every client out)',
+    'php cast password --signout' => 'sign every AI client out',
+    'php cast password --off' => 'remove it: the public address is OPEN',
+  ],
+  'notes' => ['This computer (http://127.0.0.1) never asks for it.'],
+], function () {
+  $set = hq_opt('set');
+  if ($set === null && !Auth::enabled() && !Chanter::spell('off') && !Chanter::spell('signout')) {
+    $set = trim((string) Whisper::call(' New owner password (8+ characters, empty = cancel): '));
+  }
+  if ($set !== null && $set !== '') {
+    if (strlen($set) < 8) {
+      Whisper::echo("{{color-danger}}✕ Use at least 8 characters{{nl}}");
+      return;
+    }
+    Auth::setPassword($set);
     Auth::revoke();
-    Whisper::echo("{{color-success}}{{icon-success}} Every client, token and session was revoked{{nl}}");
+    Whisper::echo("{{color-success}}✓ Password set — every AI client signs in again{{nl}}");
+  }
+  if (Chanter::spell('signout')) {
+    Auth::revoke();
+    Whisper::echo("{{color-success}}✓ Every AI client was signed out{{nl}}");
   }
   if (Chanter::spell('off')) {
     Auth::setPassword(null);
     Auth::revoke();
-    Whisper::echo("{{color-warning}}! Protection is off — the public address is OPEN{{nl}}");
+    Whisper::echo("{{color-warning}}! Password removed — the public address is OPEN{{nl}}");
   }
   $a = Auth::summary();
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} AUTH{{nl}}{{nl}}");
-  Whisper::echo(' ' . ($a['enabled'] ? '{{color-success}}on{{color-end}}' : '{{color-warning}}off — the public address is open{{color-end}}') . "{{nl}}");
-  Whisper::echo(" {{color-secondary}}clients  {{color-end}}{$a['clients']}" . ($a['names'] ? ' — ' . implode(', ', $a['names']) : '') . "{{nl}}");
-  Whisper::echo(" {{color-secondary}}tokens   {{color-end}}{$a['tokens']} live · {{color-secondary}}sessions {{color-end}}{$a['sessions']}{{nl}}");
-  Whisper::echo(" {{color-secondary}}issuer   {{color-end}}" . Auth::base() . "{{nl}}");
-}, 'Who may use Headquarters from outside: --password=… (OAuth on), --revoke, --off');
+  hq_title('PASSWORD');
+  Whisper::echo(' ' . ($a['enabled'] ? '{{color-success}}on{{color-end}}' : '{{color-warning}}off — the public address is open{{color-end}}')
+    . " {{color-secondary}}· {$a['clients']} client(s)" . ($a['names'] ? ' (' . implode(', ', $a['names']) . ')' : '') . " · {$a['tokens']} signed in{{color-end}}{{nl}}");
+});
 
-/**
- * E C H O E S  —  this machine's settings in .echoes/data.json (instead of a .env; git-ignored)
- *   php cast echoes                                 show them (secrets hidden)
- *   php cast echoes --set=server.mode=production    set one value (numbers / true / false / null are typed)
- *   php cast echoes --forget=server.hostname        remove one value
- * Keys: server.hostname · server.port · server.tunnel · server.url · server.mode. An HQ_* environment variable wins.
- */
-Chanter::cast('echoes --set --forget', function () {
-  $set = Chanter::spell('set');
-  $forget = Chanter::spell('forget');
-  if (is_string($set) && str_contains($set, '=')) {
-    [$path, $raw] = explode('=', $set, 2);
-    $value = match (strtolower($raw)) {
-      'true' => true, 'false' => false, 'null', '' => null,
-      default => is_numeric($raw) ? $raw + 0 : $raw,
-    };
-    Echoes::set(trim($path), $value);
-    Whisper::echo("{{color-success}}{{icon-success}} " . trim($path) . ' = ' . json_encode($value, JSON_UNESCAPED_SLASHES) . "{{nl}}");
-  } elseif (is_string($forget)) {
-    Echoes::forget(trim($forget));
-    Whisper::echo("{{color-success}}{{icon-success}} forgot " . trim($forget) . "{{nl}}");
-  }
-  Whisper::echo("{{nl}} HEADQUARTERS {{color-danger}}::{{color-end}} ECHOES {{color-secondary}}" . Echoes::file() . "{{color-end}}{{nl}}{{nl}}");
-  $show = function (array $data, string $prefix = '') use (&$show) {
-    foreach ($data as $key => $value) {
-      $path = $prefix . $key;
-      if (is_array($value) && $value && array_keys($value) !== range(0, count($value) - 1)) {
-        $show($value, "$path.");
+/* ═══════════════════════════ P R O F I L E S ═══════════════════════════ */
+
+hq_command('profiles', [
+  'summary' => 'List the agent profiles (add and edit them on the dashboard)',
+  'usage' => [
+    'php cast profiles' => 'the list',
+    'php cast profiles --examples' => 'add the example profiles (storage/examples)',
+  ],
+  'options' => ['--examples' => 'add the examples that are missing', '--force' => 'with --examples: overwrite them'],
+], function () {
+  if (Chanter::spell('examples')) {
+    foreach (glob(__DIR__ . '/storage/examples/*.json') ?: [] as $file) {
+      $p = json_decode((string) file_get_contents($file), true) ?: [];
+      $id = Headquarters::slug((string) ($p['id'] ?? basename($file, '.json')));
+      if (Profile::has($id) && !Chanter::spell('force')) {
         continue;
       }
-      $secret = preg_match('/(secret|token|password|owner|key)$/i', (string) $key);
-      Whisper::echo(" {{color-info}}" . str_pad($path, 22) . "{{color-end}}" . ($secret ? '••••••' : json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) . "{{nl}}");
+      Profile::delete($id);
+      [, $errors] = Profile::save(['id' => $id] + $p);
+      Whisper::echo($errors ? " {{color-danger}}✕{{color-end}} $id: " . implode(' ', $errors) . "{{nl}}" : " {{color-success}}✓{{color-end}} $id added{{nl}}");
     }
-  };
-  $data = Echoes::all();
-  $data ? $show($data) : Whisper::echo(" {{color-secondary}}empty — php cast setup fills it, or --set=key=value{{color-end}}{{nl}}");
-}, 'This machine\'s settings in .echoes/data.json (--set=server.mode=production --forget=server.hostname)');
+  }
+  hq_title('PROFILES');
+  $list = Profile::all();
+  if (!$list) {
+    Whisper::echo(" {{color-secondary}}None yet — php cast profiles --examples, or add one on the dashboard{{color-end}}{{nl}}");
+  }
+  foreach ($list as $p) {
+    $state = $p['active'] ? '{{color-success}}●{{color-end}}' : '{{color-secondary}}○{{color-end}}';
+    Whisper::echo(" $state {{color-info}}" . str_pad($p['id'], 20) . "{{color-end}}{$p['name']}{{color-secondary}}" . ($p['role'] ? " — {$p['role']}" : '') . "{{color-end}}{{nl}}");
+  }
+});
 
-/**
- * L I N T  —  syntax check of every PHP and JS file of the project (php -l, node --check)
- */
-Chanter::cast('lint', function () {
+/* ═══════════════════════════ D E V E L O P E R ═══════════════════════════ */
+
+hq_command('build', [
+  'summary' => 'Bundle src/ into dist/ (after editing the dashboard or the API)',
+  'group' => 'dev',
+  'notes' => ['dist/index.php = src/vessel/exura.{css,js} + src/index.*', 'dist/api.php = src/vessel/exura.php + src/api.php'],
+], function () {
+  Crafter::item('ui', function () {
+    Crafter::seed('DIST', __DIR__ . '/dist/index.php');
+    Crafter::seed('TYPE', 'plain');
+    Crafter::seed('LANGUAGE', ['html', 'css', 'js', 'php']);
+    foreach (['vessel/exura.css', 'vessel/exura.js', 'index.head.html', 'index.html', 'index.css', 'index.js', 'index.php'] as $file) {
+      Crafter::shard(__DIR__ . '/src/' . $file);
+    }
+  });
+  Crafter::spark('ui');
+  Crafter::item('api', function () {
+    Crafter::seed('DIST', __DIR__ . '/dist/api.php');
+    Crafter::seed('TYPE', 'plain');
+    Crafter::seed('LANGUAGE', ['php']);
+    Crafter::shard(__DIR__ . '/src/vessel/exura.php');
+    Crafter::shard(__DIR__ . '/src/api.php');
+  });
+  Crafter::spark('api');
+});
+
+hq_command('lint', [
+  'summary' => 'Syntax check of every PHP and JS file',
+  'group' => 'dev',
+  'notes' => ['php -l for PHP, node --check for JS (skipped without Node.js).'],
+], function () {
   $files = array_merge(
     [__FILE__, __DIR__ . '/src/index.php', __DIR__ . '/src/api.php', __DIR__ . '/dist/index.php', __DIR__ . '/dist/api.php'],
     glob(__DIR__ . '/core/*.php') ?: [], glob(__DIR__ . '/core/*/*.php') ?: [],
@@ -697,27 +865,19 @@ Chanter::cast('lint', function () {
   $node = trim((string) shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where node 2>NUL' : 'command -v node 2>/dev/null')) !== '';
   $failed = 0;
   foreach ($files as $file) {
-    if (!is_file($file)) {
-      continue; // dist/ before the first build
-    }
     $js = str_ends_with($file, '.js');
-    if ($js && !$node) {
+    if (!is_file($file) || ($js && !$node)) {
       continue;
     }
     [$code, $out] = hq_run($js ? ['node', '--check', $file] : [PHP_BINARY, '-l', $file]);
     $name = substr($file, strlen(__DIR__) + 1);
-    if ($code !== 0) {
-      $failed++;
-      Whisper::echo(" {{color-danger}}✕{{color-end}} $name{{nl}}{{color-secondary}}" . implode("\n", array_slice($out, 0, 6)) . "{{color-end}}{{nl}}");
-    } else {
-      Whisper::echo(" {{color-success}}✓{{color-end}} {{color-secondary}}$name{{color-end}}{{nl}}");
-    }
+    $failed += $code !== 0 ? 1 : 0;
+    Whisper::echo($code !== 0
+      ? " {{color-danger}}✕{{color-end}} $name{{nl}}{{color-secondary}}" . implode("\n", array_slice($out, 0, 6)) . "{{color-end}}{{nl}}"
+      : " {{color-success}}✓{{color-end}} {{color-secondary}}$name{{color-end}}{{nl}}");
   }
-  if (!$node) {
-    Whisper::echo(" {{color-warning}}!{{color-end}} {{color-secondary}}Node.js not found — JS files skipped{{color-end}}{{nl}}");
-  }
-  Whisper::echo($failed ? "{{nl}}{{color-danger}}{{icon-warning}} $failed file(s) with errors{{nl}}" : "{{nl}}{{color-success}}{{icon-success}} All files pass{{nl}}");
-}, 'Syntax check of every PHP and JS file (php -l, node --check)');
+  Whisper::echo($failed ? "{{nl}}{{color-danger}}$failed file(s) with errors{{color-end}}{{nl}}" : "{{nl}}{{color-success}}All files pass{{color-end}}{{nl}}");
+});
 
 #sentinel-codex
 Chanter::end();

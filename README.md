@@ -8,11 +8,12 @@ Built the DEVNEET way, the same skeleton as Orphic: Rune (`cast`), ExuraPHP / Ex
 
 ```
 composer install
-php cast setup        # build, example profiles, (optional) your domain + Cloudflare + owner password
-php cast start        # serve + tunnel, each in its own window
+php cast setup        # build, example profiles, your domain (e.g. hq.example.com) + Cloudflare login + owner password
+php cast start        # server + tunnel, each in its own window
+php cast doctor       # check everything; every problem comes with the fix
 ```
 
-Without a domain: `php cast start --local` (this computer only) or `php cast start --quick` (a temporary `*.trycloudflare.com` address).
+The domain must be an **Active** zone on Cloudflare (nameservers changed at the registrar). One Cloudflare login covers one zone: `setup` keeps another project's login as `~/.cloudflared/cert-<zone>.pem` and swaps it back when needed. Without a domain: `php cast start --local` (this computer only) or `php cast start --quick` (a temporary `*.trycloudflare.com` address).
 
 Dashboard: `http://127.0.0.1:8000` (this computer only). MCP: `<address>/mcp`.
 
@@ -20,7 +21,7 @@ Dashboard: `http://127.0.0.1:8000` (this computer only). MCP: `<address>/mcp`.
 
 - **Claude.ai**: Settings → Connectors → Add custom connector → `https://<your domain>/mcp`
 - **Claude Code**: `claude mcp add --transport http headquarters http://127.0.0.1:8000/mcp`
-- **stdio** (Claude Desktop, Cursor): `php cast mcp-config` prints the configuration
+- **stdio** (Claude Desktop, Cursor): `php cast connect` prints the configuration (and the two lines above)
 
 Then say in the chat: *"pakai profile dari Headquarters"*. The AI calls `hq_list_profiles`, picks one (or asks you), calls `hq_use_profile`, and follows it.
 
@@ -39,10 +40,20 @@ Every chat is a session (`storage/sessions.json`): HTTP clients get an `Mcp-Sess
 
 `storage/profiles/<id>.json`: `id` (from the name), `name`, `role`, `description` (when to pick it, the AI reads it), `instructions` (what the AI follows), `skills`, `active` (false = hidden from MCP).
 
-## Casts
+## Commands
 
-`build` · `serve` (`--port --url --public`) · `start` (`--hostname --quick --local --forget`) · `tunnel` (`--install --login --name --hostname --token`) · `check` (`--url`) · `setup` · `mcp` · `mcp-config` · `profiles` · `seed [--force]` · `auth` (`--password --revoke --off`) · `echoes` (`--set --forget`) · `lint`
+`php cast` lists them; `php cast <command> --help` shows usage, options and notes.
+
+| Command | What it does |
+| --- | --- |
+| `setup` | domain, Cloudflare login, tunnel + DNS record, owner password (`--domain --password --relogin --local --yes`) |
+| `start` | dashboard + MCP, and the public address when a domain is set (`--local --quick --port`) |
+| `doctor` | check everything and say how to fix it (`--domain`) |
+| `connect` | how to connect Claude.ai, Claude Code, Claude Desktop |
+| `password` | owner password for AI clients (`--set --signout --off`) |
+| `profiles` | list the profiles; `--examples [--force]` adds the examples |
+| `build` · `lint` | developer: bundle src/ into dist/, syntax check |
 
 ## Access
 
-From outside (through the tunnel) only `/mcp` and OAuth answer; the dashboard is local only. Set an owner password (`php cast auth --password=…`) before you put it on a public address: MCP clients then sign in with OAuth 2.1.
+From outside (through the tunnel) only `/mcp` and OAuth answer; the dashboard is local only. Set an owner password (`php cast password --set=…`) before you put it on a public address: MCP clients then sign in with OAuth 2.1.
