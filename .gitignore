@@ -1,0 +1,16 @@
+# rune (sentinel)
+/vendor/
+.echoes/
+# /rune
+
+# headquarters
+storage/profiles/*
+!storage/profiles/.gitkeep
+storage/sessions.json
+dist/index.php
+dist/api.php
+.DS_Store
+
+# rune liberation: runtimes are fetched per machine (php cast tunnel --install)
+@liberation/*
+!@liberation/README.md

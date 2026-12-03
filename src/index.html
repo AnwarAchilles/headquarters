@@ -1,0 +1,131 @@
+<!-- H E A D Q U A R T E R S — sidebar + one section per page (src/index.js shows the one that matches the path):
+       /           Home: MCP connector address, counts, the chats that connected
+       /profiles   Profiles: CRUD of the agent profiles the AI picks from -->
+
+<aside class="hq-side" id="side">
+  <a class="hq-brand" href="/">
+    <img src="/assets/brand/headquarters.svg" alt="" width="28" height="28">
+    <span>Headquarters</span>
+  </a>
+  <p class="hq-side-label">Menu</p>
+  <nav class="hq-nav" id="nav">
+    <a href="/" data-page="home"><i class="bx bx-home-alt"></i> Home</a>
+    <a href="/profiles" data-page="profiles"><i class="bx bx-id-card"></i> Profiles <span class="hq-badge" id="nav-profiles"></span></a>
+  </nav>
+  <div class="hq-side-foot">
+    <span class="hq-dot" id="api-dot"></span><small id="api-text">Menghubungkan…</small>
+    <small class="hq-muted" id="api-version"></small>
+  </div>
+</aside>
+
+<main class="hq-main">
+
+  <!-- H O M E -->
+  <section class="hq-page" data-page="home" hidden>
+    <div class="hq-head">
+      <div>
+        <p class="hq-eyebrow">Multi-agent management</p>
+        <h1>Home</h1>
+        <p class="hq-text">Setiap chat AI yang terhubung lewat MCP memilih satu <a href="/profiles">profile</a>, lalu mengikuti instruksinya.</p>
+      </div>
+    </div>
+
+    <div class="hq-card hq-connect">
+      <div class="hq-connect-row">
+        <div>
+          <small class="hq-label">Connector URL (MCP)</small>
+          <code class="hq-url" id="mcp-url">…</code>
+        </div>
+        <button type="button" class="hq-btn hq-btn-light" id="mcp-copy"><i class="bx bx-copy"></i> Salin</button>
+      </div>
+      <p class="hq-text hq-small">Claude.ai: Settings → Connectors → Add custom connector → tempel URL.
+        Claude Code: <code id="mcp-cli">claude mcp add --transport http headquarters …</code></p>
+    </div>
+
+    <div class="hq-stats">
+      <div class="hq-card hq-stat"><small>Profile</small><b id="st-profiles">–</b></div>
+      <div class="hq-card hq-stat"><small>Profile aktif</small><b class="hq-ok" id="st-active">–</b></div>
+      <div class="hq-card hq-stat"><small>Chat online</small><b id="st-online">–</b><small class="hq-muted">aktif 10 menit terakhir</small></div>
+      <div class="hq-card hq-stat"><small>Total sesi</small><b id="st-sessions">–</b></div>
+    </div>
+
+    <div class="hq-card hq-table-card">
+      <div class="hq-table-tools">
+        <b>Chat yang terhubung</b>
+        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="sessions-clear"><i class="bx bx-eraser"></i> Bersihkan</button>
+      </div>
+      <div id="sessions"><div class="hq-empty">Memuat…</div></div>
+    </div>
+  </section>
+
+  <!-- P R O F I L E S -->
+  <section class="hq-page" data-page="profiles" hidden>
+    <div class="hq-head">
+      <div>
+        <p class="hq-eyebrow">Agent</p>
+        <h1>Profiles</h1>
+        <p class="hq-text">AI membaca <b>deskripsi</b> untuk memilih profile, lalu mengikuti <b>instruksi</b>-nya. Profile nonaktif tidak terlihat lewat MCP.</p>
+      </div>
+      <button type="button" class="hq-btn hq-btn-light" id="profile-new"><i class="bx bx-plus"></i> Profile Baru</button>
+    </div>
+
+    <div class="hq-card hq-table-card">
+      <div class="hq-table-tools">
+        <input type="search" class="hq-input hq-input-sm" id="profile-search" placeholder="Cari nama, peran, skill…">
+        <small class="hq-muted" id="profile-count"></small>
+      </div>
+      <div id="profiles"><div class="hq-empty">Memuat…</div></div>
+    </div>
+  </section>
+</main>
+
+<!-- modal: profile (buat / ubah) -->
+<div class="hq-modal" id="modal-profile">
+  <form class="hq-modal-box hq-modal-wide" id="profile-form" autocomplete="off" novalidate>
+    <div class="hq-modal-head">
+      <h4 id="profile-form-title">Profile Baru</h4>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Tutup"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <input type="hidden" name="id">
+      <div class="hq-grid">
+        <label class="hq-field"><span>Nama <em>*</em></span><input class="hq-input" name="name" maxlength="80" placeholder="Riset Pasar"></label>
+        <label class="hq-field"><span>Peran</span><input class="hq-input" name="role" maxlength="120" placeholder="Analis riset pasar"></label>
+        <label class="hq-field hq-full"><span>Deskripsi: kapan profile ini dipilih</span>
+          <textarea class="hq-input" name="description" rows="2" maxlength="1000" placeholder="Pilih saat user minta data pasar, kompetitor, atau tren industri."></textarea></label>
+        <label class="hq-field hq-full"><span>Instruksi <em>*</em>: yang diikuti AI</span>
+          <textarea class="hq-input hq-mono" name="instructions" rows="10" maxlength="20000" placeholder="Kamu adalah analis riset pasar. Jawab dalam Bahasa Indonesia, ringkas, sertakan sumber…"></textarea></label>
+        <label class="hq-field"><span>Skill (pisahkan dengan koma)</span><input class="hq-input" name="skills" placeholder="riset, excel, ringkasan"></label>
+        <label class="hq-check"><input type="checkbox" name="active" checked> <span>Aktif (terlihat lewat MCP)</span></label>
+      </div>
+      <p class="hq-error" id="profile-form-error" hidden></p>
+    </div>
+    <div class="hq-modal-foot">
+      <small class="hq-muted" id="profile-form-id"></small>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Batal</button>
+        <button type="submit" class="hq-btn hq-btn-light" id="profile-submit">Simpan</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- modal: konfirmasi (UI.confirm) -->
+<div class="hq-modal" id="modal-confirm">
+  <div class="hq-modal-box">
+    <div class="hq-modal-head">
+      <h4 id="confirm-title">Konfirmasi</h4>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Tutup"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body"><p class="hq-text" id="confirm-text"></p></div>
+    <div class="hq-modal-foot">
+      <span></span>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Batal</button>
+        <button type="button" class="hq-btn hq-btn-danger" id="confirm-ok">Ya, lanjutkan</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="hq-toast" id="toast" role="status" aria-live="polite"></div>

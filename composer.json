@@ -1,0 +1,17 @@
+{
+  "name": "devneet/headquarters",
+  "description": "Headquarters — management for multiple AI agents: agent profiles served to every connected chat through MCP.",
+  "type": "project",
+  "license": "MIT",
+  "autoload": {
+    "psr-4": {
+      "Headquarters\\": "core/"
+    }
+  },
+  "require": {
+    "php": ">=8.2",
+    "devneet/rune": "^1.12"
+  },
+  "minimum-stability": "dev",
+  "prefer-stable": true
+}

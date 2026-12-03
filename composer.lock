@@ -1,0 +1,65 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "d2d7f6e65b85addd2a993b2e05009fc1",
+    "packages": [
+        {
+            "name": "devneet/rune",
+            "version": "1.21.142",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/devneet-id/rune.git",
+                "reference": "ebabc16998d624c8909927ebc518c8b3b99ed996"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/devneet-id/rune/zipball/ebabc16998d624c8909927ebc518c8b3b99ed996",
+                "reference": "ebabc16998d624c8909927ebc518c8b3b99ed996",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.1"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Rune\\": "./"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "AnwarAchilles",
+                    "email": "hudorianwar07@gmail.com"
+                },
+                {
+                    "name": "DEVNEET Team",
+                    "email": "opensource@devneet.org"
+                }
+            ],
+            "description": "Rune is a lore-driven, modular concept beneath PHP, designed not to dictate development — but to respond to it.",
+            "support": {
+                "issues": "https://github.com/devneet-id/rune/issues",
+                "source": "https://github.com/devneet-id/rune"
+            },
+            "time": "2026-11-22T12:31:38+00:00"
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "dev",
+    "stability-flags": {},
+    "prefer-stable": true,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.2"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.6.0"
+}
