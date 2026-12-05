@@ -6,9 +6,26 @@
 # headquarters
 storage/profiles/*
 !storage/profiles/.gitkeep
+storage/roles/*
 storage/sessions.json
+storage/setup.json
+storage/report.json
+storage/board.json
+storage/board-hq.json*
+storage/posts.json
+storage/topics.json
+storage/reports.json
+storage/logs.json
+storage/activity.json
+storage/threads.json
+storage/uploads.json
+storage/uploads/
 dist/index.php
 dist/api.php
+dist/assets/photos/
+storage/scopes.json
+storage/platforms.json
+storage/access.json
 .DS_Store
 
 # rune liberation: runtimes are fetched per machine (php cast tunnel --install)

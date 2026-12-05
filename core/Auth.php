@@ -130,6 +130,20 @@ class Auth
     return preg_match('/^Bearer\s+(\S+)$/i', trim($h), $m) ? $m[1] : null;
   }
 
+  /**
+   * The OAuth client of this request's bearer token, or null. It stays the same when the token is refreshed,
+   * so it names one connection (e.g. a Claude.ai connector) even when the client sends no Mcp-Session-Id.
+   */
+  public static function client(): ?string
+  {
+    $token = self::bearer();
+    if ($token === null) {
+      return null;
+    }
+    $t = self::state()['tokens'][self::hash($token)] ?? null;
+    return is_array($t) && ($t['exp'] ?? 0) > time() ? (string) $t['client'] : null;
+  }
+
   private static function session(): bool
   {
     $id = (string) ($_COOKIE[self::COOKIE] ?? '');
@@ -420,10 +434,10 @@ class Auth
       . '<link rel="icon" href="/assets/brand/headquarters.svg" type="image/svg+xml"><title>' . self::esc($title) . '</title><style>'
       . 'body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#e8e8ea;font:15px/1.5 system-ui,sans-serif}'
       . 'main{width:min(380px,90vw);padding:28px;border:1px solid #222;border-radius:14px;background:#0b0b0d}'
-      . 'h1{margin:0 0 12px;font-size:1.15rem;letter-spacing:.06em}.mark{color:#15E289}'
+      . 'h1{margin:0 0 12px;font-size:1.15rem;letter-spacing:.06em}.mark{color:#c6f25e}'
       . 'label{display:flex;flex-direction:column;gap:6px;margin:14px 0;color:#9a9aa3;font-size:.85rem}'
       . 'input{padding:10px 12px;border-radius:8px;border:1px solid #2a2a2f;background:#111;color:#fff;font:inherit}'
-      . '.row{display:flex;gap:8px}button{flex:1;padding:10px;border:0;border-radius:8px;background:#15E289;color:#04150d;font-weight:700;cursor:pointer}'
+      . '.row{display:flex;gap:8px}button{flex:1;padding:10px;border:0;border-radius:8px;background:#c6f25e;color:#141a06;font-weight:700;cursor:pointer}'
       . 'button.ghost{background:#1a1a1e;color:#e8e8ea}.err{color:#f2777a}'
       . '</style></head><body><main><h1><span class="mark">▶</span> ' . self::esc($title) . '</h1>' . $body . '</main></body></html>';
   }

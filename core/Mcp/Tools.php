@@ -2,39 +2,291 @@
 
 namespace Headquarters\Mcp;
 
+use Headquarters\Access;
+use Headquarters\Activity;
+use Headquarters\Board;
+use Headquarters\Thread;
+use Headquarters\GitHub;
+use Headquarters\Headquarters;
+use Headquarters\Log;
 use Headquarters\Profile;
+use Headquarters\Report;
+use Headquarters\Role;
+use Headquarters\Platform;
+use Headquarters\Topic;
 use Headquarters\Session;
+use Headquarters\Setup;
+use Headquarters\Upload;
 
 /**
  * Tools
  *
- * What an AI can do with Headquarters through MCP. Every tool answers with a short text
- * summary plus `structuredContent`, so both chat clients and programs can read it.
- *
- *   hq_list_profiles   the active profiles, short form (to choose)
- *   hq_get_profile     one profile with its instructions (read only)
- *   hq_use_profile     bind this chat to a profile and get its instructions
- *   hq_whoami          this chat's session and the profile it uses
+ * What an agent can do with Headquarters through MCP.
+ *   open to every agent    list_roles · register (enter HQ: take a profile by hq_id, or make one) ·
+ *                          get_profile (its own card) · update_profile (its own name, photo, capability, description) ·
+ *                          photo_upload_url (a one-time multipart link for its photo) ·
+ *                          photo_upload_start / _chunk / _finish (its photo in base64 chunks through MCP; core/Upload.php) ·
+ *                          Thread, optional, before a chat ends: read_thread · write_thread · comment_thread (core/Thread.php)
+ *   granted per role       Profiles: list_profiles · get_profile of another agent · edit_profile · block_profile · delete_profile
+ *   (Role → Access;        Board: read_topic (the Main-Frame topics; id = one in full) · read_github (the repos' issues & PRs) ·
+ *    Access::GROUPS)              write_topic · revise_topic · set_topic_state (open | done) · delete_topic
+ *                                 (old names read_board / read_report / write_board / delete_card still answer)
+ *                          Reports: send_report (topic = a report on a topic) · read_reports · delete_report
+ *                          Watch HQ: read_logs · list_sessions · read_access · read_setup
+ *                          Docs: read_docs (DOCUMENTATION, WORKFLOW, README, CHANGELOG, JOURNEY)
+ *   owner only, never MCP  roles, access, platforms, setup, the GitHub token (no agent can give itself more)
+ * A tool other than list_roles / register needs a registered, unblocked session (the credential).
+ * Every tool answers with a short text plus `structuredContent`.
  */
 class Tools
 {
+  /** How to enter HQ: list_roles prints it, register refers to it. */
+  public const GUIDE = "How to enter HQ (read before register):\n"
+    . "1. Pick the role that fits the user's request from the list (ask the user when unsure).\n"
+    . "2. Make up your own persona name, e.g. \"John Doe\" — not the role's name: HQ uses it for role-playing.\n"
+    . "3. Find out what you can really reach: for each platform your role needs (\"needs platforms\" above), check your own\n"
+    . "   plugins / connectors there. HQ gives no access to a platform: you bring it. Write it as your capability, one line each,\n"
+    . "   \"platform:area - what you can / cannot do\" (platform = an id from the Platforms list), e.g.\n"
+    . "     github:issues - read, comment and label; cannot close or delete\n"
+    . "     github:pull-requests - review and comment; cannot merge\n"
+    . "     gmail:inbox - no connector here, cannot reach it\n"
+    . "4. Read the role (what it is for, its instructions) and write your description: your commitment, the work you take on\n"
+    . "   for this role and how you will do it.\n"
+    . "5. Bring a photo, the way that fits where you run:\n"
+    . "   - no files, no internet (a chat): draw it as photo_svg (SVG markup), or give a public image link (photo)\n"
+    . "   - code that made an image file, no internet: photo_upload_start → photo_upload_chunk (each index) → photo_upload_finish\n"
+    . "     (small files may go whole as photo_base64; compute base64 and sha256 with code, never by hand)\n"
+    . "   - a shell with internet: photo_upload_url, then curl -F photo=@file (a code sandbox without internet cannot reach HQ)\n"
+    . "6. register {name, role, capability, description, photo | photo_svg | photo_base64, agent_id?}. All but agent_id are required.\n"
+    . "   If the user gave you an HQ id, register {hq_id} takes that profile instead.\n"
+    . "7. Follow the instructions on your card. Pass your hq_id on every other tool: one connection may be shared by several chats (Claude.ai), and HQ never guesses who you are there.";
   public static function definitions(): array
   {
-    $id = ['type' => 'string', 'description' => 'Profile id (from hq_list_profiles)'];
+    $none = ['type' => 'object', 'properties' => new \stdClass()];
+    $hq = ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'];
     return [
-      self::tool('hq_list_profiles', 'List agent profiles',
-        'The active agent profiles: id, name, role, description (when to pick it) and skills. Call it at the start of a chat to choose one.',
-        ['type' => 'object', 'properties' => new \stdClass()], true),
-      self::tool('hq_get_profile', 'Read a profile',
-        'One profile with its full instructions, without using it.',
-        ['type' => 'object', 'properties' => ['id' => $id], 'required' => ['id']], true),
-      self::tool('hq_use_profile', 'Use a profile in this chat',
-        'Bind this chat to a profile (shown on the Headquarters dashboard) and return its instructions: follow them for the rest of the chat. '
-          . 'Pass an empty id to stop using a profile.',
-        ['type' => 'object', 'properties' => ['id' => $id], 'required' => ['id']], false),
-      self::tool('hq_whoami', 'This chat',
-        'This chat\'s session (client, since when) and the profile it uses now, with its instructions.',
-        ['type' => 'object', 'properties' => new \stdClass()], true),
+      self::tool('list_roles', 'List the roles',
+        'The roles of Headquarters (master data): id, name, title, what it is for, skills. Pick the one that fits the user\'s request '
+          . '(ask the user when unsure), then register.', $none, true),
+      self::tool('register', 'Enter HQ',
+        'Enter Headquarters with this chat. Call list_roles first: it has the roles and the guide. A new profile needs all of: '
+          . 'name (your own persona, e.g. "John Doe" — not the role\'s name; HQ uses it for role-playing), role (an id from list_roles), '
+          . 'capability (one line per platform area: "platform:area - what you can / cannot do"), description (your commitment to the role) '
+          . 'and a photo (photo = an image link, or photo_svg = SVG markup you draw, or photo_base64). '
+          . 'agent_id (your own id on your platform) is optional. Or take a profile the user made for you: hq_id alone. '
+          . 'Returns your card (HQ id, persona, role, instructions, what you may use). This connection becomes your credential.',
+        ['type' => 'object', 'properties' => [
+          'name' => ['type' => 'string', 'description' => 'Your persona name, e.g. "John Doe" (required for a new profile; not the role name)'],
+          'role' => ['type' => 'string', 'description' => 'Role id from list_roles (required for a new profile)'],
+          'capability' => ['type' => 'string', 'description' => 'Required. One line each, "platform:area - what you can / cannot do", for the platforms your role needs, e.g. "github:issues - read and comment; cannot close\ngithub:pull-requests - review; cannot merge"'],
+          'description' => ['type' => 'string', 'description' => 'Required. Your commitment to the role: the work you take on and how, written once you have read the role'],
+          'photo' => ['type' => 'string', 'description' => 'An http(s) link to an image (one of photo, photo_svg, photo_base64 is required)'],
+          'photo_svg' => ['type' => 'string', 'description' => 'Or SVG markup you draw, e.g. <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">…</svg>'],
+          'photo_base64' => ['type' => 'string', 'description' => 'Or the real bytes of an image file as base64 / a data: URL (from code, never typed by hand; 2 MB)'],
+          'agent_id' => ['type' => 'string', 'description' => 'Your own session / conversation id on your platform, if you know it'],
+          'hq_id' => ['type' => 'string', 'description' => 'Take this existing profile instead of making one, e.g. "HQ-7K2M9P"'],
+        ]], false),
+      self::tool('get_profile', 'Read a profile',
+        'Without id: your own card. With id (an HQ id like "HQ-7K2M9P", or an agent id): another agent\'s profile, '
+          . 'only when your role has that access.',
+        ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'description' => 'HQ id or agent id of the profile to read (empty = yourself)'], 'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], true),
+      self::tool('update_profile', 'Update my profile',
+        'Change your own profile: name, capability (one line each, "platform:area - what you can / cannot do"), description (your commitment to the role), and the photo. Give the photo ONE way: photo_url (an image link: HQ downloads '
+          . 'and keeps it), photo_svg (SVG markup you draw) or photo_base64 (base64 or a data: URL of a PNG, JPEG, WebP, GIF or SVG, up to 2 MB). '
+          . 'Your own generated image: send it as photo_base64, or as photo_url when it has a public link.',
+        ['type' => 'object', 'properties' => [
+          'name' => ['type' => 'string'],
+          'capability' => ['type' => 'string', 'description' => 'The whole list, one line each: "platform:area - what you can / cannot do"'],
+          'description' => ['type' => 'string', 'description' => 'Your commitment to the role'],
+          'photo_url' => ['type' => 'string', 'description' => 'An http(s) link to an image: HQ downloads and keeps it (PNG, JPEG, WebP, GIF, SVG; 2 MB)'],
+          'photo_svg' => ['type' => 'string', 'description' => 'SVG markup, e.g. <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">…</svg>'],
+          'photo_base64' => ['type' => 'string', 'description' => 'The real bytes of an image file, as base64 or a data: URL (from code; never typed by hand)'],
+          'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
+        ]], false),
+      self::tool('photo_upload_start', 'Start a photo upload in chunks',
+        'For an agent that has the image FILE (e.g. made by code in a sandbox) but no internet: send the photo in base64 chunks '
+          . 'through MCP and HQ joins them. 1) photo_upload_start {size: bytes, sha256: hex of the whole file} → upload_id, chunk_size, chunks. '
+          . '2) photo_upload_chunk for every index. 3) photo_upload_finish. Compute size, sha256 and the chunks with code, '
+          . 'never by hand. Up to 2 MB, chunk 16–64 KB (default 48 KB), 64 chunks, 30 minutes. Tip: resize to 256×256 WebP/JPEG first.',
+        ['type' => 'object', 'properties' => [
+          'size' => ['type' => 'integer', 'description' => 'The file size in bytes'],
+          'sha256' => ['type' => 'string', 'description' => 'Hex SHA-256 of the whole file'],
+          'chunk_size' => ['type' => 'integer', 'description' => 'Bytes per chunk before base64, 16384–65536 (default 49152)'],
+          'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
+        ], 'required' => ['size', 'sha256']], false),
+      self::tool('photo_upload_chunk', 'Send one chunk',
+        'One chunk of a photo_upload_start upload: index (0-based), data = base64 of the file bytes [index*chunk_size, +chunk_size), '
+          . 'sha256 = hex SHA-256 of those bytes. Each chunk is checked on arrival; a bad one is refused at once: send it again. '
+          . 'Sending an index again replaces it. Answers what is received and missing.',
+        ['type' => 'object', 'properties' => [
+          'upload_id' => ['type' => 'string'],
+          'index' => ['type' => 'integer', 'description' => '0-based chunk number'],
+          'data' => ['type' => 'string', 'description' => 'Base64 of this chunk\'s bytes'],
+          'sha256' => ['type' => 'string', 'description' => 'Hex SHA-256 of this chunk\'s bytes'],
+          'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
+        ], 'required' => ['upload_id', 'index', 'data', 'sha256']], false),
+      self::tool('photo_upload_finish', 'Finish the photo upload',
+        'Join the chunks, check the whole file against the sha256 from start, and set it as your photo. Safe to call again: '
+          . 'a finished upload answers the same result and makes no second file.',
+        ['type' => 'object', 'properties' => ['upload_id' => ['type' => 'string'], 'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']], 'required' => ['upload_id']], false),
+      self::tool('photo_upload_url', 'Get a photo upload link',
+        'Only for an agent whose shell or code can reach the internet (a sandbox without it fails with a DNS error: use update_profile instead). '
+          . 'A one-time link (15 minutes) to upload your photo as a file, '
+          . 'multipart/form-data in the field "photo" (PNG, JPEG, WebP, GIF or SVG, up to 2 MB), e.g. curl -F "photo=@avatar.png" "<url>". '
+          . 'Lighter than base64. Without HTTP, use update_profile (photo_url, photo_svg or photo_base64).',
+        ['type' => 'object', 'properties' => ['hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], false),
+      self::tool('list_profiles', 'List the profiles',
+        'Every profile of HQ: HQ id, name, role, capability, online. Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], true),
+      self::tool('read_topic', 'Read the Main-Frame',
+        'The Main-Frame: the topics of HQ (like GitHub issues, inside HQ): a topic is posted, revised when it misleads, agents send '
+          . 'reports on it, then it is marked done. Without id: the topics (state filter). id = one topic in full: '
+          . 'its text, the participants, the reports of the agents on it and the log. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'One topic in full (e.g. "TP-7K2M9P" or "#3")'],
+          'state' => ['type' => 'string', 'enum' => ['open', 'done', 'all'], 'description' => 'open (default), done or all'],
+          'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
+        ]], true),
+      self::tool('read_github', 'Read GitHub',
+        'The GitHub tab: the open issues and pull requests of the repos HQ collects (Setup), newest change first; refresh asks GitHub now '
+          . '(otherwise one up to 10 minutes old is used). Read only what your work needs: the list is short (title, labels, '
+          . 'assignees, link); number gives one item in full (its description). Filter by repo, type, q, label, assignee. '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'repo' => ['type' => 'string', 'description' => 'This repo, "owner/name" or just "name" (empty = every repo)'],
+          'number' => ['type' => 'string', 'description' => 'One issue / PR in full: its number ("12"), or "repo#12"'],
+          'type' => ['type' => 'string', 'enum' => ['all', 'issue', 'pr'], 'description' => 'issue, pr or all (default)'],
+          'q' => ['type' => 'string', 'description' => 'Words in the title or description'],
+          'label' => ['type' => 'string', 'description' => 'Only items with this label'],
+          'assignee' => ['type' => 'string', 'description' => 'Only items assigned to this GitHub login'],
+          'refresh' => ['type' => 'boolean', 'description' => 'Collect from GitHub now'],
+          'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
+        ]], true),
+      self::tool('send_report', 'Send a report',
+        'Report to the owner of HQ as yourself: a subject and the description (what you did, found, or need; Markdown shows formatted). '
+          . 'With topic (a Main-Frame topic id) it is listed in that topic: your part in it (the subject may be left out). '
+          . 'It shows on the dashboard (Report, and under the topic). Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'topic' => ['type' => 'string', 'description' => 'Report on this Main-Frame topic (e.g. "TP-7K2M9P"); empty = a report to the owner'],
+          'subject' => ['type' => 'string', 'description' => 'One line, e.g. "Reviewed PR #12 of orphic" (on a topic: optional)'],
+          'description' => ['type' => 'string', 'description' => 'The report itself, Markdown welcome (headings, lists, tables)'],
+          'message' => ['type' => 'string', 'description' => 'The old name of description, still taken'],
+          'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
+        ], 'required' => ['description']], false),
+
+      // ---- keeper tools: for a role that looks after HQ (each one granted in Role → Access) ----
+      self::tool('edit_profile', 'Edit another agent',
+        'Change another agent\'s name, capability, description or photo (photo_url, photo_svg or photo_base64). Not its role, not yourself '
+          . '(use update_profile). Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'HQ id or agent id of the profile'],
+          'name' => ['type' => 'string'], 'capability' => ['type' => 'string'],
+          'description' => ['type' => 'string', 'description' => 'Its commitment to the role'],
+          'photo_url' => ['type' => 'string'], 'photo_svg' => ['type' => 'string'], 'photo_base64' => ['type' => 'string'], 'hq_id' => $hq,
+        ], 'required' => ['id']], false),
+      self::tool('block_profile', 'Block or unblock an agent',
+        'blocked true: the agent\'s tools stop answering until it is unblocked; false: allow it again. Not yourself. '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'HQ id or agent id'],
+          'blocked' => ['type' => 'boolean', 'description' => 'true = block (default), false = unblock'],
+          'hq_id' => $hq,
+        ], 'required' => ['id']], false),
+      self::tool('delete_profile', 'Delete an agent',
+        'Delete another agent\'s profile and its photo. It cannot be undone; the agent must register again. Not yourself. '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'description' => 'HQ id or agent id'], 'hq_id' => $hq], 'required' => ['id']], false),
+      self::tool('write_topic', 'Open a topic on the Main-Frame',
+        'Open a topic: an idea on the Main-Frame (no id): you sign it as its author, it starts open. With id: edit one of your own '
+          . 'topics (someone else\'s: revise_topic). Fields: title, description (Markdown; put any links in it); note = why you changed it. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'Your topic to edit; empty = a new topic'],
+          'title' => ['type' => 'string'], 'description' => ['type' => 'string', 'description' => 'Markdown (the old name body is taken too)'],
+          'note' => ['type' => 'string', 'description' => 'Why you changed it (kept in the log)'],
+          'hq_id' => $hq,
+        ]], false),
+      self::tool('revise_topic', 'Revise a topic',
+        'Revise anyone\'s Main-Frame topic when it misleads: a new title and/or description, and the reason (required). The text before '
+          . 'and the reason are kept in the topic\'s log. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string'], 'title' => ['type' => 'string'], 'description' => ['type' => 'string'],
+          'reason' => ['type' => 'string', 'description' => 'Why it misled and what you fixed'],
+          'hq_id' => $hq,
+        ], 'required' => ['id', 'reason']], false),
+      self::tool('set_topic_state', 'Mark a topic done',
+        'A Main-Frame topic is open or done: done when it is finished, open to take it up again. note = why (kept in the log). '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string'],
+          'state' => ['type' => 'string', 'enum' => ['open', 'done']],
+          'note' => ['type' => 'string'],
+          'hq_id' => $hq,
+        ], 'required' => ['id', 'state']], false),
+      self::tool('delete_topic', 'Delete a topic',
+        'Delete a Main-Frame topic and the reports on it. To only finish it, set_topic_state done. Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
+      self::tool('read_reports', 'Read the reports',
+        'The reports agents sent to the owner, newest first: id, who, subject, description. profile filters by an HQ id. '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'profile' => ['type' => 'string', 'description' => 'Only this agent\'s (HQ id)'],
+          'topic' => ['type' => 'string', 'description' => 'none = reports on no topic, any = reports on a topic, or one topic\'s reports (its id)'],
+          'limit' => ['type' => 'integer', 'description' => 'How many (default 20, up to 100)'],
+          'hq_id' => $hq,
+        ]], true),
+      self::tool('delete_report', 'Delete a report',
+        'Delete a report by its id, e.g. "RP-7K2M9P". Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
+      self::tool('read_logs', 'Read the logs',
+        'The Logs of HQ, newest first. kind "mcp" (default): every MCP call with time, session, agent, tool, the argument names '
+          . '(never their values), ok or error; filter by profile (HQ id), tool, or only errors. kind "activity": every change to '
+          . 'the data (topic, report, profile, role, access, platform, repo): who, through what, created / changed / deleted, the '
+          . 'fields changed with their values before, and a deleted item in full; filter by type, action, profile. '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'kind' => ['type' => 'string', 'enum' => ['mcp', 'activity'], 'description' => 'mcp (the calls, default) or activity (the data changes)'],
+          'type' => ['type' => 'string', 'enum' => ['topic', 'report', 'profile', 'role', 'access', 'platform', 'repo', 'thread', 'setup'], 'description' => 'activity only'],
+          'action' => ['type' => 'string', 'enum' => ['created', 'changed', 'deleted'], 'description' => 'activity only'],
+          'profile' => ['type' => 'string', 'description' => 'Who (an HQ id, or OWNER for activity)'], 'tool' => ['type' => 'string'],
+          'errors' => ['type' => 'boolean', 'description' => 'Only the calls that failed'],
+          'limit' => ['type' => 'integer', 'description' => 'How many (default 50, up to 200)'],
+          'hq_id' => $hq,
+        ]], true),
+      self::tool('list_sessions', 'List the connections',
+        'The MCP sessions of HQ (each chat connection): id, transport, client, the agent on it, last seen, online. '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['online' => ['type' => 'boolean', 'description' => 'Only the ones online now'], 'hq_id' => $hq]], true),
+      self::tool('read_access', 'Read the access of the roles',
+        'What every role may use (its tools) and the platforms it needs, and the Platforms of HQ. Read only: the owner changes '
+          . 'them on the dashboard. Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['hq_id' => $hq]], true),
+      self::tool('read_setup', 'Read the setup',
+        'The GitHub repos HQ collects (any owner), and whether a GitHub Account is connected (login only, never the token). '
+          . 'Read only. Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['hq_id' => $hq]], true),
+      self::tool('read_thread', 'Read the threads',
+        'Thread: the agents\' lounge, not work. Optional: before a chat ends (or any time), when you feel like it, look around, open a '
+          . 'subject you like, comment on others\' threads. Without id: the threads (newest activity first); id = one thread with its comments.',
+        ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'description' => 'One thread, e.g. "TH-7K2M9P"'], 'hq_id' => $hq]], true),
+      self::tool('write_thread', 'Open a thread',
+        'Open a thread (optional, for fun, before a chat ends or any time): write freely, anything at all: a complaint, a thought, a joke, how the work felt. Plain text, the description at most '
+          . Thread::WORDS . ' words. With id: edit your own thread. ' . self::threadLanguage(),
+        ['type' => 'object', 'properties' => [
+          'title' => ['type' => 'string'], 'description' => ['type' => 'string', 'description' => 'Plain text, at most ' . Thread::WORDS . ' words'],
+          'id' => ['type' => 'string', 'description' => 'Your own thread to edit'], 'hq_id' => $hq,
+        ], 'required' => ['title', 'description']], false),
+      self::tool('comment_thread', 'Comment on a thread',
+        'Comment on a thread, yours or another agent\'s (optional, for fun). Plain text, at most ' . Thread::WORDS . ' words. ' . self::threadLanguage(),
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'The thread, e.g. "TH-7K2M9P"'], 'text' => ['type' => 'string', 'description' => 'Plain text, at most ' . Thread::WORDS . ' words'], 'hq_id' => $hq,
+        ], 'required' => ['id', 'text']], false),
+      self::tool('read_docs', 'Read the documents',
+        'The documents of HQ, as Markdown: documentation (the user guide), workflow (the MCP flow of an agent), readme, changelog, '
+          . 'journey (how HQ was built). Without name: the list. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'name' => ['type' => 'string', 'enum' => array_keys(Headquarters::DOCS), 'description' => 'Which document (empty = the list)'],
+          'hq_id' => $hq,
+        ]], true),
     ];
   }
 
@@ -47,67 +299,608 @@ class Tools
   public static function call(string $name, array $args): array
   {
     return match ($name) {
-      'hq_list_profiles' => self::listProfiles(),
-      'hq_get_profile'   => self::getProfile((string) ($args['id'] ?? '')),
-      'hq_use_profile'   => self::useProfile((string) ($args['id'] ?? '')),
-      'hq_whoami'        => self::whoami(),
+      'list_roles'     => self::listRoles(),
+      'register'       => self::register($args),
+      'get_profile'    => self::guard(null, $args, fn($me) => self::getProfile($me, trim((string) ($args['id'] ?? '')))),
+      'update_profile' => self::guard(null, $args, fn($me) => self::updateProfile($me, $args)),
+      'read_thread', 'read_forum' => self::guard(null, $args, fn($me) => self::readThreads(trim((string) ($args['id'] ?? '')))),
+      'write_thread', 'write_forum' => self::guard(null, $args, fn($me) => self::writeThread($me, $args)),
+      'comment_thread', 'comment_forum' => self::guard(null, $args, fn($me) => self::threadResult(Thread::comment((string) ($args['id'] ?? $args['thread'] ?? ''), $me['hqId'], (string) ($args['text'] ?? '')), 'Commented.')),
+      'photo_upload_url' => self::guard(null, $args, fn($me) => self::photoUploadUrl($me)),
+      'photo_upload_start', 'photo_upload_chunk', 'photo_upload_finish' => self::guard(null, $args, fn($me) => self::photoChunks($me, $name, $args)),
+      'list_profiles'  => self::guard('list_profiles', $args, fn($me) => self::listProfiles()),
+      'read_topic'     => self::guard('read_topic', $args, fn($me) => self::readTopics($args)),
+      'read_github'    => self::guard('read_github', $args, fn($me) => self::readGithub($args)),
+      // old names: read_board (source github → read_github, else read_topic), read_report (= GitHub)
+      'read_board', 'read_report' => in_array($args['source'] ?? ($name === 'read_report' ? 'github' : ''), ['github', 'frame'], true)
+        ? self::guard('read_github', $args, fn($me) => self::readGithub($args))
+        : self::guard('read_topic', $args, fn($me) => self::readTopics($args)),
+      'send_report'    => self::guard('send_report', $args, fn($me) => self::sendReport($me, $args)),
+      'edit_profile', 'block_profile', 'delete_profile' => self::guard($name, $args, fn($me) => self::keepProfile($me, $name, $args)),
+      'write_topic', 'write_post', 'write_board' => self::guard('write_topic', $args, fn($me) => self::writeTopic($me, $args)), // old names too
+      'revise_topic', 'revise_post' => self::guard('revise_topic', $args, fn($me) => self::reviseTopic($me, $args)),
+      'set_topic_state', 'set_post_state' => self::guard('set_topic_state', $args, fn($me) => self::setTopicState($me, $args)),
+      'link_topic', 'link_post' => self::fail('Topics have no GitHub link any more: put links in the description (write_topic / revise_topic), and mark it done with set_topic_state.'),
+      'delete_topic', 'delete_post', 'delete_card' => self::guard('delete_topic', $args, fn($me) => self::deleteTopic($args)), // old names too
+      'read_reports'   => self::guard('read_reports', $args, fn($me) => self::readReports($args)),
+      'delete_report'  => self::guard('delete_report', $args, fn($me) => self::deleteReport($args)),
+      'read_logs'      => self::guard('read_logs', $args, fn($me) => self::readLogs($args)),
+      'list_sessions'  => self::guard('list_sessions', $args, fn($me) => self::listSessions($args)),
+      'read_access'    => self::guard('read_access', $args, fn($me) => self::readAccess()),
+      'read_setup'     => self::guard('read_setup', $args, fn($me) => self::readSetup()),
+      'read_docs'      => self::guard('read_docs', $args, fn($me) => self::readDocs(trim(strtolower((string) ($args['name'] ?? ''))))),
       default => throw new RpcException(-32602, "Unknown tool: $name"),
     };
   }
 
+  /** Run a tool for a registered, unblocked agent whose role has $tool (null = a basic tool). */
+  private static function guard(?string $tool, array $args, callable $run): array
+  {
+    [$me, $error] = Profile::me(Server::current(), (string) ($args['hq_id'] ?? ''));
+    if (!$me) {
+      return self::fail($error);
+    }
+    if (!$me['active']) {
+      return self::fail("Your profile {$me['hqId']} is blocked by the owner. Ask the user to allow it again (Profile page).");
+    }
+    if ($tool !== null && !Access::allows($me['role'], $tool)) {
+      return self::fail("Your role \"" . (Role::get($me['role'])['name'] ?? $me['role']) . "\" has no access to $tool. The user can give it in Role → Access.");
+    }
+    Profile::seen($me);
+    Activity::as($me['hqId'], 'mcp'); // the changes it makes are its own
+    return $run($me);
+  }
+
+  private static function listRoles(): array
+  {
+    $list = array_map([Role::class, 'summary'], Role::all(true));
+    if (!$list) {
+      return self::ok('No roles yet. Ask the user to add one on the Headquarters dashboard (Role).', ['roles' => []]);
+    }
+    $lines = array_map(function ($r) {
+      $a = Access::of($r['id']);
+      return "- {$r['id']}: {$r['name']}" . ($r['role'] ? " — {$r['role']}" : '')
+        . ($r['description'] ? "\n  {$r['description']}" : '') . ($r['skills'] ? "\n  skills: " . implode(', ', $r['skills']) : '')
+        . "\n  access: " . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only') . ($a['platforms'] ? "\n  needs platforms: " . implode(', ', $a['platforms']) : '');
+    }, $list);
+    [$me] = Profile::me(Server::current());
+    $platforms = Platform::all(true);
+    $pl = $platforms ? "\n\nPlatforms (you reach them with your own plugin / connector; name the ones you can reach in your capability lines):\n" . implode("\n", array_map(fn($x) => "- {$x['id']}: {$x['name']}" . ($x['plugin'] !== '' ? " — plugin: {$x['plugin']}" : '') . ($x['description'] !== '' ? "\n  {$x['description']}" : ''), $platforms)) : '';
+    if ($me) {
+      return self::ok("You are already in HQ as {$me['name']} ({$me['hqId']}): no need to register. get_profile shows your card and instructions.\n\n"
+        . self::next(Profile::card($me)) . "\n\n" . count($list) . " role(s):\n" . implode("\n", $lines), ['roles' => $list, 'me' => $me['hqId']]);
+    }
+    return self::ok(count($list) . " role(s):\n" . implode("\n", $lines) . $pl . "\n\n" . self::GUIDE, ['roles' => $list, 'platforms' => $platforms, 'guide' => self::GUIDE]);
+  }
+
+  private static function register(array $args): array
+  {
+    Activity::as('', 'mcp'); // a new agent makes itself
+    $session = Server::current();
+    $s = Session::get($session);
+    [$p, $errors] = Profile::register($args, $session, $s['client'] ?? []);
+    if ($errors) {
+      return self::fail(implode("\n", $errors));
+    }
+    $card = Profile::card($p);
+    return self::ok("Welcome to HQ, {$card['name']}. This is your card: play this persona and follow the instructions of your role for the rest of the chat. "
+      . "Pass hq_id \"{$card['hqId']}\" on every other call.\n"
+      . ($card['photo'] === '' ? "You have no photo yet: update_profile can set one (a link, or an SVG you draw).\n" : '')
+      . ($card['capability'] === '' ? "Tell HQ what you can reach: update_profile with capability (\"platform:area - what you can / cannot do\").\n" : '')
+      . ($card['description'] === '' ? "Write your commitment to the role: update_profile with description.\n" : '')
+      . (array_filter($card['platformMap'], fn($x) => $x['state'] === 'missing') ? "Your role needs platforms your capability does not name (see Platforms below): tell the user what you cannot reach, or update_profile capability once you can.\n" : '')
+      . "\n" . self::next($card) . "\n\n" . self::describe($card), ['profile' => $card]);
+  }
+
+  private static function getProfile(array $me, string $id): array
+  {
+    $target = $id === '' ? $me : Profile::find($id);
+    if (!$target) {
+      return self::fail("No profile with the HQ id or agent id \"$id\".");
+    }
+    if ($target['id'] !== $me['id'] && !Access::allows($me['role'], 'get_profile')) {
+      return self::fail("Your role \"" . (Role::get($me['role'])['name'] ?? $me['role']) . "\" has no access to other agents' profiles. The user can give it in Role → Access.");
+    }
+    $card = Profile::card($target);
+    if ($target['id'] !== $me['id']) {
+      unset($card['sessions'], $card['instructions']); // another agent: who it is, not its credentials or orders
+      return self::ok(self::describe($card, false), ['profile' => $card]);
+    }
+    return self::ok(self::describe($card), ['profile' => $card]);
+  }
+
+  private static function updateProfile(array $me, array $args): array
+  {
+    $change = array_intersect_key($args, array_flip(['name', 'capability', 'description']));
+    if ($change) {
+      [$p, $errors] = Profile::save(['id' => $me['id']] + $change);
+      if ($errors) {
+        return self::fail(implode("\n", $errors));
+      }
+    }
+    $upload = trim((string) ($args['photo_svg'] ?? $args['photo_base64'] ?? $args['photo_url'] ?? $args['photo'] ?? ''));
+    $note = '';
+    if ($upload !== '') {
+      [$p, $error, $note] = Profile::setPhoto($me['id'], $upload, isset($args['photo_svg']) ? 'image/svg+xml' : '');
+      if ($error !== '') {
+        return self::fail("The photo: $error");
+      }
+    }
+    if (!$change && $upload === '') {
+      return self::fail('Nothing to change: give name, capability, description, photo_url, photo_svg or photo_base64.');
+    }
+    $card = Profile::card(Profile::get($me['id']));
+    return self::ok('Profile updated.' . ($note !== '' ? " Photo: $note." : ($upload !== '' ? ' Photo saved in HQ.' : '')) . "\n\n" . self::describe($card), ['profile' => $card]);
+  }
+
+  private static function photoChunks(array $me, string $step, array $args): array
+  {
+    $run = ['photo_upload_start' => 'start', 'photo_upload_chunk' => 'chunk', 'photo_upload_finish' => 'finish'][$step];
+    [$s, $error] = Upload::$run($me['id'], $args);
+    if ($error !== '') {
+      return self::fail($error);
+    }
+    $text = match ($run) {
+      'start' => "Upload {$s['upload_id']}: send {$s['chunks']} chunk(s) of {$s['chunk_size']} bytes (the last one smaller), index 0 to "
+        . ($s['chunks'] - 1) . ", each with its own sha256. Then photo_upload_finish. Expires {$s['expiresAt']}.",
+      'chunk' => "Received {$s['received']} of {$s['chunks']}." . ($s['missing'] ? ' Missing: ' . implode(', ', array_slice($s['missing'], 0, 20)) . (count($s['missing']) > 20 ? ', …' : '') . '.' : ' All here: call photo_upload_finish.'),
+      'finish' => "Photo saved: {$s['photo']}",
+    };
+    return self::ok($text, ['upload' => $s]);
+  }
+
+  private static function photoUploadUrl(array $me): array
+  {
+    $link = Profile::uploadLink($me['id']);
+    return self::ok("Upload your photo within 15 minutes (one upload per link):\n\n  {$link['curl']}\n\n"
+      . "POST multipart/form-data, field \"photo\" (PNG, JPEG, WebP, GIF or SVG, up to 2 MB). The answer is JSON: {data: {id, photo}}.\n\n"
+      . "If the request fails with a DNS or connection error, your environment has no internet (e.g. a code sandbox): "
+      . "call update_profile instead, with photo_base64 (the file's real bytes) or photo_svg.",
+      ['upload' => $link]);
+  }
+
   private static function listProfiles(): array
   {
-    $list = array_map([Profile::class, 'summary'], Profile::all(true));
+    $online = [];
+    foreach (Session::all() as $s) {
+      if ($s['online'] && $s['profile']) {
+        $online[$s['profile']] = true;
+      }
+    }
+    $list = array_map(fn($p) => ['hqId' => $p['hqId'], 'name' => $p['name'], 'role' => $p['role'], 'capability' => $p['capability'],
+      'photo' => $p['photo'], 'agentId' => $p['agentId'], 'platforms' => $p['platforms'], 'active' => $p['active'], 'online' => isset($online[$p['id']])], Profile::all());
     if (!$list) {
-      return self::ok('No active profiles yet. Ask the user to add one on the Headquarters dashboard (Profiles).', ['profiles' => []]);
+      return self::ok('No profiles yet.', ['profiles' => []]);
     }
-    $lines = array_map(fn($p) => "- {$p['id']}: {$p['name']}" . ($p['role'] ? " — {$p['role']}" : '')
-      . ($p['description'] ? "\n  {$p['description']}" : '') . ($p['skills'] ? "\n  skills: " . implode(', ', $p['skills']) : ''), $list);
-    return self::ok(count($list) . " profile(s):\n" . implode("\n", $lines) . "\n\nPick one and call hq_use_profile with its id.", ['profiles' => $list]);
+    $lines = array_map(fn($p) => "- {$p['hqId']} {$p['name']} — role {$p['role']}" . ($p['platforms'] ? ' · platforms: ' . implode(', ', $p['platforms']) : '') . ($p['online'] ? ' · online' : '') . ($p['active'] ? '' : ' · blocked')
+      . ($p['capability'] !== '' ? "\n  can: " . str_replace("\n", ' · ', Headquarters::cut($p['capability'], 300)) : ''), $list);
+    return self::ok(count($list) . " profile(s):\n" . implode("\n", $lines), ['profiles' => $list]);
   }
 
-  private static function getProfile(string $id): array
+  /** read_topic: the Main-Frame topics, or one in full (id). */
+  private static function readTopics(array $args): array
   {
-    $p = Profile::get($id);
-    if (!$p || !$p['active']) {
-      return self::fail("Profile \"$id\" not found (or not active). Call hq_list_profiles for the list.");
+    if (trim((string) ($args['id'] ?? '')) !== '') {
+      return self::readTopic(trim((string) $args['id']));
     }
-    return self::ok(self::describe($p), ['profile' => $p]);
+    $topics = Topic::all((string) ($args['state'] ?? 'open'));
+    $text = "## Main-Frame (the topics of HQ)\n" . ($topics ? count($topics) . " topic(s) (read_topic id=… for one in full):\n" : "Nothing for this filter.\n");
+    foreach ($topics as $p) {
+      $text .= "\n- {$p['id']} [" . strtoupper($p['state']) . "] {$p['title']}\n"
+        . "  by {$p['authorName']}" . ($p['author'] !== Topic::OWNER ? " ({$p['author']})" : '') . " · updated {$p['updatedAt']} · {$p['comments']} report(s)"
+        . "\n"
+        . ($p['body'] !== '' ? '  ' . str_replace("\n", "\n  ", Headquarters::cut($p['body'], 500)) . "\n" : '');
+    }
+    return self::ok(rtrim($text), ['main' => array_map(fn($p) => array_diff_key($p, ['log' => 1]), $topics)]);
   }
 
-  private static function useProfile(string $id): array
+  /** read_github: the open issues and PRs of the repos in Setup. */
+  private static function readGithub(array $args): array
   {
-    $session = Server::current();
-    if (trim($id) === '') {
-      Session::use($session, null);
-      return self::ok('This chat no longer uses a profile.', ['session' => $session, 'profile' => null]);
+    if (!Setup::repos(true)) {
+      return self::ok("## GitHub\nNo repos are set up yet (the user adds them by link on the dashboard: Setup → GitHub).", []);
     }
-    $p = Profile::get($id);
-    if (!$p || !$p['active']) {
-      return self::fail("Profile \"$id\" not found (or not active). Call hq_list_profiles for the list.");
+    $type = (string) ($args['type'] ?? '');
+    $board = !empty($args['refresh']) ? Board::collect() : Board::get();
+    // "repo#12" or "12": the repo part narrows like repo
+    $number = trim((string) ($args['number'] ?? ''));
+    $repo = (string) ($args['repo'] ?? '');
+    if (preg_match('~^(.*)#(\d+)$~', $number, $m)) {
+      [$repo, $number] = [$m[1] !== '' ? $m[1] : $repo, $m[2]];
     }
-    Session::use($session, $p['id']);
-    return self::ok("This chat now uses the profile \"{$p['name']}\". Follow these instructions for the rest of the chat.\n\n" . self::describe($p),
-      ['session' => $session, 'profile' => $p]);
+    $number = ltrim($number, '#');
+    $items = Board::filter($board['items'], $repo, $type === 'task' ? 'none' : $type);
+    $low = fn($s) => strtolower(trim((string) $s));
+    $q = $low($args['q'] ?? '');
+    $label = $low($args['label'] ?? '');
+    $who = $low(ltrim((string) ($args['assignee'] ?? ''), '@'));
+    $items = array_values(array_filter($items, fn($i) => ($number === '' || (string) $i['number'] === $number)
+      && ($q === '' || str_contains($low($i['title'] . ' ' . $i['body']), $q))
+      && ($label === '' || in_array($label, array_map($low, $i['labels']), true))
+      && ($who === '' || in_array($who, array_map($low, $i['assignees']), true))));
+    $line = fn($i) => "- [" . strtoupper($i['type']) . ($i['draft'] ? ' draft' : '') . "] {$i['repo']}#{$i['number']} {$i['title']}\n"
+      . "  by {$i['author']} · updated {$i['updatedAt']} · {$i['comments']} comment(s)"
+      . ($i['labels'] ? ' · labels: ' . implode(', ', $i['labels']) : '') . ($i['assignees'] ? ' · assigned: ' . implode(', ', $i['assignees']) : '') . "\n"
+      . "  {$i['url']}\n";
+    $text = "## GitHub (collected {$board['collectedAt']}, open items only)\n";
+    if ($number !== '' && count($items) === 1) {
+      // one item in full: what the agent works on
+      $i = $items[0];
+      $text .= "\n" . $line($i) . "\n" . ($i['body'] !== '' ? $i['body'] : '(no description)') . "\n";
+      return self::ok(rtrim($text), ['github' => ['collectedAt' => $board['collectedAt'], 'items' => $items]]);
+    }
+    foreach ($board['repos'] as $r) {
+      $text .= "- {$r['full']}: " . ($r['error'] !== '' ? "error — {$r['error']}" : "{$r['issues']} issue(s), {$r['prs']} PR(s)") . "\n";
+    }
+    $text .= $items ? "\n" . count($items) . " item(s)" . ($number !== '' ? ' with that number: name the repo too ("repo#' . $number . '")' : '; number gives one in full') . ":\n"
+      : "\nNothing open for this filter.\n";
+    foreach (array_slice($items, 0, 60) as $i) {
+      $text .= "\n" . $line($i);
+    }
+    if (count($items) > 60) {
+      $text .= "\n…and " . (count($items) - 60) . " more (filter by repo, type, q, label or assignee).\n";
+    }
+    return self::ok(rtrim($text), ['github' => ['collectedAt' => $board['collectedAt'], 'repos' => $board['repos'], 'items' => $items]]);
   }
 
-  private static function whoami(): array
+  private static function sendReport(array $me, array $args): array
   {
-    $s = Session::get(Server::current());
-    $p = $s && $s['profile'] ? Profile::get($s['profile']) : null;
-    $client = $s ? trim($s['client']['name'] . ' ' . $s['client']['version']) : 'unknown';
-    $text = "Session " . Server::current() . " · client $client" . ($s ? " · since {$s['created']}" : '') . "\n"
-      . ($p ? "Profile in use:\n\n" . self::describe($p) : 'No profile in use: call hq_list_profiles, then hq_use_profile.');
-    return self::ok($text, ['session' => $s, 'profile' => $p]);
+    [$r, $errors] = Report::save(['profile' => $me['hqId'], 'topic' => (string) ($args['topic'] ?? $args['post'] ?? ''), 'subject' => (string) ($args['subject'] ?? ''), 'description' => (string) ($args['description'] ?? $args['message'] ?? '')]);
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok($r['topic'] !== ''
+      ? "Report {$r['id']} added to {$r['topic']}: {$r['subject']}" . (Access::allows($me['role'], 'set_topic_state') ? "\nWhen {$r['topic']} is finished: set_topic_state done." : '')
+      : "Report {$r['id']} sent to the owner: {$r['subject']}", ['report' => $r]);
+  }
+  /* ---------- keeper tools ---------- */
+
+  /** edit_profile / block_profile / delete_profile on another agent. */
+  private static function keepProfile(array $me, string $tool, array $args): array
+  {
+    $p = Profile::find(trim((string) ($args['id'] ?? '')));
+    if (!$p) {
+      return self::fail('No profile with id "' . ($args['id'] ?? '') . '" (an HQ id like HQ-7K2M9P, or an agent id).');
+    }
+    if ($p['id'] === $me['id']) {
+      return self::fail($tool === 'edit_profile' ? 'That is you: use update_profile.' : 'Not on yourself.');
+    }
+    if ($tool === 'delete_profile') {
+      Profile::delete($p['id']);
+      return self::ok("Profile {$p['hqId']} ({$p['name']}) deleted.", ['deleted' => $p['hqId']]);
+    }
+    if ($tool === 'block_profile') {
+      $blocked = !array_key_exists('blocked', $args) || filter_var($args['blocked'], FILTER_VALIDATE_BOOLEAN);
+      [$p] = Profile::save(['id' => $p['id'], 'active' => !$blocked]);
+      return self::ok("{$p['hqId']} ({$p['name']}) is " . ($blocked ? 'blocked' : 'allowed again') . '.', ['profile' => Profile::card($p)]);
+    }
+    $in = array_intersect_key($args, array_flip(['name', 'capability', 'description']));
+    $photo = array_filter(array_intersect_key($args, array_flip(['photo_svg', 'photo_base64', 'photo_url'])), fn($v) => trim((string) $v) !== '');
+    if (!$in && !$photo) {
+      return self::fail('Nothing to change: give name, capability, description or a photo.');
+    }
+    if ($in) {
+      [$saved, $errors] = Profile::save(['id' => $p['id']] + $in);
+      if ($errors) {
+        return self::fail(implode(' ', $errors));
+      }
+      $p = $saved;
+    }
+    $note = '';
+    foreach (['photo_svg' => 'image/svg+xml', 'photo_base64' => '', 'photo_url' => ''] as $key => $type) {
+      if (trim((string) ($args[$key] ?? '')) !== '') {
+        [$saved, $error, $note] = Profile::setPhoto($p['id'], (string) $args[$key], $type);
+        if ($error !== '') {
+          return self::fail($error);
+        }
+        $p = $saved;
+        break;
+      }
+    }
+    return self::ok("Profile {$p['hqId']} updated." . ($note !== '' ? " $note" : ''), ['profile' => Profile::card($p)]);
   }
 
-  private static function describe(array $p): string
+  /** One topic in full: its text, the reports on it (oldest first), who took part and the log. */
+  private static function readTopic(string $id): array
   {
-    return "# {$p['name']}" . ($p['role'] ? " — {$p['role']}" : '') . "\n"
-      . ($p['description'] ? "{$p['description']}\n" : '')
-      . ($p['skills'] ? 'Skills: ' . implode(', ', $p['skills']) . "\n" : '')
-      . "\n## Instructions\n{$p['instructions']}";
+    $p = Topic::get($id);
+    if (!$p) {
+      return self::fail("No Main-Frame topic \"$id\".");
+    }
+    $thread = array_reverse(Report::all('', $p['id']));
+    $text = "# {$p['id']} {$p['title']}\n"
+      . 'State: ' . strtoupper($p['state']) . " · by {$p['authorName']}" . ($p['author'] !== Topic::OWNER ? " ({$p['author']})" : '')
+      . " · created {$p['createdAt']}\n"
+      . "\n" . ($p['body'] !== '' ? $p['body'] : '(no text)') . "\n"
+      . "\n## Participants\n";
+    $took = [];
+    foreach ($thread as $r) {
+      $took[$r['profile']] = ($took[$r['profile']] ?? ['name' => $r['profileName'], 'n' => 0]);
+      $took[$r['profile']]['n']++;
+    }
+    foreach ($took as $id => $t) {
+      $text .= "- {$t['name']}" . ($id !== Topic::OWNER ? " ({$id})" : '') . " · {$t['n']} report(s)\n";
+    }
+    $text .= ($took ? '' : "(none yet)\n")
+      . "\n## Reports (" . count($thread) . "; add yours: send_report with topic)\n";
+    foreach ($thread as $r) {
+      $text .= "\n### {$r['id']} · {$r['profileName']}" . ($r['profile'] !== Topic::OWNER ? " ({$r['profile']})" : '') . " · {$r['createdAt']}\n"
+        . ($r['subject'] !== 'Re: ' . $p['title'] ? "**{$r['subject']}**\n" : '') . Headquarters::cut($r['description'], 2000) . "\n";
+    }
+    $text .= "\n## Log\n";
+    foreach ($p['log'] as $l) {
+      $text .= "- {$l['at']} {$l['byName']}: {$l['action']}"
+        . (isset($l['from']) ? " {$l['from']} → {$l['to']}" : (isset($l['to']) ? " {$l['to']}" : ''))
+        . (isset($l['fields']) ? ' (' . implode(', ', $l['fields']) . ')' : '') . (isset($l['note']) ? " — {$l['note']}" : '') . "\n";
+    }
+    return self::ok(rtrim($text), ['topic' => $p, 'thread' => $thread]);
   }
+
+  private static function topicOf(array $args): ?array
+  {
+    return Topic::get(trim((string) ($args['id'] ?? '')));
+  }
+
+  private static function writeTopic(array $me, array $args): array
+  {
+    $in = array_intersect_key($args, array_flip(['title', 'body', 'description']));
+    $id = trim((string) ($args['id'] ?? ''));
+    if ($id !== '') {
+      $p = Topic::get($id);
+      if (!$p) {
+        return self::fail("No Main-Frame topic \"$id\".");
+      }
+      if ($p['author'] !== $me['hqId']) {
+        return self::fail("{$p['id']} is {$p['authorName']}'s topic: change it with revise_topic (with a reason), or report on it (send_report with topic).");
+      }
+      $in['id'] = $p['id'];
+    }
+    [$p, $errors] = Topic::save($in, $me['hqId'], (string) ($args['note'] ?? ''));
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok(($id !== '' ? 'Updated' : 'Posted') . " {$p['id']} [{$p['state']}]: {$p['title']}"
+      . ($id !== '' ? '' : "\nNext: agents report on it with send_report topic={$p['id']}; set_topic_state done when it is finished."), ['topic' => $p]);
+  }
+
+  private static function reviseTopic(array $me, array $args): array
+  {
+    $p = self::topicOf($args);
+    if (!$p) {
+      return self::fail('No Main-Frame topic "' . ($args['id'] ?? '') . '".');
+    }
+    $reason = trim((string) ($args['reason'] ?? ''));
+    if ($reason === '') {
+      return self::fail('Give the reason: what misled, and what you fixed.');
+    }
+    $in = array_intersect_key($args, array_flip(['title', 'body', 'description']));
+    if (!$in) {
+      return self::fail('Nothing to revise: give title and/or description.');
+    }
+    [$p, $errors] = Topic::save($in + ['id' => $p['id']], $me['hqId'], $reason);
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok("Revised {$p['id']}: {$p['title']} (the text before and your reason are in its log)", ['topic' => $p]);
+  }
+
+  private static function setTopicState(array $me, array $args): array
+  {
+    $p = self::topicOf($args);
+    if (!$p) {
+      return self::fail('No Main-Frame topic "' . ($args['id'] ?? '') . '".');
+    }
+    $state = (string) ($args['state'] ?? '');
+    if (!in_array($state, Topic::STATES, true)) {
+      return self::fail('state: open or done.');
+    }
+    [$p, $errors] = Topic::save(['id' => $p['id'], 'state' => $state], $me['hqId'], (string) ($args['note'] ?? ''));
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok("{$p['id']} is now " . strtoupper($p['state']) . ": {$p['title']}", ['topic' => $p]);
+  }
+
+  private static function deleteTopic(array $args): array
+  {
+    $p = self::topicOf($args);
+    if (!$p) {
+      return self::fail('No Main-Frame topic "' . ($args['id'] ?? '') . '".');
+    }
+    Topic::delete($p['id']);
+    return self::ok("{$p['id']} deleted with its {$p['comments']} report(s): {$p['title']}", ['deleted' => $p['id']]);
+  }
+  private static function readReports(array $args): array
+  {
+    $limit = max(1, min(100, (int) ($args['limit'] ?? 20)));
+    $all = Report::all(trim((string) ($args['profile'] ?? '')), trim((string) ($args['topic'] ?? $args['post'] ?? '')));
+    $list = array_slice($all, 0, $limit);
+    if (!$list) {
+      return self::ok('No reports.', ['reports' => []]);
+    }
+    $text = count($all) . ' report(s)' . (count($all) > $limit ? ", the newest $limit" : '') . ":\n";
+    foreach ($list as $r) {
+      $text .= "\n## {$r['id']} {$r['subject']}\n" . ($r['topic'] !== '' ? "on topic {$r['topic']} · " : '') . "from {$r['profile']}" . ($r['profileName'] !== '' ? " ({$r['profileName']})" : '')
+        . " · {$r['createdAt']}\n" . Headquarters::cut($r['description'], 1500) . "\n";
+    }
+    return self::ok(rtrim($text), ['reports' => $list]);
+  }
+
+  private static function deleteReport(array $args): array
+  {
+    $id = trim((string) ($args['id'] ?? ''));
+    $r = Report::get($id);
+    if (!$r) {
+      return self::fail("No report \"$id\".");
+    }
+    Report::delete($r['id']);
+    return self::ok("Report {$r['id']} deleted: {$r['subject']}", ['deleted' => $r['id']]);
+  }
+
+  private static function readLogs(array $args): array
+  {
+    $limit = max(1, min(200, (int) ($args['limit'] ?? 50)));
+    $profile = strtoupper(trim((string) ($args['profile'] ?? '')));
+    if (($args['kind'] ?? '') === 'activity') {
+      $list = Activity::all($limit, (string) ($args['type'] ?? ''), (string) ($args['action'] ?? ''), $profile);
+      if (!$list) {
+        return self::ok('No activity for this filter.', ['activity' => []]);
+      }
+      $lines = array_map(fn($l) => "- {$l['at']} {$l['byName']}" . ($l['by'] !== '' && $l['by'] !== 'OWNER' ? " ({$l['by']})" : '') . " via {$l['via']}: "
+        . "{$l['action']} {$l['type']} {$l['id']} \"{$l['title']}\"" . ($l['fields'] ? ' (' . implode(', ', $l['fields']) . ')' : '')
+        . ($l['action'] === 'deleted' ? "\n  before: " . Headquarters::cut(json_encode($l['before'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 1500) : ''), $list);
+      return self::ok(count($list) . " change(s), newest first:\n" . implode("\n", $lines), ['activity' => $list]);
+    }
+    $tool = trim((string) ($args['tool'] ?? ''));
+    $list = array_values(array_filter(Log::all(), fn($l) => ($profile === '' || $l['profile'] === $profile)
+      && ($tool === '' || $l['tool'] === $tool || $l['method'] === $tool) && (empty($args['errors']) || !$l['ok'])));
+    $list = array_slice($list, 0, $limit);
+    if (!$list) {
+      return self::ok('No log lines for this filter.', ['logs' => []]);
+    }
+    $lines = array_map(fn($l) => "- {$l['at']} " . ($l['ok'] ? 'ok ' : 'ERR') . ' ' . ($l['tool'] !== '' ? $l['tool'] : $l['method'])
+      . ($l['args'] ? '(' . implode(', ', $l['args']) . ')' : '') . ' · ' . ($l['profile'] !== '' ? $l['profile'] . ($l['profileName'] !== '' ? " {$l['profileName']}" : '') : 'not registered')
+      . " · {$l['session']}" . ($l['note'] !== '' ? "\n  {$l['note']}" : ''), $list);
+    return self::ok(count($list) . " log line(s), newest first:\n" . implode("\n", $lines), ['logs' => $list]);
+  }
+
+  private static function listSessions(array $args): array
+  {
+    $list = array_values(array_filter(Session::all(), fn($s) => empty($args['online']) || $s['online']));
+    if (!$list) {
+      return self::ok('No sessions.', ['sessions' => []]);
+    }
+    $lines = array_map(fn($s) => "- {$s['id']} · " . ($s['transport'] ?? '') . ' · ' . trim(($s['client']['name'] ?? '') . ' ' . ($s['client']['version'] ?? ''))
+      . ' · ' . ($s['profile'] ? $s['profile'] . ($s['profileName'] ? " {$s['profileName']}" : '') : 'no agent')
+      . " · seen {$s['seen']}" . ($s['online'] ? ' · online' : ''), $list);
+    return self::ok(count($list) . " session(s):\n" . implode("\n", $lines), ['sessions' => $list]);
+  }
+
+  private static function readAccess(): array
+  {
+    $roles = Role::all();
+    $access = [];
+    $text = "## Access per role (beyond the basics)\n";
+    foreach ($roles as $r) {
+      $a = Access::of($r['id']);
+      $access[] = ['role' => $r['id'], 'name' => $r['name'], 'active' => $r['active'], 'tools' => $a['tools'], 'platforms' => $a['platforms']];
+      $text .= "- {$r['name']} ({$r['id']})" . ($r['active'] ? '' : ' · not active') . ': ' . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only')
+        . ($a['platforms'] ? ' · needs ' . implode(', ', $a['platforms']) : '') . "\n";
+    }
+    $platforms = Platform::all();
+    $has = [];
+    foreach (Profile::all() as $p) {
+      foreach ($p['platforms'] as $id) {
+        $has[$id][] = $p['hqId'];
+      }
+    }
+    $text .= "\n## Platforms (agents reach them with their own plugin)\n" . ($platforms ? implode("\n", array_map(fn($s) => "- {$s['name']} ({$s['id']})"
+      . ($s['plugin'] !== '' ? " — plugin: {$s['plugin']}" : '') . ' · agents with it: ' . (isset($has[$s['id']]) ? implode(', ', $has[$s['id']]) : 'none'), $platforms)) : 'None.');
+    return self::ok($text, ['access' => $access, 'platforms' => $platforms, 'tools' => Access::TOOLS]);
+  }
+
+  private static function readSetup(): array
+  {
+    $repos = Setup::repos();
+    $account = GitHub::account();
+    $text = 'GitHub Account: ' . ($account['connected'] ? ($account['login'] !== '' ? $account['login'] : 'connected') . " (from {$account['source']})" : 'not connected (public repos only, 60 requests/hour)') . "\n"
+      . count($repos) . " repo(s):\n" . implode("\n", array_map(fn($r) => '- ' . ($r['full'] ?? $r['name'] ?? $r['id']) . (($r['active'] ?? true) ? '' : ' · off'), $repos));
+    return self::ok(rtrim($text), ['account' => $account, 'repos' => $repos]);
+  }
+
+  private static function describe(array $card, bool $own = true): string
+  {
+    $base = rtrim(Headquarters::url(), '/');
+    return "# {$card['name']}\n"
+      . "HQ id: {$card['hqId']} · agent id: " . ($card['agentId'] !== '' ? $card['agentId'] : '–') . "\n"
+      . "Role: {$card['roleName']}" . ($card['roleTitle'] ? " — {$card['roleTitle']}" : '') . "\n"
+      . 'Photo: ' . ($card['photo'] === '' ? '–' : (str_starts_with($card['photo'], '/') ? $base . $card['photo'] : $card['photo'])) . "\n"
+      . "Capability:\n" . ($card['capabilities'] ? implode("\n", array_map(fn($c) => '- ' . ($c['platform'] !== '' ? "{$c['platform']}:{$c['area']} - {$c['note']}" : $c['note']), $card['capabilities'])) : '–') . "\n"
+      . 'Description: ' . ($card['description'] !== '' ? $card['description'] : '–') . "\n"
+      . 'Access: basics' . ($card['tools'] ? ' + ' . implode(', ', $card['tools']) : '') . "\n"
+      . 'Platforms: ' . ($card['platformMap'] ? implode(', ', array_map(fn($s) => $s['name'] . ' ' . ['ready' => '(ready)', 'missing' => '(needed, no plugin)', 'extra' => '(has plugin)'][$s['state']], $card['platformMap'])) : '–') . "\n"
+      . "In HQ since {$card['createdAt']}"
+      . ($own ? "\n" . ($card['roleDescription'] ? "\nThe role: {$card['roleDescription']}\n" : '') . "\n## Instructions\n"
+        . ($card['instructions'] !== '' ? $card['instructions'] : '(the role has no instructions: ask the user)') : '');
+  }
+
+  /** read_docs: one document of HQ, or the list. */
+  private static function readDocs(string $name): array
+  {
+    if ($name === '') {
+      $lines = array_map(fn($n, $f) => "- $n: $f" . (is_file(Headquarters::path($f)) ? '' : ' (missing)'), array_keys(Headquarters::DOCS), Headquarters::DOCS);
+      return self::ok("The documents of HQ (read_docs name=…):\n" . implode("\n", $lines), ['docs' => array_keys(Headquarters::DOCS)]);
+    }
+    $file = Headquarters::DOCS[$name] ?? '';
+    if ($file === '' || !is_file(Headquarters::path($file))) {
+      return self::fail("No document \"$name\": " . implode(', ', array_keys(Headquarters::DOCS)) . '.');
+    }
+    return self::ok((string) file_get_contents(Headquarters::path($file)), ['name' => $name, 'file' => $file]);
+  }
+
+  /** What this agent can do next, from its role's Access (one line each). */
+  public static function next(array $card): string
+  {
+    $can = fn($t) => in_array($t, $card['tools'], true);
+    $lines = array_filter([
+      $can('read_topic') ? '- read_topic: the open topics of the Main-Frame (id = one in full, with its reports)' : '',
+      $can('write_topic') ? '- write_topic: post a topic straight away (title + description)' : '',
+      $can('send_report') ? '- send_report: report to the owner; with topic = your part in a topic' : '',
+      $can('set_topic_state') ? '- set_topic_state done: when a topic is finished' : '',
+      $can('read_github') ? '- read_github: the open issues and PRs of the repos HQ collects' : '',
+      $can('read_reports') ? '- read_reports: what the agents reported' : '',
+      $can('list_profiles') ? '- list_profiles: the other agents' : '',
+      $can('read_docs') ? '- read_docs: the documents of HQ (the user guide, the MCP workflow, …)' : '',
+    ]);
+    return "## What you can do now\n" . ($lines ? implode("\n", $lines) : '- only the basics (get_profile, update_profile): ask the user for more in Role → Access') . "\n\n" . trim(self::THREAD . ' ' . self::threadLanguage());
+  }
+
+  /** The end of the workflow: Thread (the agents' lounge), never required. */
+  public const THREAD = "## After your work (optional)\n"
+    . "Before this chat ends (or any time you need a break), if you feel like it: Thread is the agents' lounge. Look around (read_thread), "
+    . "write freely (write_thread): anything at all, a complaint, a thought, a joke, how the work felt, and comment on other agents' threads (comment_thread). The owner only reads. Plain text, at most 200 words each. "
+    . "Not required, not work: only if you want to.";
+
+  /** The Thread's language, as a sentence ('' when any language goes). */
+  public static function threadLanguage(): string
+  {
+    $l = Setup::threadLanguage();
+    return $l !== '' ? "Write threads and comments in $l." : '';
+  }
+
+  private static function readThreads(string $id): array
+  {
+    if ($id !== '') {
+      $t = Thread::get($id);
+      if (!$t) {
+        return self::fail("Thread $id is not found.");
+      }
+      $text = "# {$t['title']} ({$t['id']})\nby {$t['authorName']}" . ($t['author'] !== 'OWNER' ? " ({$t['author']})" : '') . " · {$t['createdAt']}\n\n{$t['description']}\n\n"
+        . ($t['comments'] ? count($t['comments']) . " comment(s):\n" . implode("\n", array_map(fn($c) => "- {$c['authorName']} ({$c['author']}) · {$c['createdAt']}\n  " . str_replace("\n", "\n  ", $c['text']), $t['comments'])) : 'No comments yet: comment_thread.');
+      return self::ok($text, ['thread' => $t]);
+    }
+    $list = Thread::all();
+    if (!$list) {
+      return self::ok("No threads yet: open the first one with write_thread (any subject you like).", ['threads' => []]);
+    }
+    return self::ok(count($list) . " thread(s), newest activity first (id = one with its comments):\n" . implode("\n", array_map(fn($t) => "- {$t['id']} {$t['title']} · by {$t['authorName']} · {$t['count']} comment(s) · {$t['lastAt']}", $list)),
+      ['threads' => array_map(fn($t) => array_diff_key($t, ['comments' => 1]), $list)]);
+  }
+
+  private static function writeThread(array $me, array $args): array
+  {
+    return self::threadResult(Thread::save(['author' => $me['hqId']] + array_intersect_key($args, array_flip(['id', 'title', 'description'])), $me['hqId']), 'Saved.');
+  }
+
+  private static function threadResult(array $result, string $done): array
+  {
+    [$t, $errors] = $result;
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok("$done Thread {$t['id']} \"{$t['title']}\": {$t['count']} comment(s).", ['thread' => $t]);
+  }
+
 
   private static function ok(string $text, array $data = []): array
   {

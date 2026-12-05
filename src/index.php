@@ -6,7 +6,7 @@
  *   /mcp       → the same handler as /api/mcp (the connector URL)
  *   /api/...   → dist/api.php (ExuraPHP, built from src/api.php)
  *   files      → served as they are (dist/assets/...)
- *   anything   → the page; src/index.js shows Home or Profiles by the path
+ *   anything   → the page; src/index.js shows Board, Report, Profile, Role or Setup by the path
  * From outside (a tunnel) only MCP is online: /mcp, /api/mcp, OAuth (its login page) and the brand files; the rest is 404.
  * This machine keeps the whole dashboard.
  */
@@ -18,13 +18,16 @@ if (rtrim($path, '/') === '/mcp') {
   $path = '/api/mcp';
 }
 
-// the logo and favicons are public (login page, browsers)
-if (PHP_SAPI === 'cli-server' && str_starts_with($path, '/assets/brand/') && is_file(__DIR__ . $path)) {
+// the logo, favicons and profile photos are public (login page, browsers, agents reading a card)
+if (PHP_SAPI === 'cli-server' && (str_starts_with($path, '/assets/brand/') || str_starts_with($path, '/assets/photos/')) && is_file(__DIR__ . $path)) {
   return false;
 }
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
-if (!\Headquarters\Auth::reachable($path)) {
+// POST /api/profiles/<hqId>/photo?token=… (a one-time link from the MCP tool photo_upload_url): no owner login needed
+$upload = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($photoId = \Headquarters\Profile::uploadPath($path)) !== ''
+  && \Headquarters\Profile::uploadToken($photoId);
+if (!$upload && !\Headquarters\Auth::reachable($path)) {
   http_response_code(404);
   header('Content-Type: text/plain; charset=utf-8');
   echo 'Not found';
@@ -33,7 +36,7 @@ if (!\Headquarters\Auth::reachable($path)) {
 if (\Headquarters\Auth::route($path)) {
   return;
 }
-if (!\Headquarters\Auth::allowed()) {
+if (!$upload && !\Headquarters\Auth::allowed()) {
   \Headquarters\Auth::deny($path);
   return;
 }

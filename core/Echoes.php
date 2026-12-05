@@ -11,7 +11,7 @@ namespace Headquarters;
  * Plain PHP (no Rune), so the cast CLI and the web server read and write the same files.
  * An HQ_* environment variable still wins over data.json (see setting()).
  *
- *   Echoes::get('server.hostname')          Echoes::set('server.port', 8000)
+ *   Echoes::get('server.hostname')          Echoes::set('server.port', 8081)
  *   Echoes::forget('server.hostname')       Echoes::all()
  *   Echoes::read('auth') / write('auth', $data)
  */

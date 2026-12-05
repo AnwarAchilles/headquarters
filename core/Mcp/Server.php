@@ -15,7 +15,7 @@ use Headquarters\Session;
  *   HTTP  → `POST /mcp`      (= /api/mcp, Streamable HTTP with JSON answers, Mcp-Session-Id header)
  *
  * Every chat that connects is a Session (storage/sessions.json): the dashboard lists them,
- * and the AI binds its session to a profile with hq_use_profile.
+ * and an agent enters HQ with `register` (a name + a role): that session becomes its credential.
  */
 class Server
 {
@@ -100,16 +100,43 @@ class Server
         default => throw new RpcException(-32601, "Method not found: $method"),
       };
     } catch (RpcException $e) {
+      if ($method === 'tools/call') {
+        self::record($method, (array) $params, ['isError' => true, 'content' => [['text' => $e->getMessage()]]]);
+      }
       return $isNotification ? null : self::error($id, $e->getCode(), $e->getMessage(), $e->data);
     } catch (\Throwable $e) {
       self::log('✕ ' . $e->getMessage());
       return $isNotification ? null : self::error($id, -32603, $e->getMessage());
     }
 
+    if ($method === 'initialize' || $method === 'tools/call') {
+      self::record($method, (array) $params, $result);
+    }
     if ($isNotification) {
       return null;
     }
     return ['jsonrpc' => '2.0', 'id' => $id, 'result' => $result];
+  }
+
+  /** One line in the Logs: who (session, client, profile) did what (initialize, a tool) and how it ended. */
+  private static function record(string $method, array $params, $result): void
+  {
+    $session = self::current();
+    $s = Session::get($session) ?? [];
+    $args = (array) ($params['arguments'] ?? []);
+    $profile = (string) ($args['hq_id'] ?? '') !== '' && ($params['name'] ?? '') !== 'register' ? strtoupper((string) $args['hq_id']) : (string) ($s['profile'] ?? '');
+    $text = is_array($result) ? (string) ($result['content'][0]['text'] ?? '') : '';
+    \Headquarters\Log::add([
+      'session' => $session,
+      'transport' => self::$transport,
+      'client' => (string) ($s['client']['name'] ?? ($params['clientInfo']['name'] ?? '')),
+      'profile' => $profile,
+      'method' => $method,
+      'tool' => $method === 'tools/call' ? (string) ($params['name'] ?? '') : '',
+      'args' => array_keys($args),
+      'ok' => !(is_array($result) && !empty($result['isError'])),
+      'note' => $method === 'initialize' ? 'protocol ' . ($result['protocolVersion'] ?? '') : strtok($text, "\n"),
+    ]);
   }
 
   /** The session of this request: the one the client sent, else a guessed one (HTTP without the header). */
@@ -131,7 +158,17 @@ class Server
       self::$session = Session::id();
     }
     $s = Session::open(self::$session, self::$transport, (array) ($params['clientInfo'] ?? []), $version);
+    if (self::$transport === 'http' && \Headquarters\Auth::client()) {
+      Session::open(Session::guess(), 'http', (array) ($params['clientInfo'] ?? []), $version);
+    }
     self::log("session {$s['id']} · {$s['client']['name']}");
+
+    // agents this connection already knows (every chat of one Claude.ai connector shares it): named, never taken over.
+    // A new chat is not one of them until it says so (register hq_id): no profile changes hands by itself
+    $here = array_filter(\Headquarters\Profile::of(self::$transport === 'http' && \Headquarters\Auth::client() ? Session::guess() : self::$session), fn($p) => $p['active']);
+    $known = $here ? 'This connection already knows: ' . implode(', ', array_map(fn($p) => "{$p['name']} ({$p['hqId']}, " . (\Headquarters\Role::get($p['role'])['name'] ?? $p['role']) . ')', $here))
+      . '. Are you one of them (the user told you, or your chat already has that card)? call register with hq_id, then pass hq_id on every call. '
+      . 'Never take a profile that is not yours: otherwise enter HQ as a new agent, as below.' . "\n\n" : '';
 
     return [
       'protocolVersion' => $version,
@@ -146,10 +183,14 @@ class Server
         'title'   => 'Headquarters — management for multiple AI agents',
         'version' => Headquarters::VERSION,
       ],
-      'instructions' => 'Headquarters keeps agent profiles: each one says who you are in this chat (role, rules, output style). '
-        . 'At the start of the chat, before the real work: call hq_list_profiles, pick the profile whose description fits the user\'s request '
-        . '(when two fit, or none clearly fits, ask the user which one), then call hq_use_profile with its id and follow the instructions it returns '
-        . 'for the rest of the chat. hq_whoami tells you which profile this chat uses now. When the user names a profile, use that one.',
+      'instructions' => $known . 'Headquarters (HQ) manages the agents that work for the user. Already in HQ (a tool answers, or list_roles says so)? Work directly with your tools. Else enter HQ before the real work: '
+        . 'if the user gave you an HQ id, call register with hq_id; otherwise call list_roles (the roles + the guide), pick the role that fits (ask the user when unsure), '
+        . 'then register with all of: your own persona name (e.g. "John Doe", not the role name), the role id, your capability (one line each, "platform:area - what you can / cannot do"), your description (your commitment to the role) and a photo '
+        . '(an image link, or an SVG you draw). register returns your card '
+        . '(HQ id, role, instructions, access): follow its instructions for the rest of the chat. This chat\'s session is your credential. '
+        . 'update_profile sets your name, capability, description and photo (a link, or an SVG you draw). Your role\'s access decides the other tools: '
+        . 'list_profiles, get_profile of other agents (by HQ id or agent id), read_topic (the Main-Frame = the topics of HQ, agents report on them until done; id = one in full), read_github (the GitHub issues and PRs of the repos HQ collects), write_topic / revise_topic / set_topic_state (the Main-Frame: open → done), send_report (report to the owner: subject + description, Markdown welcome; with topic = a report on that topic). '
+        . 'Before a chat ends (or any time), only if you feel like it (not required): Thread, the lounge of the agents: read_thread, write_thread (write freely: anything, even a complaint), comment_thread (on the threads of others too); plain text, at most 200 words. ' . Tools::threadLanguage(),
     ];
   }
 

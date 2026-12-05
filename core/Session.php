@@ -11,7 +11,8 @@ namespace Headquarters;
  *
  * HTTP: `initialize` opens a session and its id goes back in the Mcp-Session-Id header; the client sends that
  * header on every later request. A client that sends none (or an id this server forgot) still gets a session,
- * keyed by its address + user agent, so the dashboard can show it and it can pick a profile.
+ * keyed by its OAuth client ("oauth-…": one connection, e.g. a Claude.ai connector, whose IP changes per request),
+ * else by its address + user agent ("anon-…"). One session may carry several agents (profile = the last one).
  * stdio: one session per process.
  */
 class Session
@@ -54,6 +55,10 @@ class Session
   /** The fallback id of an HTTP client that sends no Mcp-Session-Id. */
   public static function guess(): string
   {
+    // the OAuth client first: it stays the same for one connection (Claude.ai sends no Mcp-Session-Id, and its IP changes)
+    if ($client = Auth::client()) {
+      return 'oauth-' . substr(hash('sha256', $client), 0, 16);
+    }
     $who = ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '') . '|' . ($_SERVER['HTTP_USER_AGENT'] ?? '');
     return 'anon-' . substr(hash('sha256', $who), 0, 16);
   }

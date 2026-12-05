@@ -65,11 +65,14 @@ Keeper::begin();
 
 // ✦ Main logic lives here
 
+use Headquarters\GitHub;
 use Headquarters\Headquarters;
 use Headquarters\Liberation;
 use Headquarters\Mcp\Server as McpServer;
 use Headquarters\Profile;
+use Headquarters\Role;
 use Headquarters\Session;
+use Headquarters\Setup;
 use Headquarters\Echoes;
 use Headquarters\Auth;
 
@@ -108,7 +111,7 @@ $GLOBALS['HQ_HELP'] = [
     'options' => [
       '--local' => 'no public address this time',
       '--quick' => 'temporary address, no domain or login needed',
-      '--port=<n>' => 'another port (default 8000, remembered)',
+      '--port=<n>' => 'another port (default 8081, remembered)',
     ],
     'notes' => [
       'Dashboard: http://127.0.0.1:<port> (this computer only). MCP: <address>/mcp.',
@@ -132,7 +135,7 @@ $GLOBALS['HQ_HELP'] = [
       'php cast connect' => 'the address and the steps for each client',
     ],
     'notes' => [
-      'After connecting, say in a chat: "pakai profile dari Headquarters".',
+      'After connecting, say in a chat: "masuk HQ dulu".',
     ],
   ],
   'password' => [
@@ -146,14 +149,34 @@ $GLOBALS['HQ_HELP'] = [
       'This computer (http://127.0.0.1) never asks for it.',
     ],
   ],
-  'profiles' => [
+  'github' => [
     'usage' => [
-      'php cast profiles' => 'the list',
-      'php cast profiles --examples' => 'add the example profiles (storage/examples)',
+      'php cast github' => 'connect the GitHub Account with the sign-in git already has (git credential fill)',
+      'php cast github --check' => 'ask GitHub again who the saved token is',
+      'php cast github --forget' => 'remove the Account (the token) from HQ',
+    ],
+    'options' => [
+      '--check' => 'only check the saved token',
+      '--forget' => 'remove the token (git keeps its own)',
+    ],
+    'notes' => [
+      'The Account is who HQ reads GitHub as: private repos, 5000 requests an hour. Without it public repos still work.',
+      'git must be signed in to github.com once (git push to a GitHub repo, or gh auth login).',
+      'The token goes to .echoes/data.json (github.token) and is never printed or sent to the browser.',
+      'The repos (any owner, by link) are added on the dashboard: Setup → GitHub; the Account\'s repos are listed there to pick.',
+    ],
+  ],
+  'roles' => [
+    'usage' => [
+      'php cast roles' => 'the roles (master data) and the agents that registered',
+      'php cast roles --examples' => 'add the example roles (storage/examples)',
     ],
     'options' => [
       '--examples' => 'add the examples that are missing',
       '--force' => 'with --examples: overwrite them',
+    ],
+    'notes' => [
+      'Roles are edited on the dashboard (Role). Agents make their own profile with the MCP tool register.',
     ],
   ],
   'build' => [
@@ -213,7 +236,7 @@ function hq_help(string $name): bool
 function hq_saved(): array
 {
   $s = (array) Echoes::get('server', []);
-  return ['port' => (int) ($s['port'] ?? 8000) ?: 8000, 'domain' => $s['hostname'] ?? null, 'tunnel' => $s['tunnel'] ?? 'headquarters'];
+  return ['port' => (int) ($s['port'] ?? 8081) ?: 8081, 'domain' => $s['hostname'] ?? null, 'tunnel' => $s['tunnel'] ?? 'headquarters'];
 }
 
 function hq_remember(int $port, ?string $domain, ?string $tunnel): void
@@ -490,10 +513,10 @@ Chanter::cast('setup --domain --password --relogin --local --yes', function () {
   }
   hq_php('build > ' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'));
   Whisper::echo(" {{color-success}}✓{{color-end}} Build       {{color-secondary}}" . (hq_built() ? 'dist/ ready' : 'failed — php cast build') . "{{color-end}}{{nl}}");
-  if (!Profile::all()) {
-    hq_php('profiles --examples > ' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'));
+  if (!Role::all()) {
+    hq_php('roles --examples > ' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'));
   }
-  Whisper::echo(" {{color-success}}✓{{color-end}} Profiles    {{color-secondary}}" . count(Profile::all()) . "{{color-end}}{{nl}}");
+  Whisper::echo(" {{color-success}}✓{{color-end}} Roles       {{color-secondary}}" . count(Role::all()) . "{{color-end}}{{nl}}");
 
   // 2. the domain
   if (Chanter::spell('local')) {
@@ -556,7 +579,7 @@ Chanter::cast('setup --domain --password --relogin --local --yes', function () {
   }
   Whisper::echo(Auth::enabled()
     ? " {{color-success}}✓{{color-end}} Password    {{color-secondary}}set (OAuth for AI clients){{color-end}}{{nl}}"
-    : " {{color-warning}}!{{color-end}} Password    {{color-secondary}}none — anyone with the address can read your profiles: php cast password{{color-end}}{{nl}}");
+    : " {{color-warning}}!{{color-end}} Password    {{color-secondary}}none — anyone with the address can enter HQ: php cast password{{color-end}}{{nl}}");
 
   Whisper::echo("{{nl}} {{color-info}}Next{{color-end}}  php cast start  →  php cast doctor  →  php cast connect{{nl}}");
 }, 'Domain, Cloudflare login, tunnel, password');
@@ -674,8 +697,8 @@ Chanter::cast('doctor --domain', function () {
   $line(version_compare(PHP_VERSION, '8.2', '>='), 'PHP', PHP_VERSION, 'install PHP 8.2 or newer');
   $line(function_exists('curl_init'), 'curl', function_exists('curl_init') ? 'on' : 'off', 'enable extension=curl in php.ini');
   $line(hq_built(), 'Build', hq_built() ? 'dist/ ready' : 'missing', 'php cast build');
-  $active = count(Profile::all(true));
-  $line($active ? true : null, 'Profiles', "$active active", 'php cast profiles --examples, or add one on the dashboard');
+  $active = count(Role::all(true));
+  $line($active ? true : null, 'Roles', "$active active · " . count(Profile::all()) . ' agent(s) registered', 'php cast roles --examples, or add one on the dashboard (Role)');
   $local = hq_answers($port);
   $line($local, 'Server', $local ? "http://127.0.0.1:$port" : "not running on port $port", 'php cast start');
 
@@ -723,8 +746,8 @@ Chanter::cast('doctor --domain', function () {
     $line((bool) $info, 'initialize', $info ? "{$info['serverInfo']['name']} {$info['serverInfo']['version']} · {$init['ms']} ms" : hq_http_hint($init), $problems ? 'fix the ✕ above first' : 'php cast start');
     if ($info) {
       $session = preg_match('/^Mcp-Session-Id:\s*(\S+)/mi', $init['head'], $m) ? ["Mcp-Session-Id: {$m[1]}"] : [];
-      $call = json_decode(hq_http('POST', "$base/mcp", '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hq_list_profiles","arguments":{}}}', $session)['body'], true)['result'] ?? null;
-      $line($call && empty($call['isError']), 'Profiles', $call ? 'hq_list_profiles → ' . count($call['structuredContent']['profiles'] ?? []) . ' profile(s)' : 'no answer');
+      $call = json_decode(hq_http('POST', "$base/mcp", '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_roles","arguments":{}}}', $session)['body'], true)['result'] ?? null;
+      $line($call && empty($call['isError']), 'Roles', $call ? 'list_roles → ' . count($call['structuredContent']['roles'] ?? []) . ' role(s)' : 'no answer');
       if ($session) {
         hq_http('DELETE', "$base/mcp", null, $session); // the check is not a chat: leave no session behind
       }
@@ -753,7 +776,7 @@ Chanter::cast('connect', function () {
   Whisper::echo("{{nl}} {{color-info}}Claude Code{{color-end}}{{nl}}   claude mcp add --transport http headquarters " . ($public ?? $local) . "{{nl}}");
   Whisper::echo("{{nl}} {{color-info}}Claude Desktop, Cursor{{color-end}} {{color-secondary}}(stdio, this computer){{color-end}}{{nl}}");
   echo json_encode(['mcpServers' => ['headquarters' => ['command' => PHP_BINARY, 'args' => [__FILE__, 'mcp']]]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
-  Whisper::echo("{{nl}} {{color-secondary}}Then in a chat: \"pakai profile dari Headquarters\"{{color-end}}{{nl}}");
+  Whisper::echo("{{nl}} {{color-secondary}}Then in a chat: \"masuk HQ dulu\"{{color-end}}{{nl}}");
 }, 'How to connect an AI to the MCP');
 
 // hidden: the stdio MCP server an AI client starts (php cast connect prints its configuration)
@@ -810,34 +833,75 @@ Chanter::cast('password --set --signout --off', function () {
     . " {{color-secondary}}· {$a['clients']} client(s)" . ($a['names'] ? ' (' . implode(', ', $a['names']) . ')' : '') . " · {$a['tokens']} signed in{{color-end}}{{nl}}");
 }, 'Owner password for the AI sign-in');
 
-/* ═══════════════════════════ P R O F I L E S ═══════════════════════════ */
+/* ═══════════════════════════ R O L E S ═══════════════════════════ */
 
-Chanter::cast('profiles --examples --force', function () {
-  if (hq_help('profiles')) {
+Chanter::cast('roles --examples --force', function () {
+  if (hq_help('roles')) {
     return;
   }
   if (Chanter::spell('examples')) {
     foreach (glob(__DIR__ . '/storage/examples/*.json') ?: [] as $file) {
       $p = json_decode((string) file_get_contents($file), true) ?: [];
       $id = Headquarters::slug((string) ($p['id'] ?? basename($file, '.json')));
-      if (Profile::has($id) && !Chanter::spell('force')) {
+      if (Role::has($id) && !Chanter::spell('force')) {
         continue;
       }
-      Profile::delete($id);
-      [, $errors] = Profile::save(['id' => $id] + $p);
-      Whisper::echo($errors ? " {{color-danger}}✕{{color-end}} $id: " . implode(' ', $errors) . "{{nl}}" : " {{color-success}}✓{{color-end}} $id added{{nl}}");
+      [$r, $errors] = Role::save(['id' => $id] + $p);
+      Whisper::echo($errors ? " {{color-danger}}✕{{color-end}} $id: " . implode(' ', $errors) . "{{nl}}" : " {{color-success}}✓{{color-end}} $id → {$r['id']}{{nl}}");
     }
   }
-  hq_title('PROFILES');
-  $list = Profile::all();
+  hq_title('ROLES');
+  $list = Role::all();
   if (!$list) {
-    Whisper::echo(" {{color-secondary}}None yet — php cast profiles --examples, or add one on the dashboard{{color-end}}{{nl}}");
+    Whisper::echo(" {{color-secondary}}None yet — php cast roles --examples, or add one on the dashboard (Role){{color-end}}{{nl}}");
   }
   foreach ($list as $p) {
     $state = $p['active'] ? '{{color-success}}●{{color-end}}' : '{{color-secondary}}○{{color-end}}';
     Whisper::echo(" $state {{color-info}}" . str_pad($p['id'], 20) . "{{color-end}}{$p['name']}{{color-secondary}}" . ($p['role'] ? " — {$p['role']}" : '') . "{{color-end}}{{nl}}");
   }
-}, 'List the agent profiles');
+  $agents = Profile::all();
+  Whisper::echo("{{nl}} {{color-info}}Agents{{color-end}} {{color-secondary}}(made by MCP register){{color-end}}{{nl}}");
+  if (!$agents) {
+    Whisper::echo(" {{color-secondary}}None yet — an AI enters with list_roles → register{{color-end}}{{nl}}");
+  }
+  foreach ($agents as $p) {
+    $state = $p['active'] ? '{{color-success}}●{{color-end}}' : '{{color-danger}}○{{color-end}}';
+    Whisper::echo(" $state {{color-info}}" . str_pad($p['name'], 20) . "{{color-end}}{{color-secondary}}role {$p['role']} · " . count($p['sessions']) . " session(s){{color-end}}{{nl}}");
+  }
+}, 'Roles (master data) + the agents');
+
+Chanter::cast('github --check --forget', function () {
+  if (hq_help('github')) {
+    return;
+  }
+  if (Chanter::spell('forget')) {
+    GitHub::forget();
+    Whisper::echo(" {{color-success}}✓{{color-end}} GitHub Account removed from HQ (git keeps its own sign-in){{nl}}");
+  } elseif (Chanter::spell('check')) {
+    [, $error] = GitHub::check();
+    if ($error !== '') {
+      Whisper::echo(" {{color-danger}}✕{{color-end}} $error{{nl}}");
+    }
+  } else {
+    Whisper::echo(" {{color-secondary}}Asking git for its github.com sign-in…{{color-end}}{{nl}}");
+    [$token, $error] = GitHub::fromGit();
+    if ($error === '') {
+      [, $error] = GitHub::connect($token, 'git');
+    }
+    if ($error !== '') {
+      Whisper::echo(" {{color-danger}}✕{{color-end}} $error{{nl}}");
+    }
+  }
+  hq_title('GITHUB');
+  $a = GitHub::account();
+  Whisper::echo($a['connected']
+    ? " {{color-success}}●{{color-end}} Account    {{color-info}}" . ($a['login'] ?: '(not checked)') . "{{color-end}}{{color-secondary}}" . ($a['name'] ? " — {$a['name']}" : '') . " · from {$a['source']}{{color-end}}{{nl}}"
+    : " {{color-secondary}}○{{color-end}} Account    {{color-secondary}}none — php cast github (from git), or paste a token in Setup{{color-end}}{{nl}}");
+  $repos = Setup::repos();
+  Whisper::echo($repos
+    ? " {{color-success}}●{{color-end}} Repos      {{color-info}}" . count($repos) . "{{color-end}}{{color-secondary}} · " . implode(', ', array_slice(array_column($repos, 'full'), 0, 4)) . (count($repos) > 4 ? ', …' : '') . "{{color-end}}{{nl}}"
+    : " {{color-secondary}}○{{color-end}} Repos      {{color-secondary}}none — add them on the dashboard (Setup → GitHub){{color-end}}{{nl}}");
+}, 'GitHub Account (from git) + the repos');
 
 /* ═══════════════════════════ D E V E L O P E R ═══════════════════════════ */
 

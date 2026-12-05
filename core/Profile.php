@@ -5,22 +5,33 @@ namespace Headquarters;
 /**
  * Profile
  *
- * An agent profile: who the AI should be in a chat. One JSON file per profile in storage/profiles/<id>.json.
- *   id            slug, from the name when left empty (never changes after create)
- *   name          "Riset Pasar"
- *   role          one line: "Analis riset pasar"
- *   description   when to pick this profile (the AI reads it to choose)
- *   instructions  what the AI follows once it uses the profile (persona, rules, output style)
- *   skills        tags ["riset", "excel"]
- *   active        false = hidden from MCP (kept in the dashboard)
- *   createdAt / updatedAt   ISO 8601
+ * An agent of HQ: added by the owner on the dashboard, or made by the agent itself with the MCP tool `register`.
+ * One JSON file per agent in storage/profiles/<hqId>.json.
+ *   hqId        "HQ-7K2M9P", made by HQ, never changes (= id)
+ *   name        any name the agent (or the owner) likes, a dummy is fine; not unique
+ *   photo       an image URL: an outside link, or /assets/photos/<hqId>.<ext> after an upload (PNG, JPEG, WebP, GIF, SVG)
+ *   capability  required: what the agent can reach on each platform, one line each, "platform:area - what it can / cannot do"
+ *               (e.g. "github:issues - read and comment, cannot close"); the platforms named here are the ones it has (platforms)
+ *   description its commitment to the role: the work it takes on, written by the agent once it understands the role
+ *   role        a Role id (master data); its Access says which tools the agent may use and which platforms it needs
+ *   platforms   derived from the capability lines: the known platforms it named (its plugins)
+ *   agentId     the agent's own id on its platform (Claude, OpenAI, …): given by the agent, else its first MCP session
+ *   sessions    the MCP sessions that entered as this agent, newest first (max 10): the credentials
+ *   client      {name, version} of the last registration
+ *   active      false = the owner blocked it (no tool answers)
+ *   createdAt / updatedAt / seenAt
  */
 class Profile
 {
-  public const LIMITS = ['name' => 80, 'role' => 120, 'description' => 1000, 'instructions' => 20000];
+  public const SESSIONS = 10;
+
+  public const PHOTO_BYTES = 2 * 1024 * 1024;
+
+  private const PHOTO_TYPES = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp', 'image/gif' => 'gif', 'image/svg+xml' => 'svg'];
 
   private static function dir(): string
   {
+    Role::all(); // moves the old role files out of storage/profiles first
     return Headquarters::storage('profiles');
   }
 
@@ -29,96 +40,585 @@ class Profile
     return self::dir() . '/' . Headquarters::slug($id) . '.json';
   }
 
-  public static function has(string $id): bool
+  /** The folder of uploaded photos (web root, served as /assets/photos/...). */
+  private static function photos(): string
   {
-    return Headquarters::slug($id) !== '' && is_file(self::file($id));
+    $dir = Headquarters::path('dist/assets/photos');
+    if (!is_dir($dir)) {
+      mkdir($dir, 0775, true);
+    }
+    return $dir;
   }
 
-  /** Every profile, newest change first ($active = only the ones MCP may hand out). */
-  public static function all(bool $active = false): array
+  private static function write(array $p): void
+  {
+    file_put_contents(self::file($p['id']), json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+  }
+
+  /** A new HQ id: "HQ-" + 6 letters/digits (no 0/O/1/I). */
+  private static function newId(): string
+  {
+    $chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    do {
+      $id = 'HQ-';
+      for ($i = 0; $i < 6; $i++) {
+        $id .= $chars[random_int(0, strlen($chars) - 1)];
+      }
+    } while (is_file(self::file($id)));
+    return $id;
+  }
+
+  public static function normalize(array $p): array
+  {
+    $id = strtoupper((string) ($p['hqId'] ?? $p['id'] ?? ''));
+    return [
+      'id' => $id,
+      'hqId' => $id,
+      'name' => Headquarters::cut(trim((string) ($p['name'] ?? '')), 80),
+      'photo' => self::photoUrl((string) ($p['photo'] ?? '')),
+      'capability' => $capability = Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['capability'] ?? ''))), 4000),
+      'description' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['description'] ?? ''))), 4000),
+      'role' => Role::key((string) ($p['role'] ?? '')),
+      'platforms' => array_values(array_unique(array_filter(array_column(self::capabilities($capability), 'platform'), fn($x) => $x !== '' && Platform::get($x)))),
+      'agentId' => Headquarters::cut(trim((string) ($p['agentId'] ?? '')), 200),
+      'sessions' => array_values(array_slice(array_filter(array_map('strval', (array) ($p['sessions'] ?? [])), 'strlen'), 0, self::SESSIONS)),
+      'client' => ['name' => (string) ($p['client']['name'] ?? ''), 'version' => (string) ($p['client']['version'] ?? '')],
+      'active' => filter_var($p['active'] ?? true, FILTER_VALIDATE_BOOLEAN),
+      'createdAt' => (string) ($p['createdAt'] ?? ''),
+      'updatedAt' => (string) ($p['updatedAt'] ?? ''),
+      'seenAt' => (string) ($p['seenAt'] ?? ''),
+    ];
+  }
+
+  /** One capability line: "platform:area - what it can / cannot do" (a leading "-", "*" or "•" is fine). */
+  public const CAPABILITY_LINE = '~^\s*[-*•]?\s*([A-Za-z0-9][A-Za-z0-9 ._-]*?)\s*:\s*(.+?)\s+[-–—]+\s+(.+)$~u';
+
+  public const CAPABILITY_EXAMPLE = "github:issues - read, comment and label; cannot close or delete\n"
+    . "github:pull-requests - review and comment; cannot merge\n"
+    . "gmail:inbox - read and search; cannot send";
+
+  /** The capability as a list: [{platform (slug, "" when the line has no format), area, note, line}]. */
+  public static function capabilities(string $text): array
+  {
+    $list = [];
+    foreach (preg_split('~\n+~', $text) as $line) {
+      $line = trim($line);
+      if ($line === '') {
+        continue;
+      }
+      $list[] = preg_match(self::CAPABILITY_LINE, $line, $m)
+        ? ['platform' => Headquarters::slug($m[1]), 'area' => trim($m[2]), 'note' => trim($m[3]), 'line' => $line]
+        : ['platform' => '', 'area' => '', 'note' => $line, 'line' => $line];
+    }
+    return $list;
+  }
+
+  /** '' when the capability is a list in the format, else what is wrong (with the example). */
+  public static function capabilityError(string $text): string
+  {
+    $list = self::capabilities($text);
+    if (!$list) {
+      return "The capability is required: one line per thing you can reach, \"platform:area - what you can / cannot do\", e.g.\n" . self::CAPABILITY_EXAMPLE;
+    }
+    $bad = array_column(array_filter($list, fn($c) => $c['platform'] === ''), 'line');
+    if ($bad) {
+      return "Each capability line is \"platform:area - what you can / cannot do\". Not in that format:\n- " . implode("\n- ", array_map(fn($l) => Headquarters::cut($l, 120), $bad))
+        . "\nFor example:\n" . self::CAPABILITY_EXAMPLE;
+    }
+    return '';
+  }
+
+  /** Only http(s) links and our own /assets/photos/ files are kept as a photo. */
+  private static function photoUrl(string $url): string
+  {
+    $url = trim($url);
+    return preg_match('~^(https?://[^\s"\'<>]+|/assets/photos/[A-Za-z0-9._-]+(\?v=\d+)?)$~', $url) ? Headquarters::cut($url, 600) : '';
+  }
+
+  /** Every agent, last seen first. */
+  public static function all(): array
   {
     $list = [];
     foreach (glob(self::dir() . '/*.json') ?: [] as $file) {
       $p = json_decode((string) file_get_contents($file), true);
-      if (is_array($p) && isset($p['id']) && (!$active || !empty($p['active']))) {
+      if (is_array($p) && isset($p['id']) && !array_key_exists('instructions', $p)) {
         $list[] = self::normalize($p);
       }
     }
-    usort($list, fn($a, $b) => strcmp($b['updatedAt'], $a['updatedAt']));
+    usort($list, fn($a, $b) => strcmp($b['seenAt'] ?: $b['updatedAt'], $a['seenAt'] ?: $a['updatedAt']));
     return $list;
   }
 
+  /** By HQ id ("HQ-7K2M9P", any case). */
   public static function get(string $id): ?array
   {
-    if (!self::has($id)) {
+    $id = trim($id);
+    if ($id === '' || !is_file(self::file($id))) {
       return null;
     }
     $p = json_decode((string) file_get_contents(self::file($id)), true);
     return is_array($p) ? self::normalize($p) : null;
   }
 
-  /** The short form an AI reads to choose (no instructions). */
-  public static function summary(array $p): array
+  /** By HQ id or by agent id (the platform's id, or one of its MCP sessions). */
+  public static function find(string $id): ?array
   {
-    return ['id' => $p['id'], 'name' => $p['name'], 'role' => $p['role'], 'description' => $p['description'], 'skills' => $p['skills']];
+    $id = trim($id);
+    if ($id === '') {
+      return null;
+    }
+    if ($p = self::get($id)) {
+      return $p;
+    }
+    foreach (self::all() as $p) {
+      if ($p['agentId'] === $id || in_array($id, $p['sessions'], true)) {
+        return $p;
+      }
+    }
+    return null;
   }
 
-  public static function normalize(array $p): array
+  /** The agents that entered HQ through this session. */
+  public static function of(string $session): array
   {
-    $text = fn($key) => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p[$key] ?? ''))), self::LIMITS[$key]);
-    $skills = is_array($p['skills'] ?? null) ? $p['skills'] : explode(',', (string) ($p['skills'] ?? ''));
-    $skills = array_values(array_unique(array_filter(array_map(fn($s) => Headquarters::cut(trim((string) $s), 40), $skills), 'strlen')));
-    return [
-      'id' => Headquarters::slug((string) ($p['id'] ?? '')),
-      'name' => $text('name'),
-      'role' => $text('role'),
-      'description' => $text('description'),
-      'instructions' => $text('instructions'),
-      'skills' => array_slice($skills, 0, 20),
-      'active' => filter_var($p['active'] ?? true, FILTER_VALIDATE_BOOLEAN),
-      'createdAt' => (string) ($p['createdAt'] ?? ''),
-      'updatedAt' => (string) ($p['updatedAt'] ?? ''),
-    ];
+    return array_values(array_filter(self::all(), fn($p) => in_array($session, $p['sessions'], true)));
+  }
+
+  /** A session every chat of one connection shares (Claude.ai sends no Mcp-Session-Id): it cannot tell the chats apart. */
+  public static function shared(string $session): bool
+  {
+    return (bool) preg_match('~^(oauth|anon)-~', $session);
   }
 
   /**
-   * Create (no id, or an id that does not exist yet) or update (an existing id).
-   * Returns [profile, errors]; nothing is written when errors is not empty.
+   * The agent of this request: $hqId when given (it must have registered through this session). Without it, the
+   * session's agent only when that is sure: one agent, on a session of its own (stdio, an Mcp-Session-Id). A shared
+   * session (oauth-/anon-: every chat of a Claude.ai connector) or several agents → hq_id is required, so a new chat
+   * never takes over another agent's profile. Returns [profile|null, error].
+   */
+  public static function me(string $session, string $hqId = ''): array
+  {
+    $hqId = trim($hqId);
+    if ($hqId === '' && ($here = self::of($session)) && (self::shared($session) || count($here) > 1)) {
+      return [null, 'Pass hq_id (your HQ id, on your card) on every call: ' . (self::shared($session) ? 'this connection is shared by several chats' : 'several agents use this connection')
+        . ', so HQ cannot tell who you are without it. Known here: ' . implode(', ', array_map(fn($p) => "{$p['name']} ({$p['hqId']})", $here))
+        . '. Not one of them? call list_roles, then register as a new agent.'];
+    }
+    if ($hqId !== '') {
+      $p = self::get($hqId);
+      if (!$p || !in_array($session, $p['sessions'], true)) {
+        return [null, "$hqId has not entered HQ through this connection: call register with hq_id \"$hqId\" first."];
+      }
+      return [$p, ''];
+    }
+    $bound = (string) (Session::get($session)['profile'] ?? '');
+    if ($bound !== '' && ($p = self::get($bound)) && in_array($session, $p['sessions'], true)) {
+      return [$p, ''];
+    }
+    $p = self::bySession($session);
+    return $p ? [$p, ''] : [null, 'This chat has not entered HQ yet: call list_roles (it explains how), then register.'];
+  }
+
+  /** The name is the agent's own persona ("John Doe"), never its role's name. Returns the error or ''. */
+  public static function nameError(string $name, string $role): string
+  {
+    $r = Role::get($role);
+    $n = strtolower(trim($name));
+    $taken = array_filter([strtolower($role), (string) ($r['slug'] ?? ''), str_replace('-', ' ', (string) ($r['slug'] ?? '')), strtolower((string) ($r['name'] ?? '')), strtolower((string) ($r['role'] ?? ''))], 'strlen');
+    return in_array($n, $taken, true)
+      ? "\"$name\" is the role's name. The name is your own persona in HQ (e.g. \"John Doe\"), used for role-playing; the role is \"$role\"."
+      : '';
+  }
+
+  /** The agent a session belongs to (its credential), or null: that session has not registered. */
+  public static function bySession(string $session): ?array
+  {
+    foreach (self::all() as $p) {
+      if (in_array($session, $p['sessions'], true)) {
+        return $p;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Add or edit a profile ({id?, name, role, capability, description?, photo?, agentId?, active?}): the owner on the dashboard,
+   * or the agent itself for its own profile. Returns [profile, errors].
    */
   public static function save(array $in): array
   {
-    $id = Headquarters::slug((string) ($in['id'] ?? ''));
-    $old = $id !== '' ? self::get($id) : null;
-    $p = self::normalize(array_merge($old ?? [], $in));
-
+    $old = ($in['id'] ?? '') !== '' ? self::get((string) $in['id']) : null;
+    if (($in['id'] ?? '') !== '' && !$old) {
+      return [null, ['Profile not found.']];
+    }
+    $p = self::normalize(array_merge($old ?? ['hqId' => self::newId(), 'createdAt' => date('c')], array_intersect_key($in,
+      array_flip(['name', 'role', 'capability', 'description', 'photo', 'agentId', 'active']))));
     $errors = [];
     if ($p['name'] === '') {
-      $errors[] = 'Nama profile wajib diisi.';
+      $errors[] = 'The name is required (any name, a dummy is fine).';
     }
-    if ($p['instructions'] === '') {
-      $errors[] = 'Instruksi wajib diisi: itulah yang diikuti AI saat memakai profile ini.';
+    if (!Role::get($p['role'])) {
+      $errors[] = 'Pick a role.';
+    } elseif (isset($in['name']) && ($e = self::nameError($p['name'], $p['role'])) !== '') {
+      $errors[] = $e;
     }
-    if (!$old) {
-      $p['id'] = $id !== '' ? $id : Headquarters::slug($p['name']);
-      if ($p['id'] === '') {
-        $errors[] = 'Nama harus berisi huruf atau angka (dipakai sebagai id).';
-      } elseif (self::has($p['id'])) {
-        $errors[] = "Id \"{$p['id']}\" sudah dipakai profile lain.";
-      }
+    // the capability is required, as a list: checked when it is given, and on a new profile
+    if ((!$old || array_key_exists('capability', $in)) && ($e = self::capabilityError($p['capability'])) !== '') {
+      $errors[] = $e;
+    }
+    if (isset($in['photo']) && trim((string) $in['photo']) !== '' && $p['photo'] === '') {
+      $errors[] = 'The photo must be an http(s) link to an image.';
     }
     if ($errors) {
-      return [$p, $errors];
+      return [null, $errors];
+    }
+    $p['updatedAt'] = date('c');
+    self::write($p);
+    Activity::add($old ? 'changed' : 'created', 'profile', $p['hqId'], $p['name'], $old ?? [], $p);
+    return [$p, []];
+  }
+
+  /**
+   * Enter HQ with this session. $in: {hq_id} takes an existing profile, or {name, role, capability, description, photo | photo_svg | photo_base64,
+   * agent_id?} makes a new one (name = the agent's persona, not the role). Returns [profile, errors].
+   */
+  public static function register(array $in, string $session, array $client = []): array
+  {
+    $take = trim((string) ($in['hq_id'] ?? ''));
+    if ($take !== '') {
+      $p = self::get($take);
+      if (!$p) {
+        return [null, ["No profile with the HQ id \"$take\"."]];
+      }
+    } else {
+      $photo = trim((string) ($in['photo'] ?? $in['photo_url'] ?? ''));
+      $upload = trim((string) ($in['photo_svg'] ?? $in['photo_base64'] ?? ''));
+      $missing = [];
+      if (trim((string) ($in['role'] ?? '')) === '') {
+        $missing[] = 'role: a role id from list_roles';
+      }
+      if (trim((string) ($in['name'] ?? '')) === '') {
+        $missing[] = 'name: your own persona name, e.g. "John Doe" (not the role\'s name)';
+      }
+      if (trim((string) ($in['capability'] ?? '')) === '') {
+        $missing[] = 'capability: what you can reach on each platform your role needs, one line each: "platform:area - what you can / cannot do"';
+      }
+      if (trim((string) ($in['description'] ?? '')) === '') {
+        $missing[] = 'description: your commitment to the role: the work you take on, once you understand what the role is responsible for';
+      }
+      if ($photo === '' && $upload === '') {
+        $missing[] = 'a photo: photo (an http(s) image link), photo_svg (SVG markup you draw) or photo_base64';
+      }
+      if ($missing) {
+        return [null, array_merge(['A new profile needs (or pass hq_id to take a profile the user gave you):'], array_map(fn($m) => "- $m", $missing))];
+      }
+      [$p, $errors] = self::save(['name' => $in['name'], 'role' => $in['role'], 'capability' => $in['capability'],
+        'description' => $in['description'], 'agentId' => $in['agent_id'] ?? '']);
+      if ($errors) {
+        return [null, $errors];
+      }
+      if ($upload !== '' || $photo !== '') {
+        [$withPhoto, $error] = self::setPhoto($p['id'], $upload !== '' ? $upload : $photo, isset($in['photo_svg']) ? 'image/svg+xml' : '');
+        if ($error !== '') {
+          self::delete($p['id']);
+          return [null, ["The photo: $error"]];
+        }
+        $p = $withPhoto;
+      }
+    }
+    if (!$p['active']) {
+      return [null, ["The profile {$p['hqId']} ({$p['name']}) is blocked by the owner."]];
+    }
+    $role = Role::get($p['role']);
+    if (!$role || !$role['active']) {
+      return [null, ["The role \"{$p['role']}\" of this profile is gone or not active: ask the user."]];
     }
 
+    // a connection may carry several agents (one Claude.ai connector, many chats): the session keeps the last one as its default
     $now = date('c');
-    $p['createdAt'] = $old['createdAt'] ?? $now;
+    $p['sessions'] = array_values(array_slice(array_merge([$session], array_diff($p['sessions'], [$session])), 0, self::SESSIONS));
+    // agent_id when given; else keep a real platform id, but a fallback session id (anon-…, oauth-…) follows the current session
+    $fallback = $p['agentId'] === '' || preg_match('~^(anon|oauth|stdio)-~', $p['agentId']) || in_array($p['agentId'], $p['sessions'], true);
+    $p['agentId'] = trim((string) ($in['agent_id'] ?? '')) ?: ($fallback ? $session : $p['agentId']);
+    $p['client'] = $client ?: $p['client'];
     $p['updatedAt'] = $now;
-    file_put_contents(self::file($p['id']), json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    $p['seenAt'] = $now;
+    self::write($p);
+    Session::use($session, $p['id']);
     return [$p, []];
+  }
+
+  /**
+   * Store a photo for a profile: base64 data (optionally a data: URL) of a PNG, JPEG, WebP, GIF or SVG (≤ 2 MB), or SVG markup.
+   * Returns [profile, error].
+   */
+  public static function photo(string $id, string $data, string $type = ''): array
+  {
+    $p = self::get($id);
+    if (!$p) {
+      return [null, 'Profile not found.'];
+    }
+    $data = trim($data);
+    if (preg_match('~^https?://~i', $data)) {
+      [$bytes, $error] = self::download($data);
+      if ($error !== '') {
+        return [null, $error];
+      }
+    } else {
+      // data:image/png;base64,…  ·  data:image/svg+xml;utf8,<svg…  ·  <svg…  ·  plain base64 (line breaks, URL-safe, no padding: all fine)
+      if (preg_match('~^data:([\w/+.-]*)((?:;[^,;]*)*),(.*)$~s', $data, $m)) {
+        $type = $m[1] ?: $type;
+        $data = stripos($m[2], ';base64') !== false ? $m[3] : rawurldecode($m[3]);
+        if (stripos($m[2], ';base64') === false) {
+          $type = $type ?: 'image/svg+xml';
+        }
+      }
+      if (str_starts_with(ltrim($data), '<')) {
+        $bytes = $data;
+      } else {
+        $b64 = strtr(preg_replace('~\s+~', '', $data), '-_', '+/');
+        $b64 .= str_repeat('=', (4 - strlen($b64) % 4) % 4);
+        $bytes = base64_decode($b64, true);
+      }
+    }
+    if (!is_string($bytes) || $bytes === '') {
+      return [null, 'The photo is empty or not an image (give an image link, SVG markup, or base64 / a data: URL of a PNG, JPEG, WebP, GIF or SVG).'];
+    }
+    if (strlen($bytes) > self::PHOTO_BYTES) {
+      return [null, 'The photo is larger than 2 MB.'];
+    }
+    if ($type === 'image/svg+xml' || stripos(substr($bytes, 0, 1000), '<svg') !== false) {
+      $type = 'image/svg+xml';
+      $bytes = self::cleanSvg($bytes);
+      if ($bytes === '') {
+        return [null, 'The SVG is not valid (it needs <svg …>…</svg>).'];
+      }
+    } else {
+      $info = @getimagesizefromstring($bytes);
+      $type = $info['mime'] ?? '';
+    }
+    if (!isset(self::PHOTO_TYPES[$type])) {
+      return [null, 'This is not a PNG, JPEG, WebP, GIF or SVG image (' . self::sniff($bytes) . '). '
+        . 'Base64 must be the real bytes of an image file (from code); a model cannot type an image as base64. '
+        . 'Without a file: draw it as photo_svg, or give an image link (photo_url).'];
+    }
+    foreach (glob(self::photos() . '/' . Headquarters::slug($p['id']) . '.*') ?: [] as $old) {
+      @unlink($old);
+    }
+    $name = Headquarters::slug($p['id']) . '.' . self::PHOTO_TYPES[$type];
+    file_put_contents(self::photos() . '/' . $name, $bytes);
+    $before = $p;
+    $p['photo'] = '/assets/photos/' . $name . '?v=' . time();
+    $p['updatedAt'] = date('c');
+    self::write($p);
+    Activity::add('changed', 'profile', $p['hqId'], $p['name'], ['photo' => $before['photo']], ['photo' => $p['photo']]);
+    return [$p, ''];
+  }
+
+  /** What some bytes look like, for an error: "1.2 KB, looks like HTML". */
+  private static function sniff(string $bytes): string
+  {
+    $size = strlen($bytes) >= 1024 ? round(strlen($bytes) / 1024, 1) . ' KB' : strlen($bytes) . ' bytes';
+    $head = ltrim(substr($bytes, 0, 200));
+    $kind = match (true) {
+      stripos($head, '<html') !== false || stripos($head, '<!doctype') !== false => 'looks like an HTML page',
+      str_starts_with($head, '{') || str_starts_with($head, '[') => 'looks like JSON',
+      str_starts_with($bytes, "\x89PNG") => 'a PNG that is cut off or broken',
+      str_starts_with($bytes, "\xFF\xD8") => 'a JPEG that is cut off or broken',
+      substr($bytes, 4, 4) === 'ftyp' => 'HEIC / AVIF / MP4, not supported',
+      !preg_match('~[^\x09\x0A\x0D\x20-\x7E]~', substr($bytes, 0, 200)) => 'looks like plain text',
+      default => 'unknown bytes, starts with ' . bin2hex(substr($bytes, 0, 6)),
+    };
+    return "$size, $kind";
+  }
+
+  /**
+   * Fetch an image link for a photo (the agent's or the owner's): http(s) only, public hosts only (never this computer
+   * or its network), at most 2 MB, 3 redirects. Returns [bytes, error].
+   */
+  private static function download(string $url): array
+  {
+    if (!function_exists('curl_init')) {
+      return ['', 'PHP curl is off: give the photo as SVG or base64 instead.'];
+    }
+    for ($hop = 0; $hop <= 3; $hop++) {
+      $u = parse_url($url);
+      $host = (string) ($u['host'] ?? '');
+      if (!in_array(strtolower((string) ($u['scheme'] ?? '')), ['http', 'https'], true) || $host === '') {
+        return ['', 'The photo link must be http(s).'];
+      }
+      $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+      if (!$ips) {
+        return ['', "The photo host \"$host\" is not found."];
+      }
+      foreach ($ips as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+          return ['', 'The photo link must be a public address.'];
+        }
+      }
+      $body = '';
+      $c = curl_init($url);
+      curl_setopt_array($c, [
+        CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_RESOLVE => [$host . ':' . ($u['port'] ?? (strtolower($u['scheme']) === 'https' ? 443 : 80)) . ':' . $ips[0]],
+        CURLOPT_USERAGENT => 'Headquarters', CURLOPT_HTTPHEADER => ['Accept: image/*'],
+        CURLOPT_WRITEFUNCTION => function ($c, $chunk) use (&$body) {
+          $body .= $chunk;
+          return strlen($body) > self::PHOTO_BYTES ? 0 : strlen($chunk);
+        },
+      ]);
+      curl_exec($c);
+      $status = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+      $next = (string) curl_getinfo($c, CURLINFO_REDIRECT_URL);
+      $error = curl_error($c);
+      curl_close($c);
+      if (strlen($body) > self::PHOTO_BYTES) {
+        return ['', 'The photo is larger than 2 MB.'];
+      }
+      if ($status >= 300 && $status < 400 && $next !== '') {
+        $url = $next;
+        continue;
+      }
+      if ($status !== 200 || $body === '') {
+        return ['', 'Could not download the photo link' . ($status ? " (HTTP $status)" : ($error ? ": $error" : '')) . '. Give it as SVG or base64 instead.'];
+      }
+      return [$body, ''];
+    }
+    return ['', 'The photo link redirects too often.'];
+  }
+
+  /**
+   * Set a profile's photo the way an agent gives it: an http(s) link (HQ downloads and keeps it; when that fails the
+   * link itself is kept), SVG markup, or base64 / a data: URL. Returns [profile, error, note].
+   */
+  public static function setPhoto(string $id, string $value, string $type = ''): array
+  {
+    $value = trim($value);
+    [$p, $error] = self::photo($id, $value, $type);
+    if ($error === '' || !preg_match('~^https?://~i', $value)) {
+      return [$p, $error, ''];
+    }
+    // a link HQ cannot download (private, blocked, too big): keep the link, the browser may still show it
+    [$p, $errors] = self::save(['id' => $id, 'photo' => $value]);
+    return $errors ? [null, implode(' ', $errors), ''] : [$p, '', "Kept as a link ($error)"];
+  }
+
+  /* ---------- multipart upload: POST /api/profiles/<hqId>/photo (field "photo") ---------- */
+
+  public const UPLOAD_TTL = 900;
+
+  private static function uploadsFile(): string
+  {
+    return Headquarters::storage() . '/uploads.json';
+  }
+
+  private static function uploads(): array
+  {
+    $data = is_file(self::uploadsFile()) ? json_decode((string) file_get_contents(self::uploadsFile()), true) : null;
+    return array_filter(is_array($data) ? $data : [], fn($u) => is_array($u) && ($u['exp'] ?? 0) > time());
+  }
+
+  /** A one-time upload link for a profile's photo (an agent with a shell or code can POST multipart to it). */
+  public static function uploadLink(string $id): array
+  {
+    $p = self::get($id);
+    $token = bin2hex(random_bytes(24));
+    $list = self::uploads();
+    $list[hash('sha256', $token)] = ['profile' => $p['id'], 'exp' => time() + self::UPLOAD_TTL];
+    file_put_contents(self::uploadsFile(), json_encode($list, JSON_PRETTY_PRINT) . "\n", LOCK_EX);
+    $url = rtrim(Headquarters::url(), '/') . '/api/profiles/' . rawurlencode($p['id']) . '/photo?token=' . $token;
+    return ['url' => $url, 'method' => 'POST', 'field' => 'photo', 'expiresAt' => date('c', time() + self::UPLOAD_TTL),
+      'curl' => "curl -F \"photo=@avatar.png\" \"$url\""];
+  }
+
+  /** The HQ id in a photo upload path ("/api/profiles/HQ-7K2M9P/photo"), or ''. */
+  public static function uploadPath(string $path): string
+  {
+    return preg_match('~^/api/profiles/(HQ-[A-Za-z0-9]{6})/photo/?$~i', $path, $m) ? strtoupper($m[1]) : '';
+  }
+
+  /** Does this request carry a live upload token for that profile? $use = true spends it (one upload per link). */
+  public static function uploadToken(string $id, bool $use = false): bool
+  {
+    $token = (string) ($_GET['token'] ?? $_SERVER['HTTP_X_UPLOAD_TOKEN'] ?? '');
+    $key = hash('sha256', $token);
+    $list = self::uploads();
+    if ($token === '' || ($list[$key]['profile'] ?? '') !== strtoupper($id)) {
+      return false;
+    }
+    if ($use) {
+      unset($list[$key]);
+      file_put_contents(self::uploadsFile(), json_encode($list ?: new \stdClass(), JSON_PRETTY_PRINT) . "\n", LOCK_EX);
+    }
+    return true;
+  }
+
+  /** The photo from a multipart upload ($_FILES[field]). Returns [profile, error]. */
+  public static function photoFile(string $id, ?array $file): array
+  {
+    if (!$file || !isset($file['error'])) {
+      return [null, 'Send the image as multipart/form-data in the field "photo".'];
+    }
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+      return [null, match ($file['error']) {
+        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'The photo is larger than the server allows (2 MB).',
+        UPLOAD_ERR_NO_FILE => 'No file in the field "photo".',
+        default => 'The upload failed (code ' . $file['error'] . ').',
+      }];
+    }
+    if ((int) $file['size'] > self::PHOTO_BYTES) {
+      return [null, 'The photo is larger than 2 MB.'];
+    }
+    $bytes = (string) file_get_contents($file['tmp_name']);
+    return self::photo($id, str_starts_with(ltrim($bytes), '<') ? $bytes : base64_encode($bytes));
+  }
+
+  /** An SVG without scripts, event handlers, outside references or embedded HTML (it is served from this origin). */
+  private static function cleanSvg(string $svg): string
+  {
+    if (!preg_match('~<svg[\s>].*</svg>~is', $svg, $m)) {
+      return '';
+    }
+    $svg = $m[0];
+    $svg = preg_replace('~<(script|foreignObject|iframe|object|embed)\b.*?</\1\s*>~is', '', $svg);
+    $svg = preg_replace('~<(script|foreignObject|iframe|object|embed)\b[^>]*/?>~is', '', $svg);
+    $svg = preg_replace('~\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $svg);
+    $svg = preg_replace('~\s(xlink:)?href\s*=\s*("\s*(javascript|data:text|https?:)[^"]*"|\'\s*(javascript|data:text|https?:)[^\']*\')~i', '', $svg);
+    return $svg;
+  }
+
+  /** A request of a registered agent: remember when it was seen. */
+  public static function seen(array $p): void
+  {
+    if (!$p['seenAt'] || time() - strtotime($p['seenAt']) > 30) {
+      $p['seenAt'] = date('c');
+      self::write($p);
+    }
   }
 
   public static function delete(string $id): bool
   {
-    return self::has($id) && @unlink(self::file($id));
+    $p = self::get($id);
+    if (!$p) {
+      return false;
+    }
+    foreach (glob(self::photos() . '/' . Headquarters::slug($p['id']) . '.*') ?: [] as $photo) {
+      @unlink($photo);
+    }
+    Activity::add('deleted', 'profile', $p['hqId'], $p['name'], $p);
+    return @unlink(self::file($p['id']));
+  }
+
+  /** The card: the profile + its role (instructions) + what it may use (Access: tools) + its platform map (needed / has). */
+  public static function card(array $p): array
+  {
+    $role = Role::get($p['role']);
+    $access = Access::of($p['role']);
+    return $p + [
+      'roleName' => $role['name'] ?? $p['role'], 'roleTitle' => $role['role'] ?? '', 'roleActive' => (bool) ($role['active'] ?? false),
+      'instructions' => $role['instructions'] ?? '', 'skills' => $role['skills'] ?? [], 'roleDescription' => $role['description'] ?? '',
+      'capabilities' => self::capabilities($p['capability']), 'needs' => $access['platforms'],
+      'tools' => $access['tools'], 'platformMap' => Platform::map($access['platforms'], $p['platforms']),
+    ];
   }
 }

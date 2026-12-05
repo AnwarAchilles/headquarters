@@ -13,6 +13,9 @@ class Headquarters
 
   public const NAME = 'headquarters';
 
+  /** The documents of HQ (the ⓘ menu, api/docs, MCP read_docs): name => file. */
+  public const DOCS = ['documentation' => 'DOCUMENTATION.md', 'workflow' => 'WORKFLOW.md', 'readme' => 'README.md', 'changelog' => 'CHANGELOG.md', 'journey' => 'JOURNEY.md'];
+
   public static function root(): string
   {
     return dirname(__DIR__);
@@ -36,7 +39,7 @@ class Headquarters
   /** Base URL handed to MCP clients: HQ_URL, else .echoes/data.json server.url, else local. */
   public static function url(): string
   {
-    return rtrim((string) Echoes::setting('server.url', 'HQ_URL', 'http://127.0.0.1:' . (Echoes::get('server.port') ?: 8000)), '/');
+    return rtrim((string) Echoes::setting('server.url', 'HQ_URL', 'http://127.0.0.1:' . (Echoes::get('server.port') ?: 8081)), '/');
   }
 
   /** The first $length characters of a UTF-8 string (works without the mbstring extension). */

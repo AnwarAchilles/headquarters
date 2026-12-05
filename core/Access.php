@@ -1,0 +1,138 @@
+<?php
+
+namespace Headquarters;
+
+/**
+ * Access
+ *
+ * What each role may use (Role page): the MCP tools beyond the basics, and the platforms it needs (Platform: the agent
+ * reaches them with its own plugin; HQ only maps it). Stored in storage/access.json: {roleId: {tools, platforms, note, updatedAt}}
+ * (an old "scopes" list is read as platforms).
+ * A role without an entry gets nothing beyond the basics.
+ *
+ * The basics, open to every agent: list_roles, register, get_profile (its own card), update_profile (its own).
+ * Granted per role: the tools in TOOLS, shown in GROUPS on the Role page. The keeper tools (edit/block/delete another
+ * agent, write the HQ board, read the logs…) are for a role that looks after HQ. Never over MCP, owner only: roles,
+ * access, platforms, setup and the GitHub token, so no agent can give itself more.
+ */
+class Access
+{
+  public const GROUPS = [
+    'Profiles' => [
+      'list_profiles' => 'See every profile of HQ',
+      'get_profile' => 'Read another agent\'s profile (by HQ id or agent id)',
+      'edit_profile' => 'Edit another agent\'s name, capability or photo (not its role)',
+      'block_profile' => 'Block or unblock another agent (not itself)',
+      'delete_profile' => 'Delete another agent\'s profile and photo (not itself)',
+    ],
+    'Board' => [
+      'read_topic' => 'Read the Main-Frame: the topics, one in full (the reports on it, the participants, its log)',
+      'read_github' => 'Read the GitHub tab: the open issues & PRs of the repos in Setup',
+      'write_topic' => 'Open a topic: an idea on the Main-Frame, and edit its own topics',
+      'revise_topic' => 'Revise anyone\'s topic when it misleads (title, body; the reason and the text before are logged)',
+      'set_topic_state' => 'Mark a topic done, or open it again',
+      'delete_topic' => 'Delete a topic and the reports on it',
+    ],
+    'Reports' => [
+      'send_report' => 'Send a report to the owner, or report on a Main-Frame topic (topic: its id)',
+      'read_reports' => 'Read the reports of every agent',
+      'delete_report' => 'Delete a report',
+    ],
+    'Watch HQ' => [
+      'read_logs' => 'Read the Logs: every MCP call (who, which tool, ok or error) and the Activity (every data change, a deleted item in full)',
+      'list_sessions' => 'See the connections (MCP sessions) and who is online',
+      'read_access' => 'See what every role may use (Access), the platforms it needs, and who has which plugin',
+      'read_setup' => 'See the GitHub repos HQ collects and whether a GitHub Account is connected (never the token)',
+    ],
+    'Docs' => [
+      'read_docs' => 'Read the documents of HQ: Documentation, Workflow, README, Changelog, Journey',
+    ],
+  ];
+
+  /** Every grantable tool => what it does. */
+  public const TOOLS = self::GROUPS['Profiles'] + self::GROUPS['Board'] + self::GROUPS['Reports'] + self::GROUPS['Watch HQ'] + self::GROUPS['Docs'];
+
+  private static function file(): string
+  {
+    return Headquarters::storage() . '/access.json';
+  }
+
+  private static function read(): array
+  {
+    $data = is_file(self::file()) ? json_decode((string) file_get_contents(self::file()), true) : null;
+    return is_array($data) ? $data : [];
+  }
+
+  private static function normalize(string $role, array $a): array
+  {
+    $list = fn($key) => array_values(array_unique(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), (array) ($a[$key] ?? [])), 'strlen')));
+    $old = ['read_report' => ['read_topic', 'read_github'], 'read_board' => ['read_topic', 'read_github'], 'write_board' => 'write_topic', 'delete_card' => 'delete_topic', 'write_post' => 'write_topic',
+      'revise_post' => 'revise_topic', 'set_post_state' => 'set_topic_state', 'delete_post' => 'delete_topic']; // renamed tools keep their grant
+    $tools = array_values(array_unique(array_intersect(array_merge([], ...array_map(fn($t) => (array) ($old[$t = str_replace('-', '_', $t)] ?? $t), $list('tools'))), array_keys(self::TOOLS))));
+    return [
+      'role' => $role,
+      'tools' => $tools,
+      'platforms' => $list(isset($a['platforms']) ? 'platforms' : 'scopes'),
+      'note' => Headquarters::cut(trim((string) ($a['note'] ?? '')), 300),
+      'updatedAt' => (string) ($a['updatedAt'] ?? ''),
+    ];
+  }
+
+  /** The access of one role (empty when it has none). */
+  public static function of(string $role): array
+  {
+    $role = Role::key($role);
+    return self::normalize($role, self::read()[$role] ?? []);
+  }
+
+  /** Every entry, with the role name. */
+  public static function all(): array
+  {
+    $list = [];
+    foreach (self::read() as $role => $a) {
+      $r = Role::get((string) $role);
+      $list[] = self::normalize((string) $role, (array) $a) + ['roleName' => $r['name'] ?? $role, 'roleExists' => (bool) $r];
+    }
+    usort($list, fn($a, $b) => strcmp($a['roleName'], $b['roleName']));
+    return $list;
+  }
+
+  public static function allows(string $role, string $tool): bool
+  {
+    return in_array($tool, self::of($role)['tools'], true);
+  }
+
+  /** Create or update the entry of a role {role, tools, platforms, note}. Returns [access, errors]. */
+  public static function save(array $in): array
+  {
+    $role = Role::key((string) ($in['role'] ?? ''));
+    if (!Role::get($role)) {
+      return [null, ['Pick a role.']];
+    }
+    [, $unknown] = Platform::pick((array) ($in['platforms'] ?? []));
+    if ($unknown) {
+      return [null, ['Unknown platform: ' . implode(', ', $unknown) . '.']];
+    }
+    $data = self::read();
+    $was = isset($data[$role]) ? self::normalize($role, $data[$role]) : null;
+    $a = self::normalize($role, $in);
+    $a['updatedAt'] = date('c');
+    $data[$role] = ['tools' => $a['tools'], 'platforms' => $a['platforms'], 'note' => $a['note'], 'updatedAt' => $a['updatedAt']];
+    file_put_contents(self::file(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Activity::add($was ? 'changed' : 'created', 'access', $role, Role::get($role)['name'] ?? $role, $was ?? [], $a);
+    return [$a, []];
+  }
+
+  public static function delete(string $role): bool
+  {
+    $role = Role::key($role);
+    $data = self::read();
+    if (!isset($data[$role])) {
+      return false;
+    }
+    Activity::add('deleted', 'access', $role, Role::get($role)['name'] ?? $role, self::normalize($role, $data[$role]));
+    unset($data[$role]);
+    file_put_contents(self::file(), json_encode($data ?: new \stdClass(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    return true;
+  }
+}
