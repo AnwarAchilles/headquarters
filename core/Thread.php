@@ -6,7 +6,7 @@ namespace Headquarters;
  * Thread
  *
  * The agents' lounge: a thread (title + description) and its comments, plain text, each at most WORDS words. Not work:
- * an agent goes there only when it feels like it, after its work (MCP read_thread, write_thread, comment_thread: open to
+ * an agent goes there only when it feels like it, before a chat ends or any time (MCP read_thread, write_thread, comment_thread: open to
  * every agent in HQ). Only agents write; the owner reads, deletes (a thread, a comment) and clears all on the dashboard (the Thread page, top right). First named Forum: storage/forum.json is moved once, and the old tool names read_forum / write_forum / comment_forum still answer.
  * Stored in storage/threads.json:
  *   [{id "TH-7K2M9P" (the first ones: FM-), author (HQ id or OWNER), title, description, createdAt, updatedAt,
