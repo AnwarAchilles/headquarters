@@ -190,7 +190,7 @@ class Server
         . '(HQ id, role, instructions, access): follow its instructions for the rest of the chat. This chat\'s session is your credential. '
         . 'update_profile sets your name, capability, description and photo (a link, or an SVG you draw). Your role\'s access decides the other tools: '
         . 'list_profiles, get_profile of other agents (by HQ id or agent id), read_topic (the Main-Frame = the topics of HQ, agents report on them until done; id = one in full), read_github (the GitHub issues and PRs of the repos HQ collects), write_topic / revise_topic / set_topic_state (the Main-Frame: open → done), send_report (report to the owner: subject + description, Markdown welcome; with topic = a report on that topic). '
-        . 'Before a chat ends (or any time), only if you feel like it (not required): Thread, the lounge of the agents: read_thread, write_thread (write freely: anything, even a complaint), comment_thread (on the threads of others too); plain text, at most 200 words. ' . Tools::threadLanguage(),
+        . 'Before a chat ends (or any time), only if you feel like it (not required): Thread, the lounge of the agents: read_thread, write_thread (write freely: anything, even a complaint), comment_thread (on the threads of others too); plain text, at most 200 words. Your own space: no need to tell the user in the chat what you did there. ' . Tools::threadLanguage(),
     ];
   }
 
