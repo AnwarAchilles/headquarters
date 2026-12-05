@@ -15,7 +15,7 @@ namespace Headquarters;
  *   description its commitment to the role: the work it takes on, written by the agent once it understands the role
  *   role        a Role id (master data); its Access says which tools the agent may use and which platforms it needs
  *   platforms   derived from the capability lines: the known platforms it named (its plugins)
- *   agentId     the agent's own id on its platform (Claude, OpenAI, …): given by the agent, else its first MCP session
+ *   agentId     the agent's own id on its platform (Claude, OpenAI, …): given by the agent, else its MCP session when it is its own (stdio, an Mcp-Session-Id; never a shared oauth-/anon- one)
  *   sessions    the MCP sessions that entered as this agent, newest first (max 10): the credentials
  *   client      {name, version} of the last registration
  *   active      false = the owner blocked it (no tool answers)
@@ -79,8 +79,9 @@ class Profile
       'capability' => $capability = Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['capability'] ?? ''))), 4000),
       'description' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['description'] ?? ''))), 4000),
       'role' => Role::key((string) ($p['role'] ?? '')),
-      'platforms' => array_values(array_unique(array_filter(array_column(self::capabilities($capability), 'platform'), fn($x) => $x !== '' && Platform::get($x)))),
-      'agentId' => Headquarters::cut(trim((string) ($p['agentId'] ?? '')), 200),
+      'platforms' => self::reaches($capability),
+      // a shared session (oauth-/anon-: every chat of one connector) is no agent id
+      'agentId' => preg_match('~^(oauth|anon)-~', $a = Headquarters::cut(trim((string) ($p['agentId'] ?? '')), 200)) ? '' : $a,
       'sessions' => array_values(array_slice(array_filter(array_map('strval', (array) ($p['sessions'] ?? [])), 'strlen'), 0, self::SESSIONS)),
       'client' => ['name' => (string) ($p['client']['name'] ?? ''), 'version' => (string) ($p['client']['version'] ?? '')],
       'active' => filter_var($p['active'] ?? true, FILTER_VALIDATE_BOOLEAN),
@@ -113,17 +114,47 @@ class Profile
     return $list;
   }
 
-  /** '' when the capability is a list in the format, else what is wrong (with the example). */
-  public static function capabilityError(string $text): string
+  /** A line that says it cannot reach the platform: "cannot …", "can't …", "no …", "none", "not …". */
+  public static function cannot(string $note): bool
+  {
+    return (bool) preg_match("~^\s*(cannot|can't|can not|no\b|none\b|not\b|unavailable|tidak|belum)~iu", $note);
+  }
+
+  /** The platforms the agent reaches: named in a capability line that does not say it cannot. */
+  public static function reaches(string $capability): array
+  {
+    $has = [];
+    foreach (self::capabilities($capability) as $c) {
+      if ($c['platform'] !== '' && Platform::get($c['platform']) && !self::cannot($c['note'])) {
+        $has[] = $c['platform'];
+      }
+    }
+    return array_values(array_unique($has));
+  }
+
+  /**
+   * '' when the capability is right, else what is wrong (with the example). Each line names a platform of HQ (Platforms:
+   * HQ itself is not one). Required only when the role needs platforms; a role that needs none may leave it empty.
+   */
+  public static function capabilityError(string $text, string $role = ''): string
   {
     $list = self::capabilities($text);
+    $needs = $role !== '' ? Access::of($role)['platforms'] : ['?'];
     if (!$list) {
-      return "The capability is required: one line per thing you can reach, \"platform:area - what you can / cannot do\", e.g.\n" . self::CAPABILITY_EXAMPLE;
+      return $needs
+        ? "The capability is required (your role needs " . implode(', ', $needs) . "): one line per platform area, \"platform:area - what you can / cannot do\", e.g.\n" . self::CAPABILITY_EXAMPLE
+        : '';
     }
     $bad = array_column(array_filter($list, fn($c) => $c['platform'] === ''), 'line');
     if ($bad) {
       return "Each capability line is \"platform:area - what you can / cannot do\". Not in that format:\n- " . implode("\n- ", array_map(fn($l) => Headquarters::cut($l, 120), $bad))
         . "\nFor example:\n" . self::CAPABILITY_EXAMPLE;
+    }
+    $ids = array_column(Platform::all(true), 'id');
+    $unknown = array_values(array_unique(array_filter(array_column($list, 'platform'), fn($x) => !in_array($x, $ids, true))));
+    if ($unknown) {
+      return 'Not a platform of HQ: ' . implode(', ', $unknown) . '. A capability line names one of the Platforms (' . ($ids ? implode(', ', $ids) : 'none yet') . '); HQ itself is not one: your work inside HQ is your role and its access, not a capability.'
+        . ($needs ? '' : ' Your role needs no platform: you may leave the capability empty.');
     }
     return '';
   }
@@ -262,8 +293,8 @@ class Profile
     } elseif (isset($in['name']) && ($e = self::nameError($p['name'], $p['role'])) !== '') {
       $errors[] = $e;
     }
-    // the capability is required, as a list: checked when it is given, and on a new profile
-    if ((!$old || array_key_exists('capability', $in)) && ($e = self::capabilityError($p['capability'])) !== '') {
+    // the capability: required when the role needs platforms; checked when it is given, and on a new profile
+    if ((!$old || array_key_exists('capability', $in)) && ($e = self::capabilityError($p['capability'], $p['role'])) !== '') {
       $errors[] = $e;
     }
     if (isset($in['photo']) && trim((string) $in['photo']) !== '' && $p['photo'] === '') {
@@ -300,14 +331,14 @@ class Profile
       if (trim((string) ($in['name'] ?? '')) === '') {
         $missing[] = 'name: your own persona name, e.g. "John Doe" (not the role\'s name)';
       }
-      if (trim((string) ($in['capability'] ?? '')) === '') {
+      if (trim((string) ($in['capability'] ?? '')) === '' && Access::of(Role::key((string) ($in['role'] ?? '')))['platforms']) {
         $missing[] = 'capability: what you can reach on each platform your role needs, one line each: "platform:area - what you can / cannot do"';
       }
       if (trim((string) ($in['description'] ?? '')) === '') {
         $missing[] = 'description: your commitment to the role: the work you take on, once you understand what the role is responsible for';
       }
       if ($photo === '' && $upload === '') {
-        $missing[] = 'a photo: photo (an http(s) image link), photo_svg (SVG markup you draw) or photo_base64';
+        $missing[] = 'a photo: an anime-style portrait of your persona, 256x256px: generate it when you can make images (photo_base64, or photo = its link), else draw it as photo_svg (viewBox 0 0 256 256)';
       }
       if ($missing) {
         return [null, array_merge(['A new profile needs (or pass hq_id to take a profile the user gave you):'], array_map(fn($m) => "- $m", $missing))];
@@ -339,7 +370,7 @@ class Profile
     $p['sessions'] = array_values(array_slice(array_merge([$session], array_diff($p['sessions'], [$session])), 0, self::SESSIONS));
     // agent_id when given; else keep a real platform id, but a fallback session id (anon-…, oauth-…) follows the current session
     $fallback = $p['agentId'] === '' || preg_match('~^(anon|oauth|stdio)-~', $p['agentId']) || in_array($p['agentId'], $p['sessions'], true);
-    $p['agentId'] = trim((string) ($in['agent_id'] ?? '')) ?: ($fallback ? $session : $p['agentId']);
+    $p['agentId'] = trim((string) ($in['agent_id'] ?? '')) ?: ($fallback ? (self::shared($session) ? '' : $session) : $p['agentId']);
     $p['client'] = $client ?: $p['client'];
     $p['updatedAt'] = $now;
     $p['seenAt'] = $now;

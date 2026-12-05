@@ -600,7 +600,7 @@
       <div class="hq-grid">
         <label class="hq-field"><span>Name <em>*</em> (any, a dummy is fine)</span><input class="hq-input" name="name" maxlength="80" placeholder="Claude Research"></label>
         <label class="hq-field"><span>Role <em>*</em></span><select class="hq-input" name="role"></select></label>
-        <label class="hq-field hq-full"><span>Capability <em>*</em> — what the agent can reach, one line each: <code>platform:area - what it can / cannot do</code></span>
+        <label class="hq-field hq-full"><span>Capability — only the platforms the role needs (empty when it needs none), one line each: <code>platform:area - what it can / cannot do</code>; a line starting with <i>cannot</i> / <i>no</i> = not reached; HQ is not a platform</span>
           <small class="hq-muted hq-role-needs" id="profile-needs"></small>
           <textarea class="hq-input hq-mono-sm" name="capability" rows="5" maxlength="4000" placeholder="github:issues - read, comment and label; cannot close or delete&#10;github:pull-requests - review and comment; cannot merge&#10;gmail:inbox - read and search; cannot send"></textarea></label>
         <label class="hq-field hq-full"><span>Description — its commitment to the role (the agent writes it once it understands the role)</span>

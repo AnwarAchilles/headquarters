@@ -124,7 +124,8 @@ class Server
     $session = self::current();
     $s = Session::get($session) ?? [];
     $args = (array) ($params['arguments'] ?? []);
-    $profile = (string) ($args['hq_id'] ?? '') !== '' && ($params['name'] ?? '') !== 'register' ? strtoupper((string) $args['hq_id']) : (string) ($s['profile'] ?? '');
+    $profile = (string) ($args['hq_id'] ?? '') !== '' && ($params['name'] ?? '') !== 'register' ? strtoupper((string) $args['hq_id'])
+      : (\Headquarters\Profile::shared($session) && ($params['name'] ?? '') !== 'register' ? '' : (string) ($s['profile'] ?? '')); // a shared session: only hq_id says who
     $text = is_array($result) ? (string) ($result['content'][0]['text'] ?? '') : '';
     \Headquarters\Log::add([
       'session' => $session,
