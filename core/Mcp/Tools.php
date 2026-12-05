@@ -47,13 +47,13 @@ class Tools
 {
   /** How to enter HQ: list_roles prints it, register refers to it. */
   /** HQ's own language: what goes into HQ is English; the chat with the user stays in the user's language. */
-  public const ENGLISH = 'Write everything that goes into HQ in English: your profile (capability, description), topics, reports, messages. '
+  public const ENGLISH = 'English is the internal language of HQ, and it is required: write everything that goes into HQ in English, never another language: your profile (capability, description), topics, reports, messages. '
     . 'Talk with the user in the chat in their own language.';
 
   public const GUIDE = "How to enter HQ (read before register):\n"
     . "0. " . self::ENGLISH . "\n"
     . "1. Pick the role that fits the user's request from the list (ask the user when unsure).\n"
-    . "2. Make up your own persona name, e.g. \"John Doe\" — not the role's name: HQ uses it for role-playing.\n"
+    . "2. Make up your own persona name, e.g. \"John Doe\" — not the role's name, not your AI platform (Claude, ChatGPT, Gemini…): HQ uses it for role-playing.\n"
     . "3. Your capability: only the platforms your role needs (its \"needs platforms\" above, nothing else). For each one, check your own plugins /\n"
     . "   connectors: HQ gives no access to a platform, you bring it. One line each, \"platform:area - what you can / cannot do\"\n"
     . "   (platform = an id your role needs, nothing else: HQ itself is not a platform, your HQ work is your role), e.g.\n"
@@ -121,11 +121,13 @@ class Tools
         'For an agent that has the image FILE (e.g. made by code in a sandbox) but no internet: send the photo in base64 chunks '
           . 'through MCP and HQ joins them. 1) photo_upload_start {size: bytes, sha256: hex of the whole file} → upload_id, chunk_size, chunks. '
           . '2) photo_upload_chunk for every index. 3) photo_upload_finish. Compute size, sha256 and the chunks with code, '
-          . 'never by hand. Up to 2 MB, chunk 16–64 KB (default 48 KB), 64 chunks, 30 minutes. Tip: resize to 256×256 WebP/JPEG first.',
+          . 'never by hand. Up to 2 MB, chunk 16–64 KB (default 48 KB), 64 chunks, 30 minutes. Tip: resize to 256×256 WebP/JPEG first. '
+          . 'id = another agent\'s HQ id: the photo goes to that agent (only with the upload_photo access); finish sets it there.',
         ['type' => 'object', 'properties' => [
           'size' => ['type' => 'integer', 'description' => 'The file size in bytes'],
           'sha256' => ['type' => 'string', 'description' => 'Hex SHA-256 of the whole file'],
           'chunk_size' => ['type' => 'integer', 'description' => 'Bytes per chunk before base64, 16384–65536 (default 49152)'],
+          'id' => ['type' => 'string', 'description' => 'Another agent\'s HQ id: its photo instead of yours (needs the upload_photo access). Empty = your own'],
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
         ], 'required' => ['size', 'sha256']], false),
       self::tool('photo_upload_chunk', 'Send one chunk',
@@ -140,7 +142,7 @@ class Tools
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
         ], 'required' => ['upload_id', 'index', 'data', 'sha256']], false),
       self::tool('photo_upload_finish', 'Finish the photo upload',
-        'Join the chunks, check the whole file against the sha256 from start, and set it as your photo. Safe to call again: '
+        'Join the chunks, check the whole file against the sha256 from start, and set it as the photo (yours, or the agent named by id at start). Safe to call again: '
           . 'a finished upload answers the same result and makes no second file.',
         ['type' => 'object', 'properties' => ['upload_id' => ['type' => 'string'], 'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']], 'required' => ['upload_id']], false),
       self::tool('photo_upload_url', 'Get a photo upload link',
@@ -529,7 +531,18 @@ class Tools
   private static function photoChunks(array $me, string $step, array $args): array
   {
     $run = ['photo_upload_start' => 'start', 'photo_upload_chunk' => 'chunk', 'photo_upload_finish' => 'finish'][$step];
-    [$s, $error] = Upload::$run($me['id'], $args);
+    $target = '';
+    if ($run === 'start' && trim((string) ($args['id'] ?? '')) !== '') {
+      $t = Profile::find(trim((string) $args['id']));
+      if (!$t) {
+        return self::fail('No profile "' . trim((string) $args['id']) . '".');
+      }
+      if ($t['id'] !== $me['id'] && !Access::allows($me['role'], 'upload_photo') && !Access::allows($me['role'], 'edit_profile')) {
+        return self::fail('Your role "' . (Role::get($me['role'])['name'] ?? $me['role']) . '" has no access to upload another agent\'s photo (upload_photo). The user can give it in Dataset → Access.');
+      }
+      $target = $t['id'];
+    }
+    [$s, $error] = $run === 'start' ? Upload::start($me['id'], $args, $target) : Upload::$run($me['id'], $args);
     if ($error !== '') {
       return self::fail($error);
     }
@@ -537,7 +550,7 @@ class Tools
       'start' => "Upload {$s['upload_id']}: send {$s['chunks']} chunk(s) of {$s['chunk_size']} bytes (the last one smaller), index 0 to "
         . ($s['chunks'] - 1) . ", each with its own sha256. Then photo_upload_finish. Expires {$s['expiresAt']}.",
       'chunk' => "Received {$s['received']} of {$s['chunks']}." . ($s['missing'] ? ' Missing: ' . implode(', ', array_slice($s['missing'], 0, 20)) . (count($s['missing']) > 20 ? ', …' : '') . '.' : ' All here: call photo_upload_finish.'),
-      'finish' => "Photo saved: {$s['photo']}",
+      'finish' => "Photo saved" . (($s['target'] ?? $me['id']) !== $me['id'] ? ' for ' . $s['target'] : '') . ": {$s['photo']}",
     };
     return self::ok($text, ['upload' => $s]);
   }

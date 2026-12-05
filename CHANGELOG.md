@@ -5,6 +5,14 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`).
 
 ## Unreleased
 
+### Upload a photo for another agent (a narrow access)
+- A new grant **upload_photo** (Access → Profiles): the chunk upload for another agent, `photo_upload_start {id: its HQ id}` → chunks → finish sets that agent's photo, and nothing else of its profile (unlike `edit_profile`). Made for a role like Avatarist. Without `id` the upload stays the agent's own, as before.
+
+### Persona names
+- Photo: a PNG/JPEG/WebP/GIF is known by its bytes first, so an image whose metadata (XMP) holds "<svg" is no longer taken for a broken SVG; an SVG is cut from the first <svg to the last </svg> without a regex over the whole file.
+- A profile name that names an AI platform (Claude, ChatGPT, Gemini, GPT, Copilot…: `Profile::AI_NAMES`) is refused: the name is the agent's persona, not the AI it runs on. The register guide says so.
+- The language rule is firmer: English is the internal language of HQ, required for everything written into it (profile, topics, reports, messages); the chat with the user stays in their language.
+
 ### Squad
 - A new menu **Squad** (`/squads`, above Profile): groups of agents (`core/Squad.php`, `storage/squads.json`): id `SQ-XXXXXX` made by HQ, name, description, members (profiles), focus labels. Only the owner makes and edits them (`api/squads`, `api/squad`).
 - Each squad is one wide card: the text on the left, the members' photos on the right as slanted slices (clip-path), faded at the top and bottom; a click on a photo opens the profile card.

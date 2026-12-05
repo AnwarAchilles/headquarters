@@ -273,11 +273,17 @@ class Profile
       . '. One of them (the user told you)? call register with hq_id. Else call ' : 'call ') . 'list_roles (it explains how), then register.'];
   }
 
-  /** The name is the agent's own persona ("John Doe"), never its role's name. Returns the error or ''. */
+  /** AI platforms and models: never a persona name. */
+  public const AI_NAMES = ['claude', 'anthropic', 'chatgpt', 'gpt', 'openai', 'gemini', 'bard', 'copilot', 'llama', 'mistral', 'grok', 'deepseek', 'qwen', 'perplexity'];
+
+  /** The name is the agent's own persona ("John Doe"), never its role's name nor its AI platform. Returns the error or ''. */
   public static function nameError(string $name, string $role): string
   {
     $r = Role::get($role);
     $n = strtolower(trim($name));
+    if (preg_match('~\b(' . implode('|', self::AI_NAMES) . ')\b~', $n, $m)) {
+      return "\"$name\" names an AI platform ($m[1]). The name is your own persona in HQ (e.g. \"John Doe\"), not the AI you run on.";
+    }
     $taken = array_filter([strtolower($role), (string) ($r['slug'] ?? ''), str_replace('-', ' ', (string) ($r['slug'] ?? '')), strtolower((string) ($r['name'] ?? '')), strtolower((string) ($r['role'] ?? ''))], 'strlen');
     return in_array($n, $taken, true)
       ? "\"$name\" is the role's name. The name is your own persona in HQ (e.g. \"John Doe\"), used for role-playing; the role is \"$role\"."
@@ -456,15 +462,15 @@ class Profile
     if (strlen($bytes) > self::PHOTO_BYTES) {
       return [null, 'The photo is larger than 2 MB.'];
     }
-    if ($type === 'image/svg+xml' || stripos(substr($bytes, 0, 1000), '<svg') !== false) {
+    $raster = @getimagesizefromstring($bytes); // a PNG/JPEG/WebP/GIF first: its metadata (XMP) may hold "<svg" text
+    if (empty($raster['mime']) && ($type === 'image/svg+xml' || stripos(substr($bytes, 0, 4000), '<svg') !== false)) {
       $type = 'image/svg+xml';
       $bytes = self::cleanSvg($bytes);
       if ($bytes === '') {
         return [null, 'The SVG is not valid (it needs <svg …>…</svg>).'];
       }
     } else {
-      $info = @getimagesizefromstring($bytes);
-      $type = $info['mime'] ?? '';
+      $type = $raster['mime'] ?? '';
     }
     if (!isset(self::PHOTO_TYPES[$type])) {
       return [null, 'This is not a PNG, JPEG, WebP, GIF or SVG image (' . self::sniff($bytes) . '). '
@@ -645,10 +651,13 @@ class Profile
   /** An SVG without scripts, event handlers, outside references or embedded HTML (it is served from this origin). */
   private static function cleanSvg(string $svg): string
   {
-    if (!preg_match('~<svg[\s>].*</svg>~is', $svg, $m)) {
+    // from the first <svg to the last </svg> (no regex over the whole file: a big SVG with an embedded image would hit the PCRE limits)
+    $start = stripos($svg, '<svg');
+    $end = strripos($svg, '</svg>');
+    if ($start === false || $end === false || $end < $start) {
       return '';
     }
-    $svg = $m[0];
+    $svg = substr($svg, $start, $end - $start + 6);
     $svg = preg_replace('~<(script|foreignObject|iframe|object|embed)\b.*?</\1\s*>~is', '', $svg);
     $svg = preg_replace('~<(script|foreignObject|iframe|object|embed)\b[^>]*/?>~is', '', $svg);
     $svg = preg_replace('~\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $svg);

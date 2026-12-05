@@ -50,6 +50,7 @@ Then say in the chat: *"masuk HQ dulu"*. The agent enters Headquarters itself:
    - **Docs**: `read_docs` (Documentation, Workflow, README, Changelog, Journey)
    - **Watch HQ**: `read_logs`, `list_sessions`, `read_access`, `read_setup`
    - `read_squad` (basic): the agent's squads; with an id, its squadmates' profiles (`get_profile` of a squadmate needs no access)
+   - **upload_photo** (Profiles): another agent's photo only, through `photo_upload_start {id}` (a narrow `edit_profile`, e.g. for an avatar maker)
    - **Dataset**: `read_dataset`, `write_role`, `delete_role`, `write_platform`, `delete_platform`, `write_label`, `delete_label` (the Access itself stays owner only)
 
    The keeper tools are for a role that looks after HQ (example: `penjaga-hq`, `php cast roles --examples`). Roles, Access, Platforms, Setup and the GitHub token are never changed over MCP: only the owner, so no agent can give itself more.

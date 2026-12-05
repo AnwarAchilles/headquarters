@@ -96,14 +96,14 @@ class Upload
   {
     $have = $m['photo'] !== '' ? range(0, $m['chunks'] - 1) : self::received($m);
     return [
-      'upload_id' => $m['id'], 'size' => $m['size'], 'chunk_size' => $m['chunkSize'], 'chunks' => $m['chunks'],
+      'upload_id' => $m['id'], 'target' => (string) ($m['target'] ?? $m['profile']), 'size' => $m['size'], 'chunk_size' => $m['chunkSize'], 'chunks' => $m['chunks'],
       'received' => count($have), 'missing' => array_values(array_diff(range(0, $m['chunks'] - 1), $have)),
       'finished' => $m['photo'] !== '', 'photo' => $m['photo'], 'expiresAt' => date('c', $m['exp']),
     ];
   }
 
-  /** Open an upload for a profile's photo. Returns [state, error]. */
-  public static function start(string $profile, array $in): array
+  /** Open an upload of a photo by $profile (it owns the upload) for $target (default: itself). Returns [state, error]. */
+  public static function start(string $profile, array $in, string $target = ''): array
   {
     self::sweep();
     $size = (int) ($in['size'] ?? 0);
@@ -132,7 +132,7 @@ class Upload
     }
     $id = 'up-' . bin2hex(random_bytes(8));
     @mkdir(self::dir($id), 0775, true);
-    $m = ['id' => $id, 'profile' => $profile, 'size' => $size, 'sha256' => $sha, 'chunkSize' => $chunk, 'chunks' => $chunks,
+    $m = ['id' => $id, 'profile' => $profile, 'target' => $target !== '' ? $target : $profile, 'size' => $size, 'sha256' => $sha, 'chunkSize' => $chunk, 'chunks' => $chunks,
       'photo' => '', 'exp' => time() + self::TTL, 'createdAt' => date('c')];
     self::save($m);
     return [self::state($m), ''];
@@ -189,7 +189,7 @@ class Upload
     if (!hash_equals($m['sha256'], hash('sha256', $bytes))) {
       return [null, 'The joined file does not match the sha256 given at start (every chunk matched its own: the start sha256 or size may be wrong). Start again.'];
     }
-    [$p, $error] = Profile::photo($profile, base64_encode($bytes));
+    [$p, $error] = Profile::photo((string) ($m['target'] ?? '') !== '' ? $m['target'] : $profile, base64_encode($bytes));
     if ($error !== '') {
       return [null, $error];
     }

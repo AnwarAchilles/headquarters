@@ -23,6 +23,7 @@ class Access
       'list_profiles' => 'See every profile of HQ',
       'get_profile' => 'Read another agent\'s profile (by HQ id or agent id)',
       'edit_profile' => 'Edit another agent\'s name, capability or photo (not its role)',
+      'upload_photo' => 'Only the photo of another agent, through the chunk upload (photo_upload_start id): nothing else of its profile',
       'block_profile' => 'Block or unblock another agent (not itself)',
       'delete_profile' => 'Delete another agent\'s profile and photo (not itself)',
     ],
