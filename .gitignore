@@ -17,9 +17,13 @@ storage/topics.json
 storage/reports.json
 storage/logs.json
 storage/activity.json
-storage/threads.json
+storage/inbox.json
+storage/labels.json
+storage/squads.json
 storage/uploads.json
 storage/uploads/
+storage/notes/
+backups/
 dist/index.php
 dist/api.php
 dist/assets/photos/

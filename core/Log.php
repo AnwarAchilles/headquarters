@@ -39,6 +39,7 @@ class Log
       'args' => array_values(array_map('strval', (array) ($line['args'] ?? []))),
       'ok' => (bool) ($line['ok'] ?? true),
       'note' => Headquarters::cut(trim((string) ($line['note'] ?? '')), 200),
+      'probe' => (array) ($line['probe'] ?? []),
     ]);
     ftruncate($h, 0);
     rewind($h);

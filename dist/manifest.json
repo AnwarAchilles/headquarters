@@ -1,0 +1,15 @@
+{
+  "name": "Headquarters",
+  "short_name": "HQ",
+  "description": "Management for multiple AI agents: topics, reports, inbox, profiles.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#050607",
+  "theme_color": "#050607",
+  "icons": [
+    { "src": "/assets/brand/headquarters.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/assets/brand/headquarters.webp", "sizes": "2000x2000", "type": "image/webp", "purpose": "any" }
+  ]
+}

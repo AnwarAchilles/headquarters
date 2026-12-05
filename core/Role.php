@@ -5,7 +5,7 @@ namespace Headquarters;
 /**
  * Role
  *
- * The master data of roles (Role page): what an agent is in HQ. One JSON file per role in storage/roles/<id>.json (lower case).
+ * The master data of roles (Dataset page): what an agent is in HQ. One JSON file per role in storage/roles/<id>.json (lower case).
  * An agent registers with a role (MCP `register`) and gets its Profile card, which carries these instructions.
  *   id            "RL-7K2M9P", made by HQ (like the HQ id of a profile and RP- of a report; never changes)
  *   slug          the old id (a slug, e.g. "penjaga-hq"): still found by it, so old links, profiles and examples keep working

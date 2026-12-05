@@ -52,8 +52,21 @@ class Session
     return bin2hex(random_bytes(16));
   }
 
-  /** The fallback id of an HTTP client that sends no Mcp-Session-Id. */
+  /** The header a client names its conversation with (ChatGPT; also in params._meta "openai/session"). */
+  public const CHAT_HEADER = 'HTTP_X_OPENAI_SESSION';
+
+  /**
+   * The fallback id of an HTTP client that sends no Mcp-Session-Id: one chat when the client names it (ChatGPT sends
+   * X-OpenAI-Session, one per conversation: chat-<hash of the connector + it>), else the connector (shared by its chats).
+   */
   public static function guess(): string
+  {
+    $chat = trim((string) ($_SERVER[self::CHAT_HEADER] ?? ''));
+    return $chat !== '' ? 'chat-' . substr(hash('sha256', self::connector() . '|' . $chat), 0, 16) : self::connector();
+  }
+
+  /** The connector: every chat of one OAuth client (oauth-…), else of one IP + user agent (anon-…). */
+  public static function connector(): string
   {
     // the OAuth client first: it stays the same for one connection (Claude.ai sends no Mcp-Session-Id, and its IP changes)
     if ($client = Auth::client()) {
@@ -88,8 +101,10 @@ class Session
   {
     return self::locked(function (array &$data) use ($id, $transport) {
       $now = date('c');
-      $s = $data[$id] ?? ['id' => $id, 'transport' => $transport, 'client' => ['name' => 'unknown', 'version' => ''],
-        'protocol' => '', 'profile' => null, 'created' => $now, 'calls' => 0];
+      // a new chat of a connector: its client comes from the connector's initialize
+      $base = str_starts_with($id, 'chat-') ? ($data[self::connector()] ?? []) : [];
+      $s = $data[$id] ?? ['id' => $id, 'transport' => $transport, 'client' => $base['client'] ?? ['name' => 'unknown', 'version' => ''],
+        'protocol' => $base['protocol'] ?? '', 'profile' => null, 'created' => $now, 'calls' => 0, 'connector' => $base ? self::connector() : ''];
       $s['seen'] = $now;
       $s['calls'] = (int) ($s['calls'] ?? 0) + 1;
       $data[$id] = $s;
@@ -140,12 +155,19 @@ class Session
     $list = array_values(is_array($data) ? $data : []);
     usort($list, fn($a, $b) => strcmp((string) $b['seen'], (string) $a['seen']));
     $names = [];
+    $agents = [];
     foreach (Profile::all() as $p) {
       $names[$p['id']] = $p['name'];
+      foreach ($p['sessions'] as $sid) {
+        $agents[$sid][] = ['hqId' => $p['hqId'], 'name' => $p['name'], 'photo' => $p['photo'], 'status' => Profile::status($p, array_column($list, 'id'))];
+      }
     }
+    // shared (oauth-/anon-: every chat of one connector): several agents, told apart by hq_id; profile = only the last to register
     return array_map(fn($s) => $s + [
       'online' => time() - strtotime((string) $s['seen']) <= self::ONLINE,
       'profileName' => $s['profile'] ? ($names[$s['profile']] ?? null) : null,
+      'shared' => Profile::shared((string) $s['id']),
+      'agents' => $agents[$s['id']] ?? [],
     ], $list);
   }
 }

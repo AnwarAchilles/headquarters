@@ -5,7 +5,7 @@ namespace Headquarters;
 /**
  * Platform
  *
- * Master data (Role page): the outside platforms work may happen on, e.g. "github", "gmail". HQ gives no access to
+ * Master data (Dataset page): the outside platforms work may happen on, e.g. "github", "gmail". HQ gives no access to
  * them: an agent reaches a platform through its OWN plugin / connector. Platforms only map who can do what:
  *   - a role NEEDS platforms (Access: role → platforms)
  *   - an agent HAS the plugins it declares (Profile.platforms, set by the agent at register / update_profile)

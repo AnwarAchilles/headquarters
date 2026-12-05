@@ -9,7 +9,7 @@ namespace Headquarters;
  * misleads, agents report on it (Reports with "topic"), and it is marked done.
  * Stored in storage/topics.json (an old storage/posts.json or storage/board-hq.json is moved once):
  *   [{id "TP-7K2M9P" (made by HQ; an old "MF-" id is read as "TP-"), number (hidden order), title, body (the description,
- *     Markdown: links go in it), state: open|done, author ("OWNER" or an HQ id: its signature),
+ *     Markdown: links go in it), state: open|done, labels (Label ids), author ("OWNER" = HQ, or an HQ id: its signature),
  *     log [{at, by, action, note, from, to, before{title, body}}], createdAt, updatedAt}]
  * Older states are read as: idea, discussion, ok → open; posted, closed → done (an old GitHub link is dropped).
  * The log is kept by HQ: created, revised (title / description changed: the text before and the reason), state (from → to).
@@ -89,6 +89,7 @@ class Topic
       'title' => Headquarters::cut(trim((string) ($p['title'] ?? '')), 200),
       'body' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['body'] ?? ''))), 10000),
       'state' => $state,
+      'labels' => array_values(array_unique(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), (array) ($p['labels'] ?? []))))),
       'author' => strtoupper(trim((string) ($p['author'] ?? self::OWNER))) ?: self::OWNER,
       'log' => array_values(array_filter((array) ($p['log'] ?? []), 'is_array')),
       'createdAt' => (string) ($p['createdAt'] ?? ''),
@@ -96,17 +97,17 @@ class Topic
     ];
   }
 
-  /** Who: "Owner", or the agent's name (its HQ id when it is gone). */
+  /** Who: "HQ" (the owner, like the inbox of HQ), or the agent's name (its HQ id when it is gone). */
   public static function who(string $by, array $names = []): string
   {
-    return $by === self::OWNER ? 'Owner' : ($names[$by] ?? $by);
+    return $by === self::OWNER ? 'HQ' : ($names[$by] ?? $by);
   }
 
   /**
-   * Every topic, newest change first (state: '' / all, open or done).
+   * Every topic, newest change first (state: '' / all, open or done; label: only the ones with that label).
    * Added: authorName, authorPhoto, comments (how many), lastCommentAt, and "byName" on each log line.
    */
-  public static function all(string $state = ''): array
+  public static function all(string $state = '', string $label = ''): array
   {
     $profiles = [];
     foreach (Profile::all() as $p) {
@@ -123,13 +124,13 @@ class Topic
     foreach (self::read() as $p) {
       $p = self::normalize($p);
       $okState = !in_array($state, self::STATES, true) || $p['state'] === $state;
-      if ($p['id'] === '' || !$okState) {
+      if ($p['id'] === '' || !$okState || ($label !== '' && !in_array(Headquarters::slug($label), $p['labels'], true))) {
         continue;
       }
       $p['log'] = array_map(fn($l) => $l + ['byName' => self::who((string) ($l['by'] ?? ''), $names)], $p['log']);
       $list[] = $p + [
         'authorName' => self::who($p['author'], $names),
-        'authorPhoto' => $profiles[$p['author']]['photo'] ?? '',
+        'authorPhoto' => $p['author'] === self::OWNER ? Inbox::HQ_PHOTO : ($profiles[$p['author']]['photo'] ?? ''),
         'comments' => count($comments[$p['id']] ?? []),
         'lastCommentAt' => isset($comments[$p['id']]) ? max($comments[$p['id']]) : '',
       ];
@@ -173,7 +174,11 @@ class Topic
     if (!isset($in['body']) && isset($in['description'])) {
       $in['body'] = $in['description'];
     }
-    $change = array_intersect_key($in, array_flip(['title', 'body', 'state']));
+    $change = array_intersect_key($in, array_flip(['title', 'body', 'state', 'labels']));
+    $unknown = [];
+    if (array_key_exists('labels', $change)) {
+      [$change['labels'], $unknown] = Label::pick($change['labels']);
+    }
     $p = self::normalize(array_merge($old ?? ['author' => $by], $change));
 
     $errors = [];
@@ -182,6 +187,9 @@ class Topic
     }
     if (isset($change['state']) && !in_array($change['state'], self::STATES, true)) {
       $errors[] = 'The state is open or done.';
+    }
+    if ($unknown) {
+      $errors[] = 'Not a label of HQ: ' . implode(', ', $unknown) . '. Labels: ' . (implode(', ', array_column(Label::all(), 'id')) ?: 'none yet') . '.';
     }
     if ($by !== self::OWNER && !Profile::get($by)) {
       $errors[] = "Profile $by is not in HQ.";
@@ -204,6 +212,9 @@ class Topic
         $log[] = $line('revised', ['before' => ['title' => $old['title'], 'body' => $old['body']]]);
       }
 
+      if ($p['labels'] !== $old['labels']) {
+        $log[] = $line('labels', ['from' => $old['labels'], 'to' => $p['labels']]);
+      }
       if ($p['state'] !== $old['state']) {
         $log[] = $line('state', ['from' => $old['state'], 'to' => $p['state']]);
       }

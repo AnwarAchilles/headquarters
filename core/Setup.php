@@ -44,25 +44,6 @@ class Setup
     file_put_contents(self::file(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
   }
 
-  /** The language agents write threads in ('' = any language): set by the owner in Setup. */
-  public static function threadLanguage(): string
-  {
-    $data = self::read();
-    return (string) ($data['threadLanguage'] ?? $data['forumLanguage'] ?? ''); // forumLanguage: its first name
-  }
-
-  public static function saveThreadLanguage(string $language): string
-  {
-    $language = Headquarters::cut(trim(preg_replace('~\s+~', ' ', $language)), 60);
-    $data = self::read();
-    $old = (string) ($data['threadLanguage'] ?? '');
-    $data['threadLanguage'] = $language;
-    unset($data['forumLanguage']);
-    self::write($data);
-    Activity::add('changed', 'setup', 'threadLanguage', 'Thread language', ['threadLanguage' => $old], ['threadLanguage' => $language]);
-    return $language;
-  }
-
   /** "https://github.com/owner/repo(.git)(/issues…)", "github.com/owner/repo", "owner/repo" → "owner/repo" ('' when it is not one). */
   public static function full(string $link): string
   {

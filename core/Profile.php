@@ -150,8 +150,14 @@ class Profile
       return "Each capability line is \"platform:area - what you can / cannot do\". Not in that format:\n- " . implode("\n- ", array_map(fn($l) => Headquarters::cut($l, 120), $bad))
         . "\nFor example:\n" . self::CAPABILITY_EXAMPLE;
     }
-    $ids = array_column(Platform::all(true), 'id');
+    // with a role: only the platforms that role needs (an agent brings those, not every platform of HQ)
+    $ids = $role !== '' ? $needs : array_column(Platform::all(true), 'id');
     $unknown = array_values(array_unique(array_filter(array_column($list, 'platform'), fn($x) => !in_array($x, $ids, true))));
+    if ($unknown && $role !== '') {
+      return 'Not a platform your role needs: ' . implode(', ', $unknown) . '. ' . ($needs
+        ? 'A capability line names only the platforms of your role (' . implode(', ', $needs) . '); HQ itself is not one: your work inside HQ is your role and its access.'
+        : 'Your role needs no platform: leave the capability empty.');
+    }
     if ($unknown) {
       return 'Not a platform of HQ: ' . implode(', ', $unknown) . '. A capability line names one of the Platforms (' . ($ids ? implode(', ', $ids) : 'none yet') . '); HQ itself is not one: your work inside HQ is your role and its access, not a capability.'
         . ($needs ? '' : ' Your role needs no platform: you may leave the capability empty.');
@@ -209,13 +215,25 @@ class Profile
     return null;
   }
 
-  /** The agents that entered HQ through this session. */
+  /** The agents that entered HQ through this session (a chat-… session: only the one profile it holds). */
   public static function of(string $session): array
   {
-    return array_values(array_filter(self::all(), fn($p) => in_array($session, $p['sessions'], true)));
+    return array_values(array_filter(self::all(), fn($p) => in_array($session, $p['sessions'], true) && self::holds($p, $session)));
   }
 
-  /** A session every chat of one connection shares (Claude.ai sends no Mcp-Session-Id): it cannot tell the chats apart. */
+  /** One chat, one profile: a chat-… session holds the profile whose agentId is that chat; other sessions hold what they entered. */
+  public static function holds(array $p, string $session): bool
+  {
+    return !str_starts_with($session, 'chat-') || $p['agentId'] === $session;
+  }
+
+  /** An HTTP session of its own (chat-…, or an Mcp-Session-Id): its connector is known, and a new one may come at any turn (Gemini opens one per turn). */
+  public static function own(string $session): bool
+  {
+    return !self::shared($session) && !str_starts_with($session, 'stdio-');
+  }
+
+  /** A session every chat of one connection shares (Claude.ai sends no Mcp-Session-Id): it cannot tell the chats apart. A chat-… session is one chat. */
   public static function shared(string $session): bool
   {
     return (bool) preg_match('~^(oauth|anon)-~', $session);
@@ -237,17 +255,22 @@ class Profile
     }
     if ($hqId !== '') {
       $p = self::get($hqId);
-      if (!$p || !in_array($session, $p['sessions'], true)) {
+      if (!$p || !in_array($session, $p['sessions'], true) || !self::holds($p, $session)) {
         return [null, "$hqId has not entered HQ through this connection: call register with hq_id \"$hqId\" first."];
       }
       return [$p, ''];
     }
     $bound = (string) (Session::get($session)['profile'] ?? '');
-    if ($bound !== '' && ($p = self::get($bound)) && in_array($session, $p['sessions'], true)) {
+    if ($bound !== '' && ($p = self::get($bound)) && in_array($session, $p['sessions'], true) && self::holds($p, $session)) {
       return [$p, ''];
     }
     $p = self::bySession($session);
-    return $p ? [$p, ''] : [null, 'This chat has not entered HQ yet: call list_roles (it explains how), then register.'];
+    if ($p) {
+      return [$p, ''];
+    }
+    $known = self::own($session) ? array_filter(self::of(Session::connector()), fn($x) => $x['active']) : [];
+    return [null, 'This chat has not entered HQ yet: ' . ($known ? 'this connector knows ' . implode(', ', array_map(fn($x) => "{$x['name']} ({$x['hqId']})", $known))
+      . '. One of them (the user told you)? call register with hq_id. Else call ' : 'call ') . 'list_roles (it explains how), then register.'];
   }
 
   /** The name is the agent's own persona ("John Doe"), never its role's name. Returns the error or ''. */
@@ -265,7 +288,7 @@ class Profile
   public static function bySession(string $session): ?array
   {
     foreach (self::all() as $p) {
-      if (in_array($session, $p['sessions'], true)) {
+      if (in_array($session, $p['sessions'], true) && self::holds($p, $session)) {
         return $p;
       }
     }
@@ -284,6 +307,10 @@ class Profile
     }
     $p = self::normalize(array_merge($old ?? ['hqId' => self::newId(), 'createdAt' => date('c')], array_intersect_key($in,
       array_flip(['name', 'role', 'capability', 'description', 'photo', 'agentId', 'active']))));
+    // the owner changes or clears an Agent ID that was a chat: that chat lets the profile go (another chat may take it by hq_id)
+    if ($old && str_starts_with($old['agentId'], 'chat-') && $p['agentId'] !== $old['agentId']) {
+      $p['sessions'] = array_values(array_diff($p['sessions'], [$old['agentId']]));
+    }
     $errors = [];
     if ($p['name'] === '') {
       $errors[] = 'The name is required (any name, a dummy is fine).';
@@ -316,10 +343,18 @@ class Profile
   public static function register(array $in, string $session, array $client = []): array
   {
     $take = trim((string) ($in['hq_id'] ?? ''));
+    $chat = str_starts_with($session, 'chat-');
+    // one chat, one profile: this chat already holds one → only that one again
+    if ($chat && ($held = self::of($session)) && strcasecmp($take, $held[0]['hqId']) !== 0) {
+      return [null, ["This chat is already {$held[0]['name']} ({$held[0]['hqId']}): one chat holds one profile. Pass hq_id \"{$held[0]['hqId']}\" (or nothing) on your calls; another profile needs a new chat."]];
+    }
     if ($take !== '') {
       $p = self::get($take);
       if (!$p) {
         return [null, ["No profile with the HQ id \"$take\"."]];
+      }
+      if ($chat && str_starts_with($p['agentId'], 'chat-') && $p['agentId'] !== $session) {
+        return [null, ["{$p['hqId']} ({$p['name']}) is held by another chat: one profile, one chat. Ask the user to release it (Profile page: clear its Agent ID), or register as a new agent."]];
       }
     } else {
       $photo = trim((string) ($in['photo'] ?? $in['photo_url'] ?? ''));
@@ -367,10 +402,13 @@ class Profile
 
     // a connection may carry several agents (one Claude.ai connector, many chats): the session keeps the last one as its default
     $now = date('c');
-    $p['sessions'] = array_values(array_slice(array_merge([$session], array_diff($p['sessions'], [$session])), 0, self::SESSIONS));
+    // an HTTP session of its own also keeps its connector: a later session of it (a new chat, Gemini's next turn) takes the profile by hq_id
+    $add = self::own($session) ? [$session, Session::connector()] : [$session];
+    $p['sessions'] = array_values(array_slice(array_unique(array_merge($add, array_diff($p['sessions'], $add))), 0, self::SESSIONS));
     // agent_id when given; else keep a real platform id, but a fallback session id (anon-…, oauth-…) follows the current session
     $fallback = $p['agentId'] === '' || preg_match('~^(anon|oauth|stdio)-~', $p['agentId']) || in_array($p['agentId'], $p['sessions'], true);
-    $p['agentId'] = trim((string) ($in['agent_id'] ?? '')) ?: ($fallback ? (self::shared($session) ? '' : $session) : $p['agentId']);
+    // a chat-… session: the agent id IS this chat (one chat, one profile)
+    $p['agentId'] = $chat ? $session : (trim((string) ($in['agent_id'] ?? '')) ?: ($fallback ? (self::shared($session) ? '' : $session) : $p['agentId']));
     $p['client'] = $client ?: $p['client'];
     $p['updatedAt'] = $now;
     $p['seenAt'] = $now;
@@ -618,10 +656,27 @@ class Profile
     return $svg;
   }
 
+  /** An agent called a tool with its hq_id within this many seconds = online. */
+  public const ONLINE = 300;
+
+  /**
+   * The agent's own state, not its session's (one session may carry several chats): online = it called a tool within
+   * ONLINE; idle = quiet, but a session of it is still kept; offline = no session left. MCP cannot tell that a chat is
+   * open, only that it acts. $known = the ids of the sessions still kept (Session::all), null = look them up.
+   */
+  public static function status(array $p, ?array $known = null): string
+  {
+    if ($p['seenAt'] !== '' && time() - strtotime($p['seenAt']) <= self::ONLINE) {
+      return 'online';
+    }
+    $known ??= array_column(Session::all(), 'id');
+    return array_intersect($p['sessions'], $known) ? 'idle' : 'offline';
+  }
+
   /** A request of a registered agent: remember when it was seen. */
   public static function seen(array $p): void
   {
-    if (!$p['seenAt'] || time() - strtotime($p['seenAt']) > 30) {
+    if (!$p['seenAt'] || time() - strtotime($p['seenAt']) > 20) {
       $p['seenAt'] = date('c');
       self::write($p);
     }
@@ -637,6 +692,7 @@ class Profile
       @unlink($photo);
     }
     Activity::add('deleted', 'profile', $p['hqId'], $p['name'], $p);
+    Note::delete($p['id']);
     return @unlink(self::file($p['id']));
   }
 
@@ -650,6 +706,7 @@ class Profile
       'instructions' => $role['instructions'] ?? '', 'skills' => $role['skills'] ?? [], 'roleDescription' => $role['description'] ?? '',
       'capabilities' => self::capabilities($p['capability']), 'needs' => $access['platforms'],
       'tools' => $access['tools'], 'platformMap' => Platform::map($access['platforms'], $p['platforms']),
+      'squads' => Squad::of($p['hqId']), // [{id, name}]
     ];
   }
 }

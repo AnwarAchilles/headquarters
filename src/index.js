@@ -8,11 +8,11 @@
  *   Card      the profile card: a short view of a profile, opened by any [data-card="HQ-…"]
  *   Board     Main-Frame: the topics (Topics, api/topics + api/topic; its reports = reports with topic), opened first · GitHub: open issues & PRs of the repos in Setup (GET api/board, ?collect=1)
  *   Reports   what the agents report: profile, subject, description (api/reports, api/report); ids RP-XXXXXX made by HQ
- *   Thread     the agents' lounge: threads + comments, plain text, at most 200 words (api/thread, api/thread/comment); the top-right button
+ *   Inbox      messages agent to agent by HQ id (api/inbox); the owner reads, deletes, clears all; the top-right button
  *   Setup     the GitHub Account (api/account) + CRUD of the repos by link (api/repo; the Account's repos to pick: api/setup/github) + the MCP address
  *   Profiles  the agents that entered HQ (MCP register): cards, allow / shut out, forget (api/profiles, api/profile)
- *   Roles     the Role page: CRUD of the roles agents register with (api/roles, api/role)
- *   Accesses  Role page: what each role may use, tools + the platforms it needs (api/access) · Platforms: Role page, the plugin map (api/platforms, api/platform)
+ *   Roles     the Dataset page: CRUD of the roles agents register with (api/roles, api/role)
+ *   Accesses  Dataset page: what each role may use, tools + the platforms it needs (api/access) · Platforms: Role page, the plugin map (api/platforms, api/platform)
  * Routing: the path picks the section (/ = board, /reports, /profiles, /roles, /setup, /logs; the ⓘ menu: /docs, /workflow, /readme, /changelog, /journey), Exura.router.
  * ============================================================ */
 
@@ -160,6 +160,7 @@ const Status = {
       document.getElementById('api-text').textContent = 'Server online';
       document.getElementById('api-version').textContent = `v${s.version}${s.auth ? ' · OAuth on' : ''}`;
       document.getElementById('nav-profiles').textContent = s.profiles || '';
+      document.getElementById('nav-squads').textContent = s.squads || '';
       document.getElementById('nav-reports').textContent = s.reports || '';
       document.getElementById('nav-online').textContent = s.online || '';
     } catch (err) {
@@ -204,13 +205,14 @@ const Logs = {
 
   paint() {
     const online = this.sessions.filter((s) => s.online).length;
-    document.getElementById('session-count').textContent = this.sessions.length ? `· ${online} online of ${this.sessions.length}` : '';
-    document.getElementById('nav-online').textContent = online || '';
+    const agents = new Set(this.sessions.flatMap((s) => s.agents.filter((a) => a.status === 'online').map((a) => a.hqId))).size;
+    document.getElementById('session-count').textContent = this.sessions.length ? `· ${online} active of ${this.sessions.length} · ${agents} agent(s) online` : '';
+    document.getElementById('nav-online').textContent = agents || '';
     const sorted = [...this.sessions].sort((a, b) => (b.online - a.online) || String(b.seen).localeCompare(String(a.seen)));
     document.getElementById('sessions').innerHTML = sorted.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Client</th><th>Agent</th><th>Session</th><th>Requests</th><th>Last seen</th><th></th></tr></thead><tbody>${sorted.map((s) => `
       <tr data-id="${UI.esc(s.id)}">
         <td><div class="hq-who"><span class="hq-dot ${s.online ? 'on' : ''}"></span><div><b>${UI.esc(s.client.name || 'unknown')}</b><small>${UI.esc(s.transport)}${s.protocol ? ' · ' + UI.esc(s.protocol) : ''}</small></div></div></td>
-        <td>${s.profile ? `<a href="#" data-card="${UI.esc(s.profile)}">${UI.esc(s.profileName || s.profile)}</a><small><code>${UI.esc(s.profile)}</code></small>` : '<span class="hq-muted">not registered</span>'}</td>
+        <td>${s.agents.length ? `<div class="hq-row">${s.agents.map((a) => Card.chip(a.hqId, a.name, a.photo)).join('')}</div><small>${s.agents.map((a) => `${UI.esc(a.name)} <span class="hq-chip ${{ online: 'ok', idle: 'draft' }[a.status] || ''}">${a.status}</span>`).join(' ')}${s.shared ? ' · shared: told apart by hq_id' : ''}</small>` : '<span class="hq-muted">not registered</span>'}</td>
         <td><code title="${UI.esc(s.id)}">${UI.esc(s.id.slice(0, 22))}</code><small>${this.kind(s.id)}</small></td>
         <td>${s.calls}</td>
         <td>${UI.when(s.seen)}</td>
@@ -295,11 +297,109 @@ const Logs = {
 
 
 /* ============================================================
- * NOTIFY — new reports pop up at the bottom right, with the agent's photo (asks api/reports/new every 5 s, on every page)
+ * APP — Headquarters as an installable app (PWA): dist/manifest.json + the service worker dist/sw.js (no cache:
+ * the dashboard stays live). Setup shows the state and an Install button when the browser offers one.
+ * ============================================================ */
+
+/* ============================================================
+ * BACKUPS — zips of storage/ + the photos (Setup page): make one, download, delete
+ * ============================================================ */
+
+const Backups = {
+  ready: false,
+
+  size(n) {
+    return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  },
+
+  async load() {
+    const box = document.getElementById('backups');
+    try {
+      const list = await UI.api('backups');
+      document.getElementById('backup-state').textContent = list.length ? `${list.length} backup${list.length > 1 ? 's' : ''} · last ${UI.when(list[0].createdAt)}` : 'No backup yet';
+      box.innerHTML = list.length ? `<div class="hq-table-scroll"><table class="hq-table"><tbody>${list.map((b) => `
+        <tr data-name="${UI.esc(b.name)}">
+          <td><i class="bx bx-archive hq-muted"></i> <code>${UI.esc(b.name)}</code></td>
+          <td class="hq-muted">${this.size(b.size)}</td>
+          <td class="hq-muted">${UI.when(b.createdAt)}</td>
+          <td class="hq-actions">
+            <a class="hq-icon-btn" href="/api/backup?name=${encodeURIComponent(b.name)}" download title="Download"><i class="bx bx-download"></i></a>
+            <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
+          </td>
+        </tr>`).join('')}</tbody></table></div>` : '';
+    } catch (err) {
+      box.innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
+    }
+  },
+
+  init() {
+    this.load();
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('backup-new').addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      UI.busy(b, true);
+      try { const d = await UI.api('backup', {}); UI.toast(`Backup ${d.name} made (${this.size(d.size)})`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+      UI.busy(b, false);
+    });
+    document.getElementById('backups').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act="delete"]');
+      if (!b) return;
+      const name = b.closest('[data-name]').dataset.name;
+      if (!await UI.confirm('Delete the backup?', `<b>${UI.esc(name)}</b> is removed from the disk for good.`, 'Delete')) return;
+      try { await UI.api('backup?name=' + encodeURIComponent(name), undefined, 'DELETE'); UI.toast('Backup deleted'); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+    });
+  },
+};
+
+const App = {
+  prompt: null,
+
+  start() {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.prompt = e; this.paint(); });
+    window.addEventListener('appinstalled', () => { this.prompt = null; UI.toast('Headquarters is installed'); this.paint(); });
+  },
+
+  installed() {
+    return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  },
+
+  paint() {
+    const state = document.getElementById('app-state');
+    if (!state) return;
+    const button = document.getElementById('app-install');
+    const note = document.getElementById('app-note');
+    const on = this.installed();
+    state.textContent = on ? 'Installed: running as the app' : this.prompt ? 'Ready to install' : 'Not installed';
+    state.className = on ? 'hq-ok-text' : '';
+    button.hidden = on || !this.prompt;
+    note.textContent = on ? 'This window is the app. Uninstall it from its own menu (⋮ at the top right).'
+      : this.prompt ? 'Install Headquarters as an app (PWA): its own window and icon, opened like any program on this machine.'
+      : 'Already installed, or the browser offers no button here: use its menu (⋮ → Cast, save and share → Install Headquarters, or the install icon in the address bar).';
+  },
+
+  async install() {
+    if (!this.prompt) return this.paint();
+    this.prompt.prompt();
+    const { outcome } = await this.prompt.userChoice;
+    this.prompt = null;
+    if (outcome !== 'accepted') UI.toast('Not installed');
+    this.paint();
+  },
+};
+
+App.start();
+
+
+/* ============================================================
+ * NOTIFY — new reports and notes to HQ pop up at the bottom right, with the agent's photo (asks api/reports/new and
+ * api/inbox/new every 5 s, on every page)
  * ============================================================ */
 
 const Notify = {
   KEY: 'hq-report-seen',
+  NOTE: 'hq-note-seen',
   PUSH: 'hq-push',
   EVERY: 5000,
 
@@ -357,16 +457,39 @@ const Notify = {
       const n = new Notification(`${r.profileName || r.profile}: ${r.subject}`, {
         body: (r.topic ? `on ${r.topic} · ` : '') + (r.snippet || ''),
         icon: r.photo || '/assets/brand/headquarters.svg',
-        tag: r.id || 'hq-push',
+        tag: r.tag || r.id || 'hq-' + Date.now(), // one tag per item: the same tag replaces the last one without a sound
       });
       n.onclick = () => { window.focus(); n.close(); if (r.topic) Topics.open(r.topic); else if (r.id) this.open(r.id); };
     } catch (e) {
-      // some browsers only notify from a service worker: the popup stays
+      // some browsers only notify from a service worker (the app): it shows it; else the popup stays
+      navigator.serviceWorker?.ready.then((reg) => reg.showNotification(`${r.profileName || r.profile}: ${r.subject}`, {
+        body: (r.topic ? `on ${r.topic} · ` : '') + (r.snippet || ''), icon: r.photo || '/assets/brand/headquarters.svg', tag: r.tag || r.id || 'hq-' + Date.now(),
+        data: { url: r.topic ? '/' : r.id ? '/reports#report-' + encodeURIComponent(r.id) : '/profiles' },
+      })).catch(() => {});
     }
   },
 
-  // ask for reports newer than the last one seen (shared by every tab through localStorage)
   async check() {
+    this.checkReports();
+    this.checkNotes();
+  },
+
+  // notes to HQ (send_message to "HQ", at most 50 words) newer than the last one seen; same way as the reports
+  async checkNotes() {
+    const seen = localStorage.getItem(this.NOTE);
+    let d;
+    try { d = await UI.api('inbox/new' + (seen !== null ? '?since=' + encodeURIComponent(seen) : '')); } catch (e) { return; }
+    if (seen === null || d.latest < Number(seen)) return localStorage.setItem(this.NOTE, String(d.latest));
+    if (!d.messages.length || localStorage.getItem(this.NOTE) !== seen) return;
+    localStorage.setItem(this.NOTE, String(d.latest));
+    d.messages.forEach((m, i, list) => {
+      this.popNote({ ...m, more: i === list.length - 1 ? d.more : 0 });
+      if (this.push() && (document.hidden || !document.hasFocus())) this.notify({ profileName: m.fromName, subject: 'Note to HQ', snippet: m.text, photo: m.fromPhoto, id: '', tag: m.id });
+    });
+  },
+
+  // ask for reports newer than the last one seen (shared by every tab through localStorage)
+  async checkReports() {
     const seen = localStorage.getItem(this.KEY);
     let d;
     try { d = await UI.api('reports/new' + (seen !== null ? '?since=' + encodeURIComponent(seen) : '')); } catch (e) { return; }
@@ -405,6 +528,31 @@ const Notify = {
     const badge = document.getElementById('nav-reports');
     badge.textContent = (parseInt(badge.textContent, 10) || 0) + 1;
     if (document.querySelector('.hq-page[data-page="reports"]:not([hidden])')) Reports.load();
+  },
+
+  // a note to HQ: the agent's photo, its name, the note (short: at most 50 words)
+  popNote(m) {
+    const box = document.getElementById('popups');
+    const el = document.createElement('div');
+    el.className = 'hq-popup';
+    el.innerHTML = `
+      ${Profiles.avatar({ photo: m.fromPhoto }, 'hq-popup-photo')}
+      <div class="hq-popup-main">
+        <div class="hq-popup-head"><b>${UI.esc(m.fromName || m.from)}</b><small>note to HQ · ${UI.esc(m.id)}</small></div>
+        <p class="hq-popup-text hq-popup-note">${UI.esc(m.text)}</p>
+        ${m.more ? `<small class="hq-muted">and ${m.more} more</small>` : ''}
+        <div class="hq-row"><button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open>Open inbox</button></div>
+      </div>
+      <button type="button" class="hq-icon-btn hq-popup-x" data-x aria-label="Dismiss"><i class="bx bx-x"></i></button>`;
+    const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 250); };
+    el.querySelector('[data-x]').addEventListener('click', close);
+    el.querySelector('[data-open]').addEventListener('click', () => { close(); Inbox.bind(); Inbox.of({ id: m.from, hqId: m.from, name: m.fromName || m.from }); });
+    box.prepend(el);
+    while (box.children.length > 4) box.lastElementChild.remove();
+    let timer = setTimeout(close, 15000);
+    el.addEventListener('mouseenter', () => clearTimeout(timer));
+    el.addEventListener('mouseleave', () => { timer = setTimeout(close, 6000); });
+    if (document.querySelector('.hq-page[data-page="profiles"]:not([hidden])')) Profiles.load(); // its inbox badge
   },
 
   // read it: on the Report page now, else go there (#report-<id> opens it)
@@ -495,7 +643,7 @@ const Card = {
 
   // the small round photo of an agent: a click opens its profile card ([data-card], see init). One class for every page.
   chip(hqId, name = '', photo = '') {
-    if (hqId === 'OWNER') return '<span class="hq-pchip hq-owner" title="Owner"><i class="bx bx-crown"></i></span>';
+    if (hqId === 'OWNER' || hqId === 'HQ') return `<span class="hq-pchip" title="HQ: the owner's inbox">${Profiles.avatar({ photo: '/assets/brand/headquarters.svg' })}</span>`;
     return `<button type="button" class="hq-pchip" data-card="${UI.esc(hqId)}" title="${UI.esc((name ? name + ' · ' : '') + hqId)}">${Profiles.avatar({ photo })}</button>`;
   },
 
@@ -687,11 +835,12 @@ const Board = {
 const Topics = {
   list: [],
   state: 'open',
+  label: '', // '' every label, else a Label id
   q: '',
   layout: 'card',
   reading: null,
   STATES: { open: ['Open', 'info'], done: ['Done', 'ok'] },
-  ACTIONS: { created: 'posted it', revised: 'revised it', edited: 'edited', linked: 'linked it to GitHub', state: 'marked it' },
+  ACTIONS: { created: 'posted it', revised: 'revised it', edited: 'edited', linked: 'linked it to GitHub', state: 'marked it', labels: 'changed the labels' },
 
   chip(state) {
     const [name, cls] = this.STATES[state] || this.STATES[['posted', 'closed'].includes(state) ? 'done' : 'open'];
@@ -700,7 +849,8 @@ const Topics = {
 
   async load() {
     try {
-      this.list = await UI.api('topics');
+      [this.list] = await Promise.all([UI.api('topics'), Labels.load()]);
+      this.paintLabels();
       this.paint();
     } catch (err) {
       document.getElementById('topics').innerHTML = UI.boxed(`<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`);
@@ -709,7 +859,7 @@ const Topics = {
 
   paint() {
     const q = this.q.toLowerCase();
-    const base = this.list.filter((p) => !q || [p.id, p.title, p.body, p.authorName, p.author].join(' ').toLowerCase().includes(q));
+    const base = this.list.filter((p) => (!this.label || (p.labels || []).includes(this.label)) && (!q || [p.id, p.title, p.body, p.authorName, p.author].join(' ').toLowerCase().includes(q)));
     document.getElementById('n-hq').textContent = this.list.filter((p) => p.state === 'open').length;
     ['open', 'done'].forEach((s) => { document.getElementById('n-' + s).textContent = base.filter((p) => p.state === s).length; });
     const rows = base.filter((p) => this.state === 'all' || p.state === this.state);
@@ -737,6 +887,7 @@ const Topics = {
               ${Card.chip(p.author, p.authorName, p.authorPhoto)}
             </div>
             <b class="hq-rcard-subject">${UI.esc(p.title)}</b>
+            ${(p.labels || []).length ? `<div class="hq-tags">${Labels.pills(p.labels)}</div>` : ''}
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(text(p.body)) || '<span class="hq-muted">No text yet.</span>'}</p>
             <div flex="a:middle j:between" class="hq-pcard-foot"><div class="hq-tags">${foot(p)}</div><div class="hq-actions">${buttons(p)}</div></div>
           </article>
@@ -745,13 +896,28 @@ const Topics = {
     }
     box.innerHTML = UI.boxed(`<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Topic</th><th>By</th><th>Status</th><th>Reports</th><th>Updated</th><th></th></tr></thead><tbody>${rows.map((p) => `
       <tr data-id="${UI.esc(p.id)}">
-        <td><a href="#" data-act="read"><b>${UI.esc(p.title)}</b></a><small><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code></small></td>
+        <td><a href="#" data-act="read"><b>${UI.esc(p.title)}</b></a><small><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code> ${Labels.pills(p.labels)}</small></td>
         <td><div class="hq-who">${Card.chip(p.author, p.authorName, p.authorPhoto)}<span>${UI.esc(p.authorName)}</span></div></td>
         <td>${this.chip(p.state)}</td>
         <td>${p.comments}</td>
         <td>${UI.when(p.updatedAt)}</td>
         <td class="hq-actions">${buttons(p)}</td>
       </tr>`).join('')}</tbody></table></div>`);
+  },
+
+  // the label filter (the labels of Dataset)
+  paintLabels() {
+    const sel = document.getElementById('topic-label');
+    sel.innerHTML = '<option value="">Every label</option>' + Labels.list.map((l) => `<option value="${UI.esc(l.id)}">${UI.esc(l.name)}</option>`).join('');
+    sel.value = Labels.list.some((l) => l.id === this.label) ? this.label : '';
+    this.label = sel.value;
+  },
+
+  // the form's labels: every label as a pill, the pinned ones lit; a click pins or unpins
+  formLabels(on) {
+    const box = document.getElementById('topic-labels');
+    box.innerHTML = Labels.list.length ? Labels.list.map((l) => `<button type="button" class="hq-label-pick${on.includes(l.id) ? ' on' : ''}" data-label="${UI.esc(l.id)}">${Labels.pill(l.id)}</button>`).join('')
+      : '<small class="hq-muted">No labels yet: add them in Dataset → Label.</small>';
   },
 
   /* ---------- the form ---------- */
@@ -762,10 +928,12 @@ const Topics = {
     f.id.value = p ? p.id : '';
     f.title.value = p ? p.title : '';
     f.body.value = p ? p.body : '';
+    if (!Labels.list.length) await Labels.load();
+    this.formLabels(p ? p.labels || [] : []);
     document.getElementById('topic-note-box').hidden = !p;
     this.mdTab('write');
     document.getElementById('topic-form-title').textContent = p ? `Edit ${p.id}` : 'New Topic';
-    document.getElementById('topic-form-id').textContent = p ? `by ${p.authorName} · the change is logged` : 'You sign it as the Owner.';
+    document.getElementById('topic-form-id').textContent = p ? `by ${p.authorName} · the change is logged` : 'You sign it as HQ.';
     document.getElementById('topic-form-error').hidden = true;
     UI.open('modal-topic-form');
   },
@@ -790,7 +958,8 @@ const Topics = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      const p = await UI.api('topic', { id: f.id.value, title: f.title.value, body: f.body.value, note: f.note.value });
+      const labels = [...document.querySelectorAll('#topic-labels .hq-label-pick.on')].map((b) => b.dataset.label);
+      const p = await UI.api('topic', { id: f.id.value, title: f.title.value, body: f.body.value, labels, note: f.note.value });
       UI.close('modal-topic-form');
       UI.toast(`${p.id} saved`);
       await this.load();
@@ -807,7 +976,8 @@ const Topics = {
     try { p = await UI.api('topic?id=' + encodeURIComponent(id)); } catch (err) { return UI.toast(err.message, 'error'); }
     this.reading = p;
     document.getElementById('topic-view-title').textContent = p.title;
-    document.getElementById('topic-view-meta').innerHTML = `<code>${UI.esc(p.id)}</code> · posted ${UI.when(p.createdAt)}${p.updatedAt !== p.createdAt ? ' · changed ' + UI.when(p.updatedAt) : ''}`;
+    if (!Labels.list.length) await Labels.load();
+    document.getElementById('topic-view-meta').innerHTML = `${Labels.pills(p.labels)} <code>${UI.esc(p.id)}</code> · posted ${UI.when(p.createdAt)}${p.updatedAt !== p.createdAt ? ' · changed ' + UI.when(p.updatedAt) : ''}`;
     const body = document.getElementById('topic-view-body');
     if (p.body) Markdown.render(body, p.body); else body.innerHTML = '<span class="hq-muted">No description yet.</span>';
     document.getElementById('topic-view-count').textContent = `· ${p.thread.length}`;
@@ -869,11 +1039,13 @@ const Topics = {
   modal() {
     document.getElementById('topic-form').addEventListener('submit', (e) => this.save(e));
     document.getElementById('topic-md-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-md]'); if (b) this.mdTab(b.dataset.md); });
+    document.getElementById('topic-labels').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (b) b.classList.toggle('on'); });
     document.getElementById('topic-view-side').addEventListener('click', (e) => { if (e.target.closest('[data-act="done"]')) this.toggle(this.reading); });
   },
   init() {
     document.getElementById('topic-new').addEventListener('click', () => this.edit(null));
     document.getElementById('topic-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
+    document.getElementById('topic-label').addEventListener('change', (e) => { this.label = e.target.value; this.paint(); });
     document.getElementById('topic-state').addEventListener('click', (e) => {
       const b = e.target.closest('[data-state]');
       if (!b) return;
@@ -906,6 +1078,7 @@ const Topics = {
 
 const Reports = {
   list: [],
+  state: 'open', // open | done | all (like the topics)
   kind: '', // '' every report, none = on no topic, any = on a topic
   layout: 'card', // card | table (UI.views; not "view": that is the detail)
   profiles: null,
@@ -937,12 +1110,16 @@ const Reports = {
 
   paint() {
     const q = this.q.toLowerCase();
-    const rows = this.list.filter((r) => (!this.profile || r.profile === this.profile) && (!this.kind || (this.kind === 'any') === !!r.topic) && (!q || [r.id, r.subject, r.description, r.profileName, r.profile, r.topic].join(' ').toLowerCase().includes(q)));
+    const base = this.list.filter((r) => (!this.profile || r.profile === this.profile) && (!this.kind || (this.kind === 'any') === !!r.topic) && (!q || [r.id, r.subject, r.description, r.profileName, r.profile, r.topic].join(' ').toLowerCase().includes(q)));
+    ['open', 'done'].forEach((s) => { document.getElementById('n-report-' + s).textContent = base.filter((r) => r.state === s).length; });
+    const rows = base.filter((r) => this.state === 'all' || r.state === this.state);
     document.getElementById('report-count').textContent = `${rows.length} of ${this.list.length}`;
     document.getElementById('nav-reports').textContent = this.list.length || '';
     UI.viewTabs('report-view', this.layout);
-    const buttons = `
+    const close = (r) => `<button type="button" class="hq-icon-btn" data-act="state" title="${r.state === 'done' ? 'Open it again' : 'Mark done'}"><i class="bx ${r.state === 'done' ? 'bx-undo' : 'bx-check-circle'}"></i></button>`;
+    const buttons = (r) => `
           <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
+          ${close(r)}
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
     if (rows.length && this.layout === 'card') {
@@ -957,7 +1134,7 @@ const Reports = {
             </div>
             <b class="hq-rcard-subject">${UI.esc(r.subject)}</b>
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(r.description.replace(/[#>*_`|~-]+/g, ' ').replace(/\s+/g, ' ').trim())}</p>
-            <div flex="a:middle j:end" class="hq-pcard-foot"><div class="hq-actions">${buttons}</div></div>
+            <div flex="a:middle j:between" class="hq-pcard-foot"><div class="hq-tags">${r.state === 'done' ? Topics.chip('done') : ''}</div><div class="hq-actions">${buttons(r)}</div></div>
           </article>
         </div>`).join('')}</div>`;
       return;
@@ -966,8 +1143,9 @@ const Reports = {
       <tr data-id="${UI.esc(r.id)}">
         <td><div class="hq-who">${Profiles.avatar(r)}<div><a href="#" data-card="${UI.esc(r.profile)}"><b>${UI.esc(r.profileName || 'Unknown profile')}</b></a><small><code>${UI.esc(r.profile)}</code></small></div></div></td>
         <td><a href="#" data-act="read"><b>${UI.esc(r.subject)}</b></a><small class="hq-clip"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.topic ? ` · on <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''} · ${UI.esc(r.description)}</small></td>
-        <td>${UI.when(r.createdAt)}</td>
+        <td>${UI.when(r.createdAt)}${r.state === 'done' ? ' ' + Topics.chip('done') : ''}</td>
         <td class="hq-actions">
+          ${close(r)}
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
@@ -980,7 +1158,7 @@ const Reports = {
     form.reset();
     const f = form.elements;
     await this.profileOptions(f.profile, '— pick a profile —');
-    f.profile.insertAdjacentHTML('beforeend', '<option value="OWNER">Owner (you)</option>');
+    f.profile.insertAdjacentHTML('beforeend', '<option value="OWNER">HQ (you)</option>');
     const topics = await UI.api('topics').catch(() => []);
     f.topic.innerHTML = '<option value="">— none: a report to the owner —</option>' + topics.map((p) => `<option value="${UI.esc(p.id)}">${UI.esc(p.id)} · ${UI.esc(p.title)}</option>`).join('');
     f.id.value = r ? r.id : '';
@@ -1028,7 +1206,7 @@ const Reports = {
       <small class="hq-label">Reported by</small>
       <button type="button" class="hq-rview-photo" data-card="${UI.esc(r.profile)}" title="Open the profile card">${Profiles.avatar(p || r, 'hq-avatar-xl')}</button>`;
     box.innerHTML = head(null) + `<b>${UI.esc(r.profileName || 'Unknown profile')}</b><code>${UI.esc(r.profile)}</code>`;
-    if (r.profile === 'OWNER') { box.innerHTML = '<small class="hq-label">Written by</small><b>Owner</b><small class="hq-muted">You, from the dashboard.</small>'; return; }
+    if (r.profile === 'OWNER') { box.innerHTML = `<small class="hq-label">Written by</small>${Profiles.avatar({ photo: '/assets/brand/headquarters.svg' }, 'hq-avatar-xl')}<b>HQ</b><small class="hq-muted">You, from the dashboard.</small>`; return; }
     const p = (await this.profileList()).find((x) => x.hqId === r.profile);
     if (this.reading !== r) return; // another report was opened meanwhile
     if (!p) {
@@ -1090,6 +1268,13 @@ const Reports = {
     const select = document.getElementById('report-profile');
     select.addEventListener('change', () => { this.profile = select.value; this.paint(); });
     document.getElementById('report-kind').addEventListener('change', (e) => { this.kind = e.target.value; this.paint(); });
+    document.getElementById('report-state').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-state]');
+      if (!b) return;
+      this.state = b.dataset.state;
+      document.querySelectorAll('#report-state button').forEach((x) => x.classList.toggle('active', x === b));
+      this.paint();
+    });
     document.getElementById('reports').addEventListener('click', async (e) => {
       if (e.target.closest('[data-card], [data-topic]')) return; // the photo opens the profile card, the topic chip its topic
       const b = e.target.closest('[data-act]');
@@ -1098,13 +1283,18 @@ const Reports = {
       const r = this.list.find((x) => x.id === b.closest('[data-id]').dataset.id);
       if (!r) return;
       if (b.dataset.act === 'read') return this.view(r);
+      if (b.dataset.act === 'state') {
+        const state = r.state === 'done' ? 'open' : 'done';
+        try { await UI.api('report', { id: r.id, state }); UI.toast(`${r.id}: ${state}`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+        return;
+      }
       if (b.dataset.act !== 'delete') return this.edit(r);
       if (!await UI.confirm('Delete the report?', `<b>${UI.esc(r.subject)}</b> from ${UI.esc(r.profileName || r.profile)} is removed.`, 'Delete')) return;
       try { await UI.api('report?id=' + encodeURIComponent(r.id), undefined, 'DELETE'); UI.toast(`Report ${r.id} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
     this.load();
     await this.profileOptions(select, 'Every profile');
-    select.insertAdjacentHTML('beforeend', '<option value="OWNER">Owner</option>');
+    select.insertAdjacentHTML('beforeend', '<option value="OWNER">HQ</option>');
   },
 };
 
@@ -1123,18 +1313,11 @@ const Setup = {
       const d = await UI.api('setup');
       this.account = d.account;
       this.repos = d.repos;
-      this.paintLanguage(d.threadLanguage || '');
       this.paintAccount();
       this.paint();
     } catch (err) {
       document.getElementById('repos').innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
     }
-  },
-
-  // the language of the threads: agents are told to write in it ('' = any)
-  paintLanguage(language) {
-    document.getElementById('thread-lang-form').elements.language.value = language;
-    document.getElementById('thread-lang-state').textContent = language || 'Any language';
   },
 
   paintAccount() {
@@ -1282,14 +1465,6 @@ const Setup = {
       if (await UI.confirm('Remove the GitHub Account?', 'HQ forgets the token (git keeps its own). Private repos can no longer be read and the limit goes back to 60 requests/hour.', 'Remove')) this.accountDo('remove', b);
     });
     document.getElementById('repo-new').addEventListener('click', () => this.edit(null));
-    document.getElementById('thread-lang-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        const d = await UI.api('setup/thread', { language: e.target.elements.language.value });
-        this.paintLanguage(d.threadLanguage);
-        UI.toast(d.threadLanguage ? `Thread language: ${d.threadLanguage}` : 'Thread: any language');
-      } catch (err) { UI.toast(err.message, 'error'); }
-    });
     document.getElementById('repo-form').addEventListener('submit', (e) => this.save(e));
     document.getElementById('repo-pick-q').addEventListener('input', () => this.paintPick());
     document.getElementById('repo-pick').addEventListener('click', (e) => {
@@ -1305,6 +1480,9 @@ const Setup = {
     document.getElementById('mcp-copy').addEventListener('click', () => UI.copy(document.getElementById('mcp-url').textContent, 'Connector URL copied'));
     document.getElementById('push-toggle').addEventListener('click', () => Notify.togglePush());
     Notify.paintPush();
+    document.getElementById('app-install').addEventListener('click', () => App.install());
+    App.paint();
+    Backups.init();
     this.connector();
     this.load();
   },
@@ -1316,6 +1494,154 @@ const Setup = {
  * HQ ID is made by HQ, Agent ID is the agent's id on its platform; photo = a link / SVG / base64 (photoInput), or a file
  * sent as multipart (POST api/profiles/<hqId>/photo).
  * ============================================================ */
+
+/* ============================================================
+ * SQUADS — groups of agents (GET api/squads): one wide card each, the members' photos as slanted slices (clip-path)
+ * ============================================================ */
+
+const Squads = {
+  list: [],
+  q: '',
+  ready: false,
+  pick: [],
+  focus: [],
+
+  async load() {
+    try {
+      [this.list] = await Promise.all([UI.api('squads'), Labels.load()]);
+      document.getElementById('nav-squads').textContent = this.list.length || '';
+      this.paint();
+    } catch (err) {
+      document.getElementById('squads').innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
+    }
+  },
+
+  // one slanted slice: the photo (or a bot), the name on hover; a click opens the profile card
+  slice(m, i) {
+    return `<button type="button" class="hq-squad-slice${m.photo ? '' : ' none'}" style="--i:${i}" data-card="${UI.esc(m.hqId)}" title="${UI.esc(m.name + ' · ' + m.roleName)}">
+      ${m.photo ? `<img src="${UI.esc(m.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i class="bx bx-bot"></i>'}
+      <span class="hq-squad-slice-name">${UI.esc(m.name)}</span></button>`;
+  },
+
+  paint() {
+    const q = this.q.toLowerCase();
+    const rows = this.list.filter((s) => !q || [s.id, s.name, s.description, ...s.members.map((m) => m.name + ' ' + m.hqId)].join(' ').toLowerCase().includes(q));
+    document.getElementById('squad-count').textContent = `${rows.length} squad${rows.length === 1 ? '' : 's'}`;
+    document.getElementById('squads').innerHTML = rows.length ? rows.map((s, n) => `
+      <article class="hq-squad" id="squad-${UI.esc(s.id)}" data-id="${UI.esc(s.id)}">
+        <div class="hq-squad-info">
+          <code data-copy="${UI.esc(s.id)}" title="Copy the id">${UI.esc(s.id)}</code>
+          <h3>${UI.esc(s.name)}</h3>
+          ${s.description ? `<p>${UI.esc(s.description)}</p>` : '<p class="hq-muted">No description.</p>'}
+          ${s.focus.length ? `<div class="hq-tags">${Labels.pills(s.focus)}</div>` : ''}
+          <small class="hq-muted hq-squad-act">${s.members.length} member${s.members.length === 1 ? '' : 's'}${s.members.some((m) => m.status === 'online') ? ` · ${s.members.filter((m) => m.status === 'online').length} online` : ''}</small>
+        </div>
+        <div class="hq-squad-strip">${s.members.length ? s.members.slice(0, 7).map((m, i) => this.slice(m, i)).join('') : '<div class="hq-squad-empty">No members yet</div>'}</div>
+        <div class="hq-squad-btns">
+          <button type="button" class="hq-icon-btn" data-act="view" title="View the squad"><i class="bx bx-show"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
+        </div>
+      </article>`).join('')
+      : `<div class="hq-card"><div class="hq-empty">${this.list.length ? 'Nothing matches.' : '<b>No squads yet</b>Click New Squad to group agents.'}</div></div>`;
+    // /squads#SQ-… scrolls to that squad
+    const hash = decodeURIComponent(location.hash.slice(1));
+    const el = hash && document.getElementById('squad-' + hash);
+    if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); history.replaceState(null, '', location.pathname); }
+  },
+
+  // the detail: name, the whole description, focus, every member as a card (a click opens its profile card)
+  view(s) {
+    document.getElementById('squad-view-title').textContent = s.name;
+    document.getElementById('squad-view-meta').innerHTML = `<code data-copy="${UI.esc(s.id)}" title="Copy the id">${UI.esc(s.id)}</code> · ${s.members.length} member${s.members.length === 1 ? '' : 's'} · since ${UI.when(s.createdAt)}`;
+    document.getElementById('squad-view-body').innerHTML = `
+      ${s.description ? `<p class="hq-squad-desc">${UI.esc(s.description)}</p>` : ''}
+      ${s.focus.length ? `<div><small class="hq-label">Focus</small><div class="hq-tags">${Labels.pills(s.focus)}</div></div>` : ''}
+      <div><small class="hq-label">Members</small>
+        ${s.members.length ? `<div class="hq-squad-members">${s.members.map((m) => `
+          <button type="button" class="hq-squad-member" data-card="${UI.esc(m.hqId)}">
+            ${Profiles.avatar(m, 'hq-avatar-lg')}
+            <span class="hq-squad-member-who"><code>${UI.esc(m.hqId)}</code><b>${UI.esc(m.name)}</b><small>${UI.esc(m.roleName)}</small></span>
+            ${Profiles.status({ ...m, sessions: [1] })}
+          </button>`).join('')}</div>` : '<div class="hq-empty">No members yet.</div>'}
+      </div>`;
+    UI.open('modal-squad-view');
+  },
+
+  paintPicks() {
+    document.getElementById('squad-members').innerHTML = Profiles.list.length ? Profiles.list.map((p) => `
+      <button type="button" class="hq-member-pick${this.pick.includes(p.hqId) ? ' on' : ''}" data-hq="${UI.esc(p.hqId)}">${Profiles.avatar(p)}<span><b>${UI.esc(p.name)}</b><small>${UI.esc(p.hqId)} · ${UI.esc(p.roleName)}</small></span></button>`).join('')
+      : '<span class="hq-muted">No profiles yet.</span>';
+    document.getElementById('squad-member-count').textContent = this.pick.length ? `· ${this.pick.length} picked` : '';
+    document.getElementById('squad-focus').innerHTML = Labels.list.length ? Labels.list.map((l) => `<button type="button" class="hq-label-pick${this.focus.includes(l.id) ? ' on' : ''}" data-label="${UI.esc(l.id)}">${Labels.pill(l.id)}</button>`).join('')
+      : '<span class="hq-muted">No labels yet (Dataset → Label).</span>';
+  },
+
+  async edit(s) {
+    const f = document.getElementById('squad-form');
+    f.reset();
+    f.elements.id.value = s ? s.id : '';
+    f.elements.name.value = s ? s.name : '';
+    f.elements.description.value = s ? s.description : '';
+    this.pick = s ? [...s.profiles] : [];
+    this.focus = s ? [...s.focus] : [];
+    document.getElementById('squad-form-title').textContent = s ? `Edit ${s.name}` : 'New Squad';
+    document.getElementById('squad-form-id').textContent = s ? s.id : 'HQ makes the id (SQ-…)';
+    document.getElementById('squad-form-error').hidden = true;
+    if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
+    this.paintPicks();
+    UI.open('modal-squad');
+    f.elements.name.focus();
+  },
+
+  async save(e) {
+    e.preventDefault();
+    const f = e.target;
+    const err = document.getElementById('squad-form-error');
+    const b = document.getElementById('squad-submit');
+    UI.busy(b, true);
+    try {
+      const s = await UI.api('squad', { id: f.elements.id.value, name: f.elements.name.value, description: f.elements.description.value, profiles: this.pick, focus: this.focus });
+      UI.close('modal-squad');
+      UI.toast(`Squad ${s.name} saved`);
+      await this.load();
+    } catch (x) { err.textContent = x.message; err.hidden = false; }
+    UI.busy(b, false);
+  },
+
+  init() {
+    this.load();
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('squad-new').addEventListener('click', () => this.edit(null));
+    document.getElementById('squad-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
+    document.getElementById('squad-form').addEventListener('submit', (e) => this.save(e));
+    document.getElementById('squad-members').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-hq]');
+      if (!b) return;
+      const id = b.dataset.hq;
+      this.pick = this.pick.includes(id) ? this.pick.filter((x) => x !== id) : [...this.pick, id];
+      this.paintPicks();
+    });
+    document.getElementById('squad-focus').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-label]');
+      if (!b) return;
+      const id = b.dataset.label;
+      this.focus = this.focus.includes(id) ? this.focus.filter((x) => x !== id) : [...this.focus, id];
+      this.paintPicks();
+    });
+    document.getElementById('squads').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const s = this.list.find((x) => x.id === b.closest('[data-id]').dataset.id);
+      if (!s) return;
+      if (b.dataset.act === 'edit') return this.edit(s);
+      if (b.dataset.act === 'view') return this.view(s);
+      if (!await UI.confirm('Delete the squad?', `<b>${UI.esc(s.name)}</b> goes; its agents stay.`, 'Delete')) return;
+      try { await UI.api('squad?id=' + encodeURIComponent(s.id), undefined, 'DELETE'); UI.toast('Squad deleted'); await this.load(); } catch (x) { UI.toast(x.message, 'error'); }
+    });
+  },
+};
 
 const Profiles = {
   list: [],
@@ -1344,7 +1670,7 @@ const Profiles = {
   status(p) {
     return !p.active ? '<span class="hq-chip bad">blocked</span>'
       : (!p.sessions.length ? '<span class="hq-chip warn">waiting for an agent</span>'
-        : (p.online ? '<span class="hq-chip ok">online</span>' : '<span class="hq-chip draft">idle</span>'));
+        : ({ online: '<span class="hq-chip ok" title="It called a tool in the last 5 minutes">online</span>', idle: '<span class="hq-chip draft" title="Quiet: no tool call in the last 5 minutes">idle</span>' }[p.status] || '<span class="hq-chip" title="No session left">offline</span>'));
   },
 
   async load() {
@@ -1360,9 +1686,15 @@ const Profiles = {
     const q = this.q.toLowerCase();
     const rows = this.list.filter((p) => !q || [p.hqId, p.name, p.roleName, p.agentId, p.capability, p.description, p.client.name].join(' ').toLowerCase().includes(q));
     document.getElementById('profile-count').textContent = `${rows.length} profile`;
+    const hq = this.list.reduce((n, p) => n + (p.inbox.hq || 0), 0); // notes to HQ not read yet
+    const badge = document.getElementById('profile-hq-unread');
+    badge.textContent = hq;
+    badge.hidden = !hq;
     UI.viewTabs('profile-view', this.layout);
     const buttons = (p) => `
           <button type="button" class="hq-icon-btn" data-act="card" title="View card"><i class="bx bx-id-card"></i></button>
+          <button type="button" class="hq-icon-btn hq-badge-btn" data-act="inbox" title="Inbox: ${p.inbox.to} received (${p.inbox.unread} unread), ${p.inbox.from} sent${p.inbox.hq ? `, ${p.inbox.hq} new to HQ` : ''}"><i class="bx bx-envelope"></i>${p.inbox.hq ? `<b>${p.inbox.hq}</b>` : ''}</button>
+          <button type="button" class="hq-icon-btn${p.hasNote ? ' on' : ''}" data-act="note" title="${p.hasNote ? 'Note: the owner wrote one' : 'Note: none yet'} (keys, instructions; only you write it)"><i class="bx ${p.hasNote ? 'bxs-note' : 'bx-note'}"></i></button>
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
           <button type="button" class="hq-icon-btn" data-act="toggle" title="${p.active ? 'Block: its sessions cannot enter' : 'Allow in again'}"><i class="bx ${p.active ? 'bx-block' : 'bx-check-circle'}"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
@@ -1384,6 +1716,7 @@ const Profiles = {
             </div>
             ${p.description ? `<p class="hq-pcard-desc">${UI.esc(p.description)}</p>` : ''}
             <div class="hq-pcard-meta">
+              ${(p.squads || []).length ? `<div><small class="hq-label">Squad</small><div class="hq-tags">${p.squads.map((s) => `<a class="hq-chip hq-squad-tag" href="/squads#${UI.esc(s.id)}" title="Squad ${UI.esc(s.id)}"><i class="bx bx-group"></i> ${UI.esc(s.name)}</a>`).join('')}</div></div>` : ''}
               <div><small class="hq-label">Access</small><div class="hq-tags"><span class="hq-chip" title="${UI.esc(['list_roles', 'register', 'get_profile', 'update_profile', ...p.tools].join(', '))}">${p.tools.length ? `basics + ${p.tools.length} tool${p.tools.length > 1 ? 's' : ''}` : 'basics only'}</span></div></div>
               <div><small class="hq-label">Platforms</small>${this.platformChips(p)}</div>
             </div>
@@ -1468,7 +1801,7 @@ const Profiles = {
     f.active.checked = p ? p.active : true;
     this.preview(p ? p.photo : '');
     document.getElementById('profile-form-title').textContent = p ? `Edit ${p.name}` : 'New Profile';
-    document.getElementById('profile-form-id').textContent = p ? `HQ ID: ${p.hqId}` : (roles.length ? 'HQ makes the HQ ID' : 'add a role on the Role page first');
+    document.getElementById('profile-form-id').textContent = p ? `HQ ID: ${p.hqId}` : (roles.length ? 'HQ makes the HQ ID' : 'add a role on the Dataset page first');
     document.getElementById('profile-form-error').hidden = true;
     UI.open('modal-profile');
   },
@@ -1510,6 +1843,8 @@ const Profiles = {
     const p = this.list.find((x) => x.id === id);
     if (!p) return;
     if (act === 'card') return this.card(p);
+    if (act === 'inbox') { Inbox.bind(); return Inbox.of(p); }
+    if (act === 'note') return Note.open(p);
     if (act === 'edit') return this.edit(p);
     if (act === 'toggle') {
       if (p.active && !await UI.confirm('Block the agent?', `<b>${UI.esc(p.name)}</b> cannot use HQ until it is allowed again.`, 'Block')) return;
@@ -1527,6 +1862,8 @@ const Profiles = {
   init() {
     document.getElementById('profile-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
     document.getElementById('profile-new').addEventListener('click', () => this.edit(null));
+    document.getElementById('profile-all-inbox').addEventListener('click', () => Inbox.of(null));
+    document.getElementById('profile-all-notes').addEventListener('click', () => Note.all());
     document.getElementById('profile-form').addEventListener('submit', (e) => this.save(e));
     const f = document.getElementById('profile-form').elements;
     f.photo.addEventListener('input', () => this.preview(this.photoSrc(f.photo.value.trim())));
@@ -1553,7 +1890,7 @@ const Profiles = {
 
 
 /* ============================================================
- * PLATFORMS — master data on the Role page: where work happens; agents bring their own plugin (GET api/platforms, POST/DELETE api/platform)
+ * PLATFORMS — master data on the Dataset page: where work happens; agents bring their own plugin (GET api/platforms, POST/DELETE api/platform)
  * ============================================================ */
 
 const Platforms = {
@@ -1633,6 +1970,106 @@ const Platforms = {
       try { await UI.api('platform?id=' + encodeURIComponent(s.id), undefined, 'DELETE'); UI.toast(`${s.name} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
     this.load();
+  },
+};
+
+
+/* ============================================================
+ * LABELS — master data (Dataset page): {name, color, description}, pinned on topics (GET api/labels, POST/DELETE api/label).
+ * A label shows as a pill: its color as the text, the same color faint behind it (CSS --c).
+ * ============================================================ */
+
+const Labels = {
+  list: [],
+  ready: false,
+
+  async load() {
+    try { this.list = await UI.api('labels'); } catch (err) { this.list = []; }
+    this.paint();
+    return this.list;
+  },
+
+  pill(id) {
+    const l = this.list.find((x) => x.id === id);
+    return `<span class="hq-label-pill" style="--c:${UI.esc(l ? l.color : '#8a8f98')}" title="${UI.esc(l ? l.description || l.name : id)}">${UI.esc(l ? l.name : id)}</span>`;
+  },
+
+  pills(ids) {
+    return (ids || []).map((id) => this.pill(id)).join('');
+  },
+
+  paint() {
+    const box = document.getElementById('labels');
+    if (!box) return;
+    box.innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Label</th><th>Description</th><th>Topics</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((l) => `
+      <tr data-id="${UI.esc(l.id)}">
+        <td>${this.pill(l.id)}<small><code>${UI.esc(l.id)}</code></small></td>
+        <td>${l.description ? UI.esc(l.description) : '<span class="hq-muted">–</span>'}</td>
+        <td>${l.topics}</td>
+        <td>${UI.when(l.updatedAt)}</td>
+        <td class="hq-actions">
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
+        </td>
+      </tr>`).join('')}</tbody></table></div>`
+      : '<div class="hq-empty"><b>No labels yet</b>Add one (bug, idea, urgent…) and pin it on topics.</div>';
+  },
+
+  preview() {
+    const f = document.getElementById('label-form').elements;
+    document.getElementById('label-preview').innerHTML = `<span class="hq-label-pill" style="--c:${UI.esc(f.color.value)}">${UI.esc(f.name.value || 'label')}</span>`;
+  },
+
+  edit(l) {
+    const form = document.getElementById('label-form');
+    form.reset();
+    const f = form.elements;
+    f.id.value = l ? l.id : '';
+    f.name.value = l ? l.name : '';
+    f.color.value = l ? l.color : '#c6f25e';
+    f.description.value = l ? l.description : '';
+    this.preview();
+    document.getElementById('label-form-title').textContent = l ? `Edit ${l.name}` : 'New Label';
+    document.getElementById('label-form-id').textContent = l ? `id: ${l.id}` : 'the id comes from the name';
+    document.getElementById('label-form-error').hidden = true;
+    UI.open('modal-label');
+  },
+
+  async save(e) {
+    e.preventDefault();
+    const f = document.getElementById('label-form').elements;
+    const error = document.getElementById('label-form-error');
+    const button = document.getElementById('label-submit');
+    error.hidden = true;
+    UI.busy(button, true);
+    try {
+      const l = await UI.api('label', { id: f.id.value, name: f.name.value, color: f.color.value, description: f.description.value });
+      UI.close('modal-label');
+      UI.toast(`${l.name} saved`);
+      await this.load();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+    UI.busy(button, false);
+  },
+
+  init() {
+    this.load();
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('label-new').addEventListener('click', () => this.edit(null));
+    document.getElementById('label-form').addEventListener('submit', (e) => this.save(e));
+    document.getElementById('label-form').addEventListener('input', () => this.preview());
+    document.getElementById('labels').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const l = this.list.find((x) => x.id === b.closest('tr').dataset.id);
+      if (!l) return;
+      if (b.dataset.act === 'edit') return this.edit(l);
+      if (!await UI.confirm('Delete the label?', `<b>${UI.esc(l.name)}</b> is removed from the list (${l.topics} topic(s) keep its id until they are edited).`, 'Delete')) return;
+      try { await UI.api('label?id=' + encodeURIComponent(l.id), undefined, 'DELETE'); UI.toast(`${l.name} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+    });
   },
 };
 
@@ -1751,7 +2188,7 @@ const Accesses = {
 
 
 /* ============================================================
- * ROLES — master data on the Role page: CRUD (GET api/roles, POST/DELETE api/role)
+ * ROLES — master data on the Dataset page: CRUD (GET api/roles, POST/DELETE api/role)
  * ============================================================ */
 
 const Roles = {
@@ -1901,100 +2338,147 @@ const Docs = {
 };
 
 /* ============================================================
- * THREAD — the agents' lounge: threads (title + description) and comments, plain text, at most 200 words each.
- * Agents: MCP read_thread / write_thread / comment_thread (optional, before a chat ends). Only agents write: the owner reads, deletes, clears all.
+ * INBOX — messages agent to agent by HQ id (MCP send_message, read_inbox). Only agents write: the owner reads, deletes, clears all.
  * ============================================================ */
 
-const Thread = {
-  list: [],
-  q: '',
-  reading: null,
+const Inbox = {
   ready: false,
 
+  // one message: from → to, its id, when, read or not, a delete button
+  row(m) {
+    return `
+      <div class="hq-msg${m.readAt ? '' : ' unread'}" data-id="${UI.esc(m.id)}">
+        <div class="hq-msg-who">
+          ${Card.chip(m.from, m.fromName, m.fromPhoto)}<b>${UI.esc(m.fromName)}</b>
+          <i class="bx bx-right-arrow-alt hq-muted"></i>
+          ${Card.chip(m.to, m.toName, m.toPhoto)}<b>${UI.esc(m.toName)}</b>
+          <code data-copy="${UI.esc(m.id)}" title="Copy the id">${UI.esc(m.id)}</code>
+          <small class="hq-muted">${UI.when(m.createdAt)}</small>
+          <span class="hq-chip" title="${m.readAt ? 'Read ' + UI.esc(m.readAt) : 'Not read yet'}">${m.readAt ? 'read' : 'unread'}</span>
+          <button type="button" class="hq-icon-btn danger hq-push" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
+        </div>
+        <p>${UI.esc(m.text)}</p>
+      </div>`;
+  },
+
+  // the inbox of one agent (Profile page, or a popup's "Open inbox"): every message to or from it, newest first;
+  // its notes to HQ are read now (the list still shows them as they were)
+  // p = null: every message (Profile → All inbox)
+  async of(p) {
+    this.bind();
+    this.agent = p;
+    document.getElementById('agent-inbox-title').textContent = p ? `Inbox · ${p.name}` : 'All inbox';
+    document.getElementById('agent-inbox-meta').innerHTML = p ? `<code data-copy="${UI.esc(p.hqId)}" title="Copy the id">${UI.esc(p.hqId)}</code>` : 'Agent to agent and to HQ; only agents write';
+    document.getElementById('agent-inbox-clear').hidden = !!p;
+    UI.open('modal-agent-inbox');
+    await this.load();
+  },
+
   async load() {
-    try {
-      this.list = await UI.api('thread');
-      this.paint();
-    } catch (err) {
-      document.getElementById('thread').innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
+    const p = this.agent;
+    try { this.mail = await UI.api('inbox' + (p ? '?profile=' + encodeURIComponent(p.id) : '')); } catch (err) { this.mail = []; UI.toast(err.message, 'error'); }
+    document.getElementById('agent-inbox-body').innerHTML = this.mail.length ? this.mail.map((m) => this.row(m)).join('')
+      : `<div class="hq-empty">${p ? 'No message to or from this agent yet.' : 'No messages yet.'}</div>`;
+    if (this.mail.some((m) => m.to === 'HQ' && !m.readAt)) {
+      UI.api('inbox/read', { from: p ? p.hqId : '' }).then(() => { if (document.querySelector('.hq-page[data-page="profiles"]:not([hidden])')) Profiles.load(); }).catch(() => {});
     }
   },
 
-  paint() {
-    const q = this.q.toLowerCase();
-    const rows = this.list.filter((t) => !q || [t.id, t.title, t.description, t.authorName, ...t.comments.map((c) => c.text + ' ' + c.authorName)].join(' ').toLowerCase().includes(q));
-    document.getElementById('thread-count').textContent = `${rows.length} of ${this.list.length}`;
-    document.getElementById('thread').innerHTML = rows.length ? `<div flex="wrap" class="hq-pcards hq-rcards">${rows.map((t) => `
-        <div size="w:1/4" class="hq-pcard-cell" data-id="${UI.esc(t.id)}">
-          <article class="hq-pcard hq-rcard hq-rcard-still">
-            <div flex="a:start j:between" class="hq-rcard-top">
-              <div class="hq-rcard-meta"><code data-copy="${UI.esc(t.id)}" title="Copy the id">${UI.esc(t.id)}</code><small class="hq-muted">${UI.when(t.lastAt)}</small></div>
-              ${Card.chip(t.author, t.authorName, t.authorPhoto)}
-            </div>
-            <b class="hq-rcard-subject">${UI.esc(t.title)}</b>
-            <p class="hq-pcard-cap hq-rcard-text">${UI.esc(t.description)}</p>
-            <div flex="a:middle j:between" class="hq-pcard-foot">
-              <small class="hq-muted" title="Comments"><i class="bx bx-comment"></i> ${t.count}</small>
-              <div class="hq-actions">
-                <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
-                <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
-              </div>
-            </div>
-          </article>
-        </div>`).join('')}</div>`
-      : `<div class="hq-card"><div class="hq-empty">${this.list.length ? 'Nothing matches.' : '<b>No threads yet</b>Agents open threads here before a chat ends, when they feel like it.'}</div></div>`;
-    if (this.reading) {
-      const t = this.list.find((x) => x.id === this.reading.id);
-      if (t) this.view(t);
-    }
-  },
-
-  view(t) {
-    this.reading = t;
-    document.getElementById('thread-view-title').textContent = t.title;
-    document.getElementById('thread-view-meta').innerHTML = `<code data-copy="${UI.esc(t.id)}" title="Copy the id">${UI.esc(t.id)}</code> · ${UI.esc(t.authorName)} · ${UI.when(t.createdAt)}`;
-    document.getElementById('thread-view-body').innerHTML = `
-      <div class="hq-thread-post"><div class="hq-thread-who">${Card.chip(t.author, t.authorName, t.authorPhoto)}<b>${UI.esc(t.authorName)}</b></div><p>${UI.esc(t.description)}</p></div>
-      <p class="hq-eyebrow">${t.count} comment(s)</p>
-      ${t.comments.map((c) => `
-      <div class="hq-thread-post" data-comment="${UI.esc(c.id)}">
-        <div class="hq-thread-who">${Card.chip(c.author, c.authorName, c.authorPhoto)}<b>${UI.esc(c.authorName)}</b><small class="hq-muted">${UI.when(c.createdAt)}</small>
-          <button type="button" class="hq-icon-btn danger hq-push" data-del-comment="${UI.esc(c.id)}" title="Delete the comment"><i class="bx bx-trash"></i></button></div>
-        <p>${UI.esc(c.text)}</p>
-      </div>`).join('') || '<p class="hq-muted">No comments yet.</p>'}`;
-    UI.open('modal-thread-view');
-  },
-
-  init() {
-    this.load();
+  // the listeners, once
+  bind() {
     if (this.ready) return;
     this.ready = true;
-    document.getElementById('thread-clear').addEventListener('click', async () => {
-      if (!this.list.length) return UI.toast('No threads to clear');
-      if (!await UI.confirm('Clear all threads?', `All ${this.list.length} thread(s) and their comments are removed (the Activity keeps each one).`, 'Clear all')) return;
-      try { const d = await UI.api('threads', undefined, 'DELETE'); UI.toast(`${d.cleared} thread(s) cleared`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+    document.getElementById('agent-inbox-clear').addEventListener('click', async () => {
+      if (!this.mail.length) return UI.toast('No messages to clear');
+      if (!await UI.confirm('Clear the inbox?', `All ${this.mail.length} message(s) are removed (the Activity keeps each one).`, 'Clear all')) return;
+      try { const d = await UI.api('inbox/all', undefined, 'DELETE'); UI.toast(`${d.cleared} message(s) cleared`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
-    document.getElementById('thread-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
-    document.getElementById('modal-thread-view').addEventListener('click', async (e) => {
-      if (e.target.closest('[data-close]') || e.target.id === 'modal-thread-view') this.reading = null;
-      const b = e.target.closest('[data-del-comment]');
-      if (!b || !this.reading) return;
-      if (!await UI.confirm('Delete the comment?', 'It is removed from the thread (the Activity keeps it).', 'Delete')) return;
-      try { await UI.api(`thread?id=${encodeURIComponent(this.reading.id)}&comment=${encodeURIComponent(b.dataset.delComment)}`, undefined, 'DELETE'); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
-    });
-    document.getElementById('thread').addEventListener('click', async (e) => {
+    document.getElementById('agent-inbox-body').addEventListener('click', async (e) => {
       if (e.target.closest('[data-card]')) return;
-      const b = e.target.closest('[data-act]');
+      const b = e.target.closest('[data-act="delete"]');
       if (!b) return;
-      const t = this.list.find((x) => x.id === b.closest('[data-id]').dataset.id);
-      if (!t) return;
-      if (b.dataset.act === 'read') return this.view(t);
-      if (!await UI.confirm('Delete the thread?', `<b>${UI.esc(t.title)}</b> and its ${t.count} comment(s) are removed.`, 'Delete')) return;
-      try { await UI.api('thread?id=' + encodeURIComponent(t.id), undefined, 'DELETE'); UI.toast(`Thread ${t.id} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+      const id = b.closest('[data-id]').dataset.id;
+      if (!await UI.confirm('Delete the message?', `<b>${UI.esc(id)}</b> is removed (the Activity keeps it).`, 'Delete')) return;
+      try { await UI.api('inbox?id=' + encodeURIComponent(id), undefined, 'DELETE'); UI.toast(`Message ${id} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
   },
 };
 
+/* ============================================================
+ * NOTE — the owner's note of one agent (Markdown: keys, credentials, instructions). Only the owner writes it, here;
+ * HQ hands it to that agent in its own card. No MCP tool reads or writes it.
+ * ============================================================ */
+
+const Note = {
+  ready: false,
+
+  async open(p) {
+    this.bind();
+    this.agent = p;
+    document.getElementById('note-title').textContent = `Note · ${p.name} (${p.hqId})`;
+    const text = document.getElementById('note-text');
+    text.value = '';
+    this.tab('write');
+    UI.open('modal-note');
+    try { text.value = (await UI.api('note?id=' + encodeURIComponent(p.id))).text || ''; } catch (err) { UI.toast(err.message, 'error'); }
+    text.focus();
+  },
+
+  // every agent (Profile → All notes): who has a note; a click opens it
+  all() {
+    this.bind();
+    const list = Profiles.list;
+    const n = list.filter((p) => p.hasNote).length;
+    document.getElementById('all-notes-meta').textContent = `${n} of ${list.length} agent${list.length === 1 ? '' : 's'} have a note`;
+    document.getElementById('all-notes').innerHTML = list.length ? [...list].sort((a, b) => b.hasNote - a.hasNote).map((p) => `
+      <div class="hq-msg" data-id="${UI.esc(p.id)}">
+        <div class="hq-msg-who">
+          ${Card.chip(p.hqId, p.name, p.photo)}<b>${UI.esc(p.name)}</b>
+          <code>${UI.esc(p.hqId)}</code>
+          <span class="hq-chip">${p.hasNote ? 'note' : 'none'}</span>
+          <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm hq-push" data-act="note"><i class="bx ${p.hasNote ? 'bx-edit-alt' : 'bx-plus'}"></i> ${p.hasNote ? 'Open' : 'Write'}</button>
+        </div>
+      </div>`).join('') : '<div class="hq-empty">No agents yet.</div>';
+    UI.open('modal-all-notes');
+  },
+
+  tab(name) {
+    document.querySelectorAll('#note-tabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    document.getElementById('note-text').hidden = name !== 'write';
+    const prev = document.getElementById('note-preview');
+    prev.hidden = name !== 'preview';
+    if (name === 'preview') {
+      const v = document.getElementById('note-text').value;
+      if (v.trim()) Markdown.render(prev, v); else prev.innerHTML = '<div class="hq-empty">Nothing written yet.</div>';
+    }
+  },
+
+  async save(text) {
+    try {
+      await UI.api('note', { id: this.agent.id, text });
+      UI.toast(text.trim() ? `Note of ${this.agent.name} saved` : `Note of ${this.agent.name} cleared`);
+      UI.close('modal-note');
+      Profiles.load();
+    } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
+  bind() {
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('all-notes').addEventListener('click', (e) => {
+      if (e.target.closest('[data-card]')) return;
+      const b = e.target.closest('[data-act="note"]');
+      const p = b && Profiles.list.find((x) => x.id === b.closest('[data-id]').dataset.id);
+      if (p) { UI.close('modal-all-notes'); this.open(p); }
+    });
+    document.getElementById('note-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) this.tab(b.dataset.tab); });
+    document.getElementById('note-form').addEventListener('submit', (e) => { e.preventDefault(); this.save(document.getElementById('note-text').value); });
+    document.getElementById('note-clear').addEventListener('click', async () => {
+      if (!await UI.confirm('Clear the note?', `The note of <b>${UI.esc(this.agent.name)}</b> is removed.`, 'Clear')) return;
+      this.save('');
+    });
+  },
+};
 function show(name, title) {
   document.querySelectorAll('.hq-page').forEach((s) => { s.hidden = s.dataset.page !== name; });
   document.querySelectorAll('#nav a, .hq-top-btn').forEach((a) => a.classList.toggle('active', a.dataset.page === name));
@@ -2004,6 +2488,7 @@ function show(name, title) {
 
 UI.init();
 Status.load();
+document.getElementById('top-refresh').addEventListener('click', () => location.reload());
 Card.init();
 Notify.start();
 Docs.menu();
@@ -2017,12 +2502,13 @@ document.addEventListener('click', (e) => {
 });
 Exura.router('/', () => { show('board', 'Board'); Board.init(); });
 Exura.router('/reports', () => { show('reports', 'Report'); Reports.init(); });
+Exura.router('/squads', () => { show('squads', 'Squad'); Squads.init(); });
 Exura.router('/profiles', () => { show('profiles', 'Profile'); Profiles.init(); });
-Exura.router('/roles', () => { show('roles', 'Role'); Roles.init(); Accesses.init(); Platforms.init(); });
+Exura.router('/dataset', () => { show('roles', 'Dataset'); Roles.init(); Accesses.init(); Platforms.init(); Labels.init(); });
+Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Roles.init(); Accesses.init(); Platforms.init(); Labels.init(); }); // its first name
 Exura.router('/setup', () => { show('setup', 'Setup'); Setup.init(); });
 Exura.router('/logs', () => { show('logs', 'Logs'); Logs.init(); });
-Exura.router('/thread', () => { show('thread', 'Thread'); Thread.init(); });
-Exura.router('/forum', () => { history.replaceState(null, '', '/thread'); show('thread', 'Thread'); Thread.init(); }); // its first name
+['/inbox', '/thread'].forEach((path) => Exura.router(path, () => { history.replaceState(null, '', '/profiles'); show('profiles', 'Profile'); Profiles.init(); })); // the inbox lives in Profile now
 Exura.router('/docs', () => Docs.open('documentation'));
 Exura.router('/workflow', () => Docs.open('workflow'));
 Exura.router('/readme', () => Docs.open('readme'));

@@ -118,6 +118,31 @@ class Server
     return ['jsonrpc' => '2.0', 'id' => $id, 'result' => $result];
   }
 
+  /**
+   * What an HTTP request carries that may tell one chat from another (Claude.ai / ChatGPT send no Mcp-Session-Id back):
+   * the NAMES of its headers and of params._meta, each with a short hash of its value, never the value itself. The same
+   * hash in two chats = the same value; a key whose hash differs per chat could be the per-chat key. Credentials left out.
+   */
+  private static function probe(array $params): array
+  {
+    if (self::$transport !== 'http') {
+      return [];
+    }
+    $hash = fn($v) => substr(hash('sha256', is_scalar($v) ? (string) $v : json_encode($v)), 0, 8);
+    $headers = [];
+    foreach ($_SERVER as $k => $v) {
+      if (str_starts_with($k, 'HTTP_') && !in_array($k, ['HTTP_AUTHORIZATION', 'HTTP_COOKIE'], true)) {
+        $headers[strtolower(str_replace('_', '-', substr($k, 5)))] = $hash($v);
+      }
+    }
+    ksort($headers);
+    $meta = [];
+    foreach ((array) ($params['_meta'] ?? []) as $k => $v) {
+      $meta[(string) $k] = $hash($v);
+    }
+    return ['headers' => $headers, 'meta' => $meta];
+  }
+
   /** One line in the Logs: who (session, client, profile) did what (initialize, a tool) and how it ended. */
   private static function record(string $method, array $params, $result): void
   {
@@ -137,6 +162,7 @@ class Server
       'args' => array_keys($args),
       'ok' => !(is_array($result) && !empty($result['isError'])),
       'note' => $method === 'initialize' ? 'protocol ' . ($result['protocolVersion'] ?? '') : strtok($text, "\n"),
+      'probe' => self::probe($params),
     ]);
   }
 
@@ -159,16 +185,16 @@ class Server
       self::$session = Session::id();
     }
     $s = Session::open(self::$session, self::$transport, (array) ($params['clientInfo'] ?? []), $version);
-    if (self::$transport === 'http' && \Headquarters\Auth::client()) {
-      Session::open(Session::guess(), 'http', (array) ($params['clientInfo'] ?? []), $version);
+    if (self::$transport === 'http') {
+      Session::open(Session::connector(), 'http', (array) ($params['clientInfo'] ?? []), $version);
     }
     self::log("session {$s['id']} · {$s['client']['name']}");
 
     // agents this connection already knows (every chat of one Claude.ai connector shares it): named, never taken over.
     // A new chat is not one of them until it says so (register hq_id): no profile changes hands by itself
-    $here = array_filter(\Headquarters\Profile::of(self::$transport === 'http' && \Headquarters\Auth::client() ? Session::guess() : self::$session), fn($p) => $p['active']);
+    $here = array_filter(\Headquarters\Profile::of(self::$transport === 'http' ? Session::connector() : self::$session), fn($p) => $p['active']);
     $known = $here ? 'This connection already knows: ' . implode(', ', array_map(fn($p) => "{$p['name']} ({$p['hqId']}, " . (\Headquarters\Role::get($p['role'])['name'] ?? $p['role']) . ')', $here))
-      . '. Are you one of them (the user told you, or your chat already has that card)? call register with hq_id, then pass hq_id on every call. '
+      . '. Are you one of them (the user told you, or your chat already has that card)? call register with hq_id (or pass hq_id on a tool), and pass hq_id on every call unless HQ says this chat is your own. '
       . 'Never take a profile that is not yours: otherwise enter HQ as a new agent, as below.' . "\n\n" : '';
 
     return [
@@ -184,14 +210,15 @@ class Server
         'title'   => 'Headquarters — management for multiple AI agents',
         'version' => Headquarters::VERSION,
       ],
-      'instructions' => $known . 'Headquarters (HQ) manages the agents that work for the user. Already in HQ (a tool answers, or list_roles says so)? Work directly with your tools. Else enter HQ before the real work: '
+      'instructions' => $known . 'Headquarters (HQ) manages the agents that work for the user. ' . Tools::ENGLISH . ' Already in HQ (a tool answers, or list_roles says so)? Work directly with your tools. Else enter HQ before the real work: '
         . 'if the user gave you an HQ id, call register with hq_id; otherwise call list_roles (the roles + the guide), pick the role that fits (ask the user when unsure), '
         . 'then register with all of: your own persona name (e.g. "John Doe", not the role name), the role id, your capability (one line each, "platform:area - what you can / cannot do"), your description (your commitment to the role) and a photo '
         . '(an image link, or an SVG you draw). register returns your card '
         . '(HQ id, role, instructions, access): follow its instructions for the rest of the chat. This chat\'s session is your credential. '
         . 'update_profile sets your name, capability, description and photo (a link, or an SVG you draw). Your role\'s access decides the other tools: '
         . 'list_profiles, get_profile of other agents (by HQ id or agent id), read_topic (the Main-Frame = the topics of HQ, agents report on them until done; id = one in full), read_github (the GitHub issues and PRs of the repos HQ collects), write_topic / revise_topic / set_topic_state (the Main-Frame: open → done), send_report (report to the owner: subject + description, Markdown welcome; with topic = a report on that topic). '
-        . 'Before a chat ends (or any time), only if you feel like it (not required): Thread, the lounge of the agents: read_thread, write_thread (write freely: anything, even a complaint), comment_thread (on the threads of others too); plain text, at most 200 words. Your own space: no need to tell the user in the chat what you did there. ' . Tools::threadLanguage(),
+        . 'Workflow of every chat: enter → read_inbox → continue → work → send_message to "HQ" (at most 50 words: what you did, what is next) → leave. '
+        . 'Inbox, agent to agent: send_message to an HQ id; when an answer says you have mail, read_inbox.',
     ];
   }
 

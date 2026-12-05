@@ -9,12 +9,14 @@ namespace Headquarters;
  * (Report page); an agent sends its own with the MCP tool send_report. A report with "topic" is listed in a Main-Frame
  * topic (Topic): one topic, many reports, the agents who took part. The owner writes too (profile "OWNER"). Stored in storage/reports.json:
  *   [{id "RP-7K2M9P" (made by HQ, like an HQ id: reports get deleted, so no 1, 2, 3), number (internal order, never shown;
- *     the dashboard popup asks for the ones after it), profile (HQ id or OWNER), topic (MF id, or ''), subject, description,
- *     createdAt, updatedAt}]
+ *     the dashboard popup asks for the ones after it), profile (HQ id or OWNER = HQ), topic (TP id, or ''), subject, description,
+ *     state (open | done, like a topic: the owner marks one done once dealt with; an old closed reads as done), createdAt, updatedAt}]
  * Old files are moved once: "r-3" ids get a new id, "message" becomes "description".
  */
 class Report
 {
+  public const STATES = ['open', 'done'];
+
   private static function file(): string
   {
     return Headquarters::storage() . '/reports.json';
@@ -70,6 +72,7 @@ class Report
       'topic' => Topic::key((string) ($r['topic'] ?? $r['post'] ?? '')),
       'subject' => Headquarters::cut(trim((string) ($r['subject'] ?? '')), 200),
       'description' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($r['description'] ?? $r['message'] ?? ''))), 10000),
+      'state' => in_array($r['state'] ?? 'open', ['done', 'closed'], true) ? 'done' : 'open',
       'createdAt' => (string) ($r['createdAt'] ?? ''),
       'updatedAt' => (string) ($r['updatedAt'] ?? ''),
     ];
@@ -91,7 +94,7 @@ class Report
       $onPost = $topic === '' || ($topic === 'none' ? $r['topic'] === '' : ($topic === 'any' ? $r['topic'] !== '' : $r['topic'] === strtoupper($topic)));
       if ($r['id'] !== '' && $onPost && ($profile === '' || $r['profile'] === strtoupper($profile))) {
         $p = $profiles[$r['profile']] ?? null;
-        $list[] = $r + ['profileName' => $r['profile'] === Topic::OWNER ? 'Owner' : ($p['name'] ?? ''), 'photo' => $p['photo'] ?? ''];
+        $list[] = $r + ['profileName' => $r['profile'] === Topic::OWNER ? 'HQ' : ($p['name'] ?? ''), 'photo' => $r['profile'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($p['photo'] ?? '')];
       }
     }
     usort($list, fn($a, $b) => strcmp($b['createdAt'], $a['createdAt']) ?: $b['number'] <=> $a['number']);
@@ -133,7 +136,7 @@ class Report
     if (!isset($in['topic']) && isset($in['post'])) {
       $in['topic'] = $in['post']; // the old name
     }
-    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'topic', 'subject', 'description']))));
+    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'topic', 'subject', 'description', 'state']))));
     $errors = [];
     if ($r['profile'] === '' || ($r['profile'] !== Topic::OWNER && !Profile::get($r['profile']))) {
       $errors[] = 'Pick the profile (who reports).';

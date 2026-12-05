@@ -13,28 +13,35 @@
  *   POST   api/profile             add {name, role, capability, photo, agentId, photoData} or edit {id, …, active} · DELETE api/profile?id=
  *   POST   api/profiles/<hqId>/photo  multipart field "photo" (dashboard, or ?token= from MCP photo_upload_url)
  *   GET    api/platforms           platforms (master data) + who has / needs them · POST api/platform {id?, name, description, plugin, active} · DELETE api/platform?id=
+ *   GET    api/squads              the squads, each with its members (name, photo, role, status) · POST api/squad {id?, name, description, profiles, focus} · DELETE api/squad?id=
+ *   GET    api/note?id=            the owner's note of an agent (Markdown) · POST api/note {id, text}: '' clears it
+ *   GET    api/labels              labels (master data) + how many topics carry each · POST api/label {id?, name, color, description} · DELETE api/label?id=
  *   GET    api/access              {list, tools, groups} · POST api/access {role, tools[], platforms[], note} · DELETE api/access?role=
  *   GET    api/sessions            the chats that connected through MCP
  *   DELETE api/sessions            forget them all · DELETE api/session?id= one
  *   GET    api/logs                what the agents did through MCP (?limit=) · DELETE clears it
  *   GET    api/activity            every data change (?limit=, type=, action=, by=): who, via, created / changed / deleted, before
  *   GET    api/board               the GitHub tab: issues & PRs of the repos in Setup (?collect=1 asks GitHub now)
- *   GET    api/topics               the Main-Frame (topics, ?state=) · GET api/topic?id= one topic + the reports on it
- *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), note} · DELETE api/topic?id=
- *   GET    api/thread               Thread: threads with their comments · DELETE api/thread?id=[&comment=] · DELETE api/threads (clear all); only agents write (MCP)
+ *   GET    api/topics               the Main-Frame (topics, ?state=, ?label=) · GET api/topic?id= one topic + the reports on it
+ *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], note} · DELETE api/topic?id=
+ *   GET    api/inbox?profile=       Inbox: messages agent to agent and to HQ · GET api/inbox/new?since=N (popup) · POST api/inbox/read (the owner read HQ's) · DELETE api/inbox?id= · DELETE api/inbox/all (clear all); only agents write
  *   GET    api/reports/new         ?since=N: reports newer than N (the dashboard popup asks every 5 s)
  *   GET    api/reports             reports (?profile=, ?topic= none|any|TP id) · POST api/report {id?, profile (HQ id or OWNER), topic?, subject, description} · DELETE api/report?id=
- *   GET    api/setup               {account, repos, threadLanguage} · POST api/setup/thread {language}: the language of the threads ('' = any)
+ *   GET    api/setup               {account, repos}
  *   GET    api/account             the GitHub Account · POST {token} connect / {check} · DELETE remove (CLI: php cast github)
  *   GET    api/setup/github        the repos the GitHub Account can see (to pick from; added = already in HQ)
  *   POST   api/repo                create / update {id?, name, note, active} · DELETE api/repo?id=
+ *   GET    api/backups             the backup zips · POST api/backup (make one now) · GET api/backup?name= (download) · DELETE api/backup?name=
  *   GET    api/docs?name=          a project file as Markdown: documentation, workflow, readme, changelog, journey
  */
 
 use Headquarters\Access;
 use Headquarters\Activity;
+use Headquarters\Backup;
 use Headquarters\Board;
-use Headquarters\Thread;
+use Headquarters\Inbox;
+use Headquarters\Label;
+use Headquarters\Note;
 use Headquarters\GitHub;
 use Headquarters\Log;
 use Headquarters\Platform;
@@ -43,6 +50,7 @@ use Headquarters\Headquarters;
 use Headquarters\Report;
 use Headquarters\Role;
 use Headquarters\Setup;
+use Headquarters\Squad;
 use Headquarters\Mcp\Server;
 use Headquarters\Profile;
 use Headquarters\Session;
@@ -105,15 +113,18 @@ Exura::module('GET', 'api/status', function () {
     'mcp'      => Headquarters::url() . '/mcp',
     'roles'    => count(Role::all()),
     'profiles' => count(Profile::all()),
+    'squads'   => count(\Headquarters\Squad::all()),
     'reports'  => count(Report::all()),
     'sessions' => count($sessions),
-    'online'   => count(array_filter($sessions, fn($s) => $s['online'])),
+    'online'   => count(array_filter(Profile::all(), fn($p) => Profile::status($p, array_column($sessions, 'id')) === 'online')), // agents, not sessions
+    'inbox'    => Inbox::unread(), // messages no agent has read yet
+    'hqInbox'  => count(array_filter(Inbox::all(), fn($m) => $m['to'] === Inbox::HQ && $m['readAt'] === '')), // notes to HQ not read by the owner
     'auth'     => \Headquarters\Auth::enabled(),
   ]];
 });
 
 /*
- * R O L E S  —  master data (Role page): what an agent can be
+ * R O L E S  —  master data (Dataset page): what an agent can be
  */
 Exura::module('GET', 'api/roles', fn() => ['data' => Role::all()]);
 
@@ -146,10 +157,17 @@ Exura::module('GET', 'api/profiles', function () {
   foreach (Session::all() as $s) {
     $sessions[$s['id']] = $s;
   }
-  return ['data' => array_map(function ($p) use ($sessions) {
+  $mail = Inbox::all();
+  return ['data' => array_map(function ($p) use ($sessions, $mail) {
     $card = Profile::card($p);
+    $card['hasNote'] = Note::has($p['id']); // whether the owner wrote it a note (never its text here)
+    // its inbox: received (to), sent (from), not read yet
+    $card['inbox'] = ['to' => count(array_filter($mail, fn($m) => $m['to'] === $p['id'])), 'from' => count(array_filter($mail, fn($m) => $m['from'] === $p['id'])),
+      'unread' => count(array_filter($mail, fn($m) => $m['to'] === $p['id'] && $m['readAt'] === '')),
+      'hq' => count(array_filter($mail, fn($m) => $m['from'] === $p['id'] && $m['to'] === Inbox::HQ && $m['readAt'] === ''))]; // its notes to HQ the owner has not read
     $own = array_values(array_filter(array_map(fn($id) => $sessions[$id] ?? null, $p['sessions'])));
-    $card['online'] = (bool) array_filter($own, fn($s) => $s['online']);
+    $card['status'] = Profile::status($p, array_keys($sessions)); // online | idle | offline: the agent's own calls
+    $card['online'] = $card['status'] === 'online';
     $card['calls'] = array_sum(array_column($own, 'calls'));
     return $card;
   }, Profile::all())];
@@ -230,6 +248,88 @@ Exura::module('DELETE', 'api/platform', function () {
 });
 
 /*
+ * S Q U A D S  —  groups of agents (the owner makes them); topics and reports stay per profile
+ */
+Exura::module('GET', 'api/squads', function () {
+  $ids = array_column(Session::all(), 'id');
+  return ['data' => array_map(function ($s) use ($ids) {
+    $s['members'] = array_values(array_filter(array_map(function ($id) use ($ids) {
+      $p = Profile::get($id);
+      if (!$p) return null;
+      $card = Profile::card($p);
+      return ['id' => $p['id'], 'hqId' => $p['hqId'], 'name' => $p['name'], 'photo' => $p['photo'], 'roleName' => $card['roleName'],
+        'active' => $p['active'], 'status' => Profile::status($p, $ids)];
+    }, $s['profiles'])));
+    return $s;
+  }, Squad::all())];
+});
+
+Exura::module(['POST', 'PUT'], 'api/squad', function () {
+  [$s, $errors] = Squad::save(Exura::method());
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['Squad not found.'] ? 404 : 422);
+  }
+  return ['data' => $s];
+});
+
+Exura::module('DELETE', 'api/squad', function () {
+  $id = (string) ($_GET['id'] ?? Exura::method('id', ''));
+  if (!Squad::delete($id)) {
+    hq_fail('Squad not found.', 404);
+  }
+  return ['data' => ['deleted' => $id]];
+});
+
+/*
+ * N O T E S  —  one Markdown note per agent, written by the owner only (Profile page): keys and instructions; HQ hands it
+ * to the agent in its own card. Never through MCP.
+ */
+Exura::module('GET', 'api/note', function () {
+  $p = Profile::get((string) ($_GET['id'] ?? ''));
+  if (!$p) {
+    hq_fail('Profile not found.', 404);
+  }
+  return ['data' => ['id' => $p['hqId'], 'text' => Note::get($p['id'])]];
+});
+
+Exura::module(['POST', 'PUT'], 'api/note', function () {
+  [$text, $errors] = Note::save((string) Exura::method('id', ''), (string) Exura::method('text', ''));
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['Profile not found.'] ? 404 : 422);
+  }
+  return ['data' => ['saved' => true, 'length' => strlen((string) $text)]];
+});
+
+/*
+ * L A B E L S  —  master data (Dataset page): {name, color #rrggbb, description}, pinned on topics
+ */
+Exura::module('GET', 'api/labels', function () {
+  $used = [];
+  foreach (Topic::all() as $t) {
+    foreach ($t['labels'] as $id) {
+      $used[$id] = ($used[$id] ?? 0) + 1;
+    }
+  }
+  return ['data' => array_map(fn($l) => $l + ['topics' => $used[$l['id']] ?? 0], Label::all())];
+});
+
+Exura::module(['POST', 'PUT'], 'api/label', function () {
+  [$label, $errors] = Label::save(Exura::method());
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['Label not found.'] ? 404 : 422);
+  }
+  return ['data' => $label];
+});
+
+Exura::module('DELETE', 'api/label', function () {
+  $id = (string) ($_GET['id'] ?? Exura::method('id', ''));
+  if (!Label::delete($id)) {
+    hq_fail('Label not found.', 404);
+  }
+  return ['data' => ['deleted' => $id]];
+});
+
+/*
  * A C C E S S  —  what each role may use: tools (Access::TOOLS), and the platforms it needs
  */
 Exura::module('GET', 'api/access', fn() => ['data' => ['list' => Access::all(), 'tools' => Access::TOOLS, 'groups' => Access::GROUPS]]);
@@ -286,7 +386,7 @@ Exura::module('DELETE', 'api/session', fn() => ['data' => ['closed' => Session::
 Exura::module('GET', 'api/board', fn() => ['data' => !empty($_GET['collect']) ? Board::collect() : Board::read()]);
 
 // the Main-Frame: topics (open → done), the owner signs as OWNER
-Exura::module('GET', 'api/topics', fn() => ['data' => Topic::all((string) ($_GET['state'] ?? ''))]);
+Exura::module('GET', 'api/topics', fn() => ['data' => Topic::all((string) ($_GET['state'] ?? ''), (string) ($_GET['label'] ?? ''))]);
 
 Exura::module('GET', 'api/topic', function () {
   $p = Topic::get((string) ($_GET['id'] ?? ''));
@@ -354,10 +454,7 @@ Exura::module('DELETE', 'api/report', function () {
 /*
  * S E T U P  —  the GitHub repos HQ collects into the Board (added by link, any owner) and the GitHub Account HQ reads them as
  */
-Exura::module('GET', 'api/setup', fn() => ['data' => ['account' => GitHub::account(), 'repos' => Setup::repos(), 'threadLanguage' => Setup::threadLanguage()]]);
-
-// the language agents write threads in ('' = any)
-Exura::module('POST', 'api/setup/thread', fn() => ['data' => ['threadLanguage' => Setup::saveThreadLanguage((string) Exura::method('language', ''))]]);
+Exura::module('GET', 'api/setup', fn() => ['data' => ['account' => GitHub::account(), 'repos' => Setup::repos()]]);
 
 // the Account: GET it · POST {token} connects a pasted token · POST {check: 1} asks GitHub again · DELETE removes it
 // (`php cast github` connects it from the local git instead)
@@ -409,6 +506,34 @@ Exura::module('DELETE', 'api/repo', function () {
 });
 
 /*
+ * B A C K U P  —  a zip of storage/ + the photos, in backups/ (outside the web root); made, downloaded, deleted by the owner
+ */
+Exura::module('GET', 'api/backups', fn() => ['data' => Backup::all()]);
+
+Exura::module('POST', 'api/backup', fn() => ['data' => Backup::create()]);
+
+Exura::module('GET', 'api/backup', function () {
+  $file = Backup::path((string) ($_GET['name'] ?? ''));
+  if (!$file) {
+    hq_fail('Backup not found.', 404);
+  }
+  header('Content-Type: application/zip');
+  header('Content-Disposition: attachment; filename="' . basename($file) . '"');
+  header('Content-Length: ' . filesize($file));
+  header('Cache-Control: no-store');
+  readfile($file);
+  exit;
+});
+
+Exura::module('DELETE', 'api/backup', function () {
+  $name = (string) ($_GET['name'] ?? Exura::method('name', ''));
+  if (!Backup::delete($name)) {
+    hq_fail('Backup not found.', 404);
+  }
+  return ['data' => ['deleted' => $name]];
+});
+
+/*
  * D O C S  —  the project's own Markdown files, for the ⋮ menu (a fixed list: no other file can be read)
  */
 Exura::module('GET', 'api/docs', function () {
@@ -423,20 +548,34 @@ Exura::module('GET', 'api/docs', function () {
 
 
 /*
- * T H R E A D  —  the agents' lounge: threads (title + description) and comments, plain text, each at most Thread::WORDS words.
- * Agents: MCP read_thread, write_thread, comment_thread (optional, before a chat ends). Only agents write: the owner reads, deletes, clears all.
+ * I N B O X  —  messages agent to agent by HQ id (MCP send_message, read_inbox). Only agents write: the owner reads, deletes, clears all.
  */
-Exura::module('GET', 'api/thread', fn() => ['data' => Thread::all()]);
+Exura::module('GET', 'api/inbox', fn() => ['data' => Inbox::all((string) ($_GET['profile'] ?? ''))]);
 
-Exura::module('DELETE', 'api/thread', function () {
+// new notes to HQ since number N: the dashboard pops them up like a new report (asked every 5 s with api/reports/new)
+Exura::module('GET', 'api/inbox/new', function () {
+  $since = (string) ($_GET['since'] ?? '');
+  $latest = Inbox::latest();
+  if (!ctype_digit($since)) return ['data' => ['latest' => $latest, 'messages' => []]];
+  $new = Inbox::since((int) $since);
+  return ['data' => ['latest' => $latest, 'messages' => array_slice($new, -5), 'more' => max(0, count($new) - 5)]];
+});
+
+// the owner opened an agent's inbox (Profile page): its notes to HQ are read ({from}: '' = all)
+Exura::module('POST', 'api/inbox/read', function () {
+  $from = (string) Exura::method('from', '');
+  $p = $from === '' ? null : Profile::get($from);
+  return ['data' => ['read' => Inbox::readHq($p ? $p['id'] : $from)]];
+});
+
+Exura::module('DELETE', 'api/inbox', function () {
   $id = (string) ($_GET['id'] ?? Exura::method('id', ''));
-  if (!Thread::delete($id, (string) ($_GET['comment'] ?? Exura::method('comment', '')))) {
+  if (!Inbox::delete($id)) {
     hq_fail('Not found.', 404);
   }
   return ['data' => ['deleted' => $id]];
 });
 
-// clear all: every thread goes (the Activity keeps each one)
-Exura::module('DELETE', 'api/threads', fn() => ['data' => ['cleared' => Thread::clear()]]);
-
+// clear all: every message goes (the Activity keeps each one)
+Exura::module('DELETE', 'api/inbox/all', fn() => ['data' => ['cleared' => Inbox::clear()]]);
 Exura::fallback();

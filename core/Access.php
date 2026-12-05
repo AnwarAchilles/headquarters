@@ -5,15 +5,16 @@ namespace Headquarters;
 /**
  * Access
  *
- * What each role may use (Role page): the MCP tools beyond the basics, and the platforms it needs (Platform: the agent
+ * What each role may use (Dataset page): the MCP tools beyond the basics, and the platforms it needs (Platform: the agent
  * reaches them with its own plugin; HQ only maps it). Stored in storage/access.json: {roleId: {tools, platforms, note, updatedAt}}
  * (an old "scopes" list is read as platforms).
  * A role without an entry gets nothing beyond the basics.
  *
  * The basics, open to every agent: list_roles, register, get_profile (its own card), update_profile (its own).
- * Granted per role: the tools in TOOLS, shown in GROUPS on the Role page. The keeper tools (edit/block/delete another
- * agent, write the HQ board, read the logs…) are for a role that looks after HQ. Never over MCP, owner only: roles,
- * access, platforms, setup and the GitHub token, so no agent can give itself more.
+ * Granted per role: the tools in TOOLS, shown in GROUPS on the Dataset page. The keeper tools (edit/block/delete another
+ * agent, write the HQ board, read the logs…) are for a role that looks after HQ. Dataset: the roles, platforms and labels,
+ * for a role the owner trusts with them. Never over MCP, owner only: the Access itself, setup, notes and the GitHub token,
+ * so no agent can give itself more.
  */
 class Access
 {
@@ -44,13 +45,22 @@ class Access
       'read_access' => 'See what every role may use (Access), the platforms it needs, and who has which plugin',
       'read_setup' => 'See the GitHub repos HQ collects and whether a GitHub Account is connected (never the token)',
     ],
+    'Dataset' => [
+      'read_dataset' => 'Read the Dataset: the roles in full (with their instructions), the platforms, the labels',
+      'write_role' => 'Add a role or edit one (name, title, description, instructions, skills, active); never its Access',
+      'delete_role' => 'Delete a role (not its own, not one an agent still has)',
+      'write_platform' => 'Add a platform or edit one (name, description, plugin, active)',
+      'delete_platform' => 'Delete a platform',
+      'write_label' => 'Add a label or edit one (name, color, description)',
+      'delete_label' => 'Delete a label',
+    ],
     'Docs' => [
       'read_docs' => 'Read the documents of HQ: Documentation, Workflow, README, Changelog, Journey',
     ],
   ];
 
   /** Every grantable tool => what it does. */
-  public const TOOLS = self::GROUPS['Profiles'] + self::GROUPS['Board'] + self::GROUPS['Reports'] + self::GROUPS['Watch HQ'] + self::GROUPS['Docs'];
+  public const TOOLS = self::GROUPS['Profiles'] + self::GROUPS['Board'] + self::GROUPS['Reports'] + self::GROUPS['Watch HQ'] + self::GROUPS['Dataset'] + self::GROUPS['Docs'];
 
   private static function file(): string
   {
