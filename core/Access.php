@@ -12,7 +12,7 @@ namespace Headquarters;
  *
  * The basics, open to every agent: list_roles, register, get_profile (its own card), update_profile (its own).
  * Granted per role: the tools in TOOLS, shown in GROUPS on the Dataset page. The keeper tools (edit/block/delete another
- * agent, write the HQ board, read the logs…) are for a role that looks after HQ. Dataset: the roles, platforms and labels,
+ * agent, write the HQ board, read the logs…) are for a role that looks after HQ. Dataset: the roles, platforms, labels and workflows,
  * for a role the owner trusts with them. Never over MCP, owner only: the Access itself, setup, notes and the GitHub token,
  * so no agent can give itself more.
  */
@@ -48,13 +48,15 @@ class Access
       'read_setup' => 'See the GitHub repos HQ collects and whether a GitHub Account is connected (never the token)',
     ],
     'Dataset' => [
-      'read_dataset' => 'Read the Dataset: the roles in full (with their instructions), the platforms, the labels',
+      'read_dataset' => 'Read the Dataset: the roles in full (with their instructions), the platforms, the labels, the workflows',
       'write_role' => 'Add a role or edit one (name, title, description, instructions, skills, active); never its Access',
       'delete_role' => 'Delete a role (not its own, not one an agent still has)',
       'write_platform' => 'Add a platform or edit one (name, description, plugin, active)',
       'delete_platform' => 'Delete a platform',
       'write_label' => 'Add a label or edit one (name, color, description)',
       'delete_label' => 'Delete a label',
+      'write_workflow' => 'Add a workflow or edit one (roles, steps: a tool or Work, required or optional)',
+      'delete_workflow' => 'Delete a workflow (its roles go back to the default flow)',
     ],
     'Docs' => [
       'read_docs' => 'Read the documents of HQ: Documentation, Workflow, README, Changelog, Journey',

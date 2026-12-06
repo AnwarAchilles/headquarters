@@ -576,3 +576,26 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-wf-n { color: var(--hq-muted); font-size: 12px; text-align: right; }
 .hq-wf-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
 .hq-wf-list .hq-chip { font-size: 10.5px; padding: 1px 6px; }
+.hq-rcard { position: relative; overflow: hidden; }
+.hq-rcard > :not(.hq-rcard-art) { position: relative; z-index: 1; }
+.hq-rcard-art { position: absolute; top: 0; right: 0; z-index: 0; width: 58%; height: 150px; padding: 0; border: 0; background: none; cursor: pointer;
+  -webkit-mask-image: linear-gradient(to left, #000 30%, transparent), linear-gradient(to bottom, #000 35%, transparent); -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to left, #000 30%, transparent), linear-gradient(to bottom, #000 35%, transparent); mask-composite: intersect;
+  filter: brightness(.8) saturate(.9); transition: filter .2s; }
+.hq-rcard-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; display: block; }
+.hq-rcard-art:hover { filter: none; }
+.hq-rcard-top, .hq-rcard-meta { pointer-events: none; }
+.hq-rcard-top a, .hq-rcard-top code { pointer-events: auto; }
+.hq-rcard-who { color: var(--hq-text); font-size: 13px; text-shadow: 0 1px 6px rgba(0, 0, 0, .8); }
+.hq-rcard-subject { text-shadow: 0 1px 6px rgba(0, 0, 0, .8); }
+
+/* the profile card: the same photo, on the left, fading to the right and down */
+.hq-artcard { position: relative; overflow: hidden; }
+.hq-artcard > :not(.hq-rcard-art) { position: relative; z-index: 1; }
+.hq-rcard-art.hq-agent-art { left: 0; right: auto; width: 46%; height: 170px;
+  -webkit-mask-image: linear-gradient(to right, #000 35%, transparent), linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: linear-gradient(to right, #000 35%, transparent), linear-gradient(to bottom, #000 45%, transparent); }
+.hq-artcard .hq-pcard-top { min-height: 96px; padding-left: 38%; pointer-events: none; }
+.hq-artcard .hq-pcard-top code, .hq-artcard .hq-pcard-top .hq-chip { pointer-events: auto; }
+.hq-artcard .hq-pcard-who b, .hq-artcard .hq-pcard-role { text-shadow: 0 1px 6px rgba(0, 0, 0, .8); }
+

@@ -1129,9 +1129,9 @@ const Reports = {
       box.innerHTML = `<div flex="wrap" class="hq-pcards hq-rcards">${rows.map((r) => `
         <div size="w:1/4" class="hq-pcard-cell" data-id="${UI.esc(r.id)}">
           <article class="hq-pcard hq-rcard hq-rcard-still">
+            <button type="button" class="hq-rcard-art" data-card="${UI.esc(r.profile)}" title="${UI.esc(r.profileName || r.profile)}"><img src="${UI.esc(r.photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
             <div flex="a:start j:between" class="hq-rcard-top">
-              <div class="hq-rcard-meta"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code><small class="hq-muted">${UI.when(r.createdAt)}</small>${r.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-rounded-dots"></i> ${UI.esc(r.topic)}</a>` : ''}</div>
-              ${Card.chip(r.profile, r.profileName, r.photo)}
+              <div class="hq-rcard-meta"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code><b class="hq-rcard-who">${UI.esc(r.profileName || 'Unknown profile')}</b><small class="hq-muted">${UI.when(r.createdAt)}</small>${r.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-rounded-dots"></i> ${UI.esc(r.topic)}</a>` : ''}</div>
             </div>
             <b class="hq-rcard-subject">${UI.esc(r.subject)}</b>
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(r.description.replace(/[#>*_`|~-]+/g, ' ').replace(/\s+/g, ' ').trim())}</p>
@@ -1158,12 +1158,10 @@ const Reports = {
     const form = document.getElementById('report-form');
     form.reset();
     const f = form.elements;
-    await this.profileOptions(f.profile, '— pick a profile —');
-    f.profile.insertAdjacentHTML('beforeend', '<option value="OWNER">HQ (you)</option>');
     const topics = await UI.api('topics').catch(() => []);
     f.topic.innerHTML = '<option value="">— none: a report to the owner —</option>' + topics.map((p) => `<option value="${UI.esc(p.id)}">${UI.esc(p.id)} · ${UI.esc(p.title)}</option>`).join('');
     f.id.value = r ? r.id : '';
-    f.profile.value = r ? r.profile : (this.profile || '');
+    document.getElementById('report-form-from').innerHTML = r && r.profile !== 'OWNER' ? `${UI.esc(r.profileName || r.profile)} <code>${UI.esc(r.profile)}</code> (you edit an agent's report; it stays theirs)` : 'HQ (you). Agents send their own with <code>send_report</code>.';
     f.topic.value = r ? r.topic : '';
     f.subject.value = r ? r.subject : '';
     f.description.value = r ? r.description : '';
@@ -1235,7 +1233,7 @@ const Reports = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      const r = await UI.api('report', { id: f.id.value, profile: f.profile.value, topic: f.topic.value, subject: f.subject.value, description: f.description.value });
+      const r = await UI.api('report', { id: f.id.value, topic: f.topic.value, subject: f.subject.value, description: f.description.value });
       UI.close('modal-report');
       UI.toast(`Report ${r.id} saved`);
       await this.load();
@@ -1708,9 +1706,9 @@ const Profiles = {
       // its access and platforms (the capability list is on the profile card)
       document.getElementById('profiles').innerHTML = `<div flex="wrap" class="hq-pcards hq-agentcards">${rows.map((p) => `
         <div size="w:1/3" class="hq-pcard-cell" data-id="${UI.esc(p.id)}">
-          <article class="hq-pcard">
+          <article class="hq-pcard hq-artcard">
+            <button type="button" class="hq-rcard-art hq-agent-art" data-card="${UI.esc(p.hqId)}" title="${UI.esc(p.name)}"><img src="${UI.esc(p.photo || this.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
             <div flex="a:start" class="hq-pcard-top">
-              ${this.avatar(p, 'hq-avatar-lg')}
               <div flex="1" class="hq-pcard-who">
                 <div><code data-copy="${UI.esc(p.hqId)}" title="Copy the id">${UI.esc(p.hqId)}</code></div>
                 <b>${UI.esc(p.name)}</b>

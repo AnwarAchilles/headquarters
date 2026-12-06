@@ -55,6 +55,31 @@ class Session
   /** The header a client names its conversation with (ChatGPT; also in params._meta "openai/session"). */
   public const CHAT_HEADER = 'HTTP_X_OPENAI_SESSION';
 
+  /** The params._meta keys a client names its conversation with: Claude (claude.ai, Claude Code) and ChatGPT. */
+  public const CHAT_META = ['com.anthropic/session', 'openai/session'];
+
+  /** params._meta of the request being handled (Server sets it). */
+  public static array $meta = [];
+
+  /**
+   * The chat of this request, when the client names it (one per conversation, the same on every call of it, whatever its
+   * Mcp-Session-Id or IP): chat-<hash>. '' = the client names none (Gemini, curl): then HQ cannot tell its chats apart.
+   */
+  public static function chat(): string
+  {
+    $header = trim((string) ($_SERVER[self::CHAT_HEADER] ?? ''));
+    if ($header !== '') {
+      return 'chat-' . substr(hash('sha256', self::connector() . '|' . $header), 0, 16); // as guess(): the session of a ChatGPT chat
+    }
+    foreach (self::CHAT_META as $key) {
+      $value = self::$meta[$key] ?? '';
+      if (is_string($value) && trim($value) !== '') {
+        return 'chat-' . substr(hash('sha256', $key . '|' . trim($value)), 0, 16);
+      }
+    }
+    return '';
+  }
+
   /**
    * The fallback id of an HTTP client that sends no Mcp-Session-Id: one chat when the client names it (ChatGPT sends
    * X-OpenAI-Session, one per conversation: chat-<hash of the connector + it>), else the connector (shared by its chats).

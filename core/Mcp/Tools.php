@@ -38,7 +38,7 @@ use Headquarters\Workflow;
  *                                 (old names read_board / read_report / write_board / delete_card still answer)
  *                          Reports: send_report (topic = a report on a topic) · read_reports · delete_report
  *                          Watch HQ: read_logs · list_sessions · read_access · read_setup
- *                          Dataset: read_dataset · write_role · delete_role · write_platform · delete_platform · write_label · delete_label
+ *                          Dataset: read_dataset · write_role · delete_role · write_platform · delete_platform · write_label · delete_label · write_workflow · delete_workflow
  *                          Docs: read_docs (DOCUMENTATION, WORKFLOW, README, CHANGELOG, JOURNEY)
  *   owner only, never MCP  the Access itself, setup, notes, the GitHub token (no agent can give itself more)
  * A tool other than list_roles / register needs a registered, unblocked session (the credential).
@@ -348,6 +348,22 @@ class Tools
       self::tool('delete_label', 'Delete a label',
         'Delete a label by its id (topics lose it). Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
+      self::tool('write_workflow', 'Add or edit a workflow',
+        'A role\'s steps, in order. Without id: a new workflow (name and steps required). With id (WF-…): change only the fields given; '
+          . 'steps replaces the whole list. Each step: tool (an HQ tool; empty = Work, outside HQ), required (true/false), note (English). '
+          . 'One workflow per role; a step\'s tool must be a basic tool or one the roles have in Access. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'The workflow to edit (empty = new)'],
+          'name' => ['type' => 'string'], 'description' => ['type' => 'string'],
+          'roles' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Role ids (RL-…)'],
+          'steps' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => [
+            'tool' => ['type' => 'string'], 'required' => ['type' => 'boolean'], 'note' => ['type' => 'string'],
+          ]]],
+          'hq_id' => $hq,
+        ]], false),
+      self::tool('delete_workflow', 'Delete a workflow',
+        'Delete a workflow by its id (WF-…): its roles go back to the default flow. Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
       self::tool('read_docs', 'Read the documents',
         'The documents of HQ, as Markdown: documentation (the user guide), workflow (the MCP flow of an agent), readme, changelog, '
           . 'journey (how HQ was built). Without name: the list. Only when your role has that access.',
@@ -408,6 +424,8 @@ class Tools
       'delete_role'    => self::guard('delete_role', $args, fn($me) => self::deleteRole($me, $args)),
       'write_platform', 'write_label' => self::guard($name, $args, fn($me) => self::writeData($name === 'write_label' ? 'label' : 'platform', $args)),
       'delete_platform', 'delete_label' => self::guard($name, $args, fn($me) => self::deleteData($name === 'delete_label' ? 'label' : 'platform', $args)),
+      'write_workflow' => self::guard('write_workflow', $args, fn($me) => self::writeWorkflow($args)),
+      'delete_workflow' => self::guard('delete_workflow', $args, fn($me) => self::deleteData('workflow', $args)),
       'read_docs'      => self::guard('read_docs', $args, fn($me) => self::readDocs(trim(strtolower((string) ($args['name'] ?? ''))))),
       default => throw new RpcException(-32602, "Unknown tool: $name"),
     };
@@ -1004,9 +1022,19 @@ class Tools
     return self::ok(ucfirst($kind) . ' ' . (trim((string) ($args['id'] ?? '')) === '' ? 'added' : 'saved') . ": {$item['name']} ({$item['id']})", [$kind => $item]);
   }
 
+  private static function writeWorkflow(array $args): array
+  {
+    $in = array_intersect_key($args, array_flip(['id', 'name', 'description', 'roles', 'steps']));
+    [$w, $errors] = Workflow::save($in);
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok('Workflow ' . (trim((string) ($args['id'] ?? '')) === '' ? 'added' : 'saved') . ": {$w['name']} ({$w['id']})\n\n" . Workflow::text($w), ['workflow' => $w]);
+  }
+
   private static function deleteData(string $kind, array $args): array
   {
-    $class = $kind === 'label' ? Label::class : Platform::class;
+    $class = ['label' => Label::class, 'workflow' => Workflow::class][$kind] ?? Platform::class;
     $id = trim((string) ($args['id'] ?? ''));
     if (!$class::delete($id)) {
       return self::fail("No $kind \"$id\".");

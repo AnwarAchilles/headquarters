@@ -89,6 +89,7 @@ class Profile
       'updatedAt' => (string) ($p['updatedAt'] ?? ''),
       'seenAt' => (string) ($p['seenAt'] ?? ''),
       'handover' => (string) ($p['handover'] ?? ''), // since when it waits for a new chat (Profile::handover), '' = not
+      'chat' => (string) ($p['chat'] ?? ''), // the chat that holds it (Session::chat), '' = none known: one profile, one chat
     ];
   }
 
@@ -222,10 +223,35 @@ class Profile
     return array_values(array_filter(self::all(), fn($p) => in_array($session, $p['sessions'], true) && self::holds($p, $session)));
   }
 
+  /**
+   * Free to take with register {hq_id}: a profile the owner made that no chat used yet, or one the owner handed over
+   * (Profile::handover puts it back to that state). Any other profile is held: only its own chat uses it.
+   */
+  public static function available(array $p): bool
+  {
+    return $p['handover'] !== '' || ($p['chat'] === '' && $p['agentId'] === '' && !$p['sessions']);
+  }
+
+  /** A profile in use before HQ knew its chat: the chat that already uses it (its session) holds it from now on. */
+  private static function claim(array $p): array
+  {
+    $chat = Session::chat();
+    if ($chat !== '' && $p['chat'] === '') {
+      $p['chat'] = $chat;
+      self::write($p);
+    }
+    return $p;
+  }
+
   /** One chat, one profile: a chat-… session holds the profile whose agentId is that chat; other sessions hold what they entered. */
   public static function holds(array $p, string $session): bool
   {
-    return !str_starts_with($session, 'chat-') || $p['agentId'] === $session;
+    if (str_starts_with($session, 'chat-')) {
+      return $p['agentId'] === $session;
+    }
+    // a client that names its chat (Claude, ChatGPT): only the chat that holds the profile, whatever the session
+    $chat = Session::chat();
+    return $chat === '' || $p['chat'] === '' || $p['chat'] === $chat;
   }
 
   /** An HTTP session of its own (chat-…, or an Mcp-Session-Id): its connector is known, and a new one may come at any turn (Gemini opens one per turn). */
@@ -251,27 +277,27 @@ class Profile
     $hqId = trim($hqId);
     if ($hqId === '' && ($here = self::of($session)) && (self::shared($session) || count($here) > 1)) {
       return [null, 'Pass hq_id (your HQ id, on your card) on every call: ' . (self::shared($session) ? 'this connection is shared by several chats' : 'several agents use this connection')
-        . ', so HQ cannot tell who you are without it. Known here: ' . implode(', ', array_map(fn($p) => "{$p['name']} ({$p['hqId']})", $here))
-        . '. Not one of them? call list_roles, then register as a new agent.'];
+        . ', so HQ cannot tell who you are without it. Not in HQ yet? call list_roles, then register as a new agent (or register {hq_id} with the id the user gave you in a hand-over).'];
     }
     if ($hqId !== '') {
       $p = self::get($hqId);
+      if ($p && in_array($session, $p['sessions'], true) && !self::holds($p, $session)) {
+        return [null, "{$p['hqId']} ({$p['name']}) is held by another chat: one profile, one chat. Use your own profile; if the user wants this chat to take it over, they press Hand-over on its Profile card first."];
+      }
       if (!$p || !in_array($session, $p['sessions'], true) || !self::holds($p, $session)) {
         return [null, "$hqId has not entered HQ through this connection: call register with hq_id \"$hqId\" first."];
       }
-      return [$p, ''];
+      return [self::claim($p), ''];
     }
     $bound = (string) (Session::get($session)['profile'] ?? '');
     if ($bound !== '' && ($p = self::get($bound)) && in_array($session, $p['sessions'], true) && self::holds($p, $session)) {
-      return [$p, ''];
+      return [self::claim($p), ''];
     }
     $p = self::bySession($session);
     if ($p) {
-      return [$p, ''];
+      return [self::claim($p), ''];
     }
-    $known = self::own($session) ? array_filter(self::of(Session::connector()), fn($x) => $x['active']) : [];
-    return [null, 'This chat has not entered HQ yet: ' . ($known ? 'this connector knows ' . implode(', ', array_map(fn($x) => "{$x['name']} ({$x['hqId']})", $known))
-      . '. One of them (the user told you)? call register with hq_id. Else call ' : 'call ') . 'list_roles (it explains how), then register.'];
+    return [null, 'This chat has not entered HQ yet: call list_roles (it explains how), then register. Taking over a profile? Only with the HQ id the user gave you (a hand-over): register {hq_id}.'];
   }
 
   /** The picture of an agent without a photo (the dashboard shows it; MCP names it). */
@@ -321,6 +347,9 @@ class Profile
     if ($old && str_starts_with($old['agentId'], 'chat-') && $p['agentId'] !== $old['agentId']) {
       $p['sessions'] = array_values(array_diff($p['sessions'], [$old['agentId']]));
     }
+    if ($old && $p['agentId'] !== $old['agentId']) {
+      $p['chat'] = ''; // the owner changes or clears the Agent ID: the chat that held it lets go
+    }
     $errors = [];
     if ($p['name'] === '') {
       $errors[] = 'The name is required (any name, a dummy is fine).';
@@ -359,6 +388,7 @@ class Profile
     $before = $p;
     $p['agentId'] = '';
     $p['sessions'] = [];
+    $p['chat'] = '';
     $p['handover'] = date('c');
     $p['updatedAt'] = date('c');
     self::write($p);
@@ -397,6 +427,10 @@ class Profile
   {
     $take = trim((string) ($in['hq_id'] ?? ''));
     $chat = str_starts_with($session, 'chat-');
+    $key = $chat ? $session : Session::chat(); // the chat of this request, '' = unknown
+    if ($key !== '' && ($held = array_values(array_filter(self::all(), fn($x) => $x['chat'] === $key))) && strcasecmp($take, $held[0]['hqId']) !== 0) {
+      return [null, ["This chat is already {$held[0]['name']} ({$held[0]['hqId']}): one chat holds one profile. Pass hq_id \"{$held[0]['hqId']}\" on your calls; another profile needs a new chat."]];
+    }
     // one chat, one profile: this chat already holds one → only that one again
     if ($chat && ($held = self::of($session)) && strcasecmp($take, $held[0]['hqId']) !== 0) {
       return [null, ["This chat is already {$held[0]['name']} ({$held[0]['hqId']}): one chat holds one profile. Pass hq_id \"{$held[0]['hqId']}\" (or nothing) on your calls; another profile needs a new chat."]];
@@ -408,6 +442,10 @@ class Profile
       }
       if ($chat && str_starts_with($p['agentId'], 'chat-') && $p['agentId'] !== $session) {
         return [null, ["{$p['hqId']} ({$p['name']}) is held by another chat: one profile, one chat. Ask the user to release it (Profile page: clear its Agent ID), or register as a new agent."]];
+      }
+      // held (in use by another chat) unless the owner made it and no chat used it yet, or handed it over
+      if ($key !== '' && $p['chat'] !== $key && !self::available($p)) {
+        return [null, ["{$p['hqId']} ({$p['name']}) is in use by another chat: one profile, one chat. A chat takes an existing profile only when the user hands it over (Hand-over on its Profile card); else register as a new agent."]];
       }
     } else {
       $photo = trim((string) ($in['photo'] ?? $in['photo_url'] ?? ''));
@@ -460,6 +498,7 @@ class Profile
     // a chat-… session: the agent id IS this chat (one chat, one profile)
     $p['agentId'] = $chat ? $session : (trim((string) ($in['agent_id'] ?? '')) ?: ($fallback ? (self::shared($session) ? '' : $session) : $p['agentId']));
     $p['client'] = $client ?: $p['client'];
+    $p['chat'] = $key !== '' ? $key : $p['chat'];
     $p['updatedAt'] = $now;
     $p['seenAt'] = $now;
     $took = $p['handover'] !== ''; // a new chat takes a handed-over profile: the hand-over ends

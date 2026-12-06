@@ -521,7 +521,12 @@ Exura::module('GET', 'api/reports/new', function () {
 });
 
 Exura::module(['POST', 'PUT'], 'api/report', function () {
-  [$r, $errors] = Report::save(Exura::method());
+  $in = (array) Exura::method();
+  unset($in['profile']); // the owner writes as HQ, never in an agent's name; an edit keeps who wrote it
+  if (trim((string) ($in['id'] ?? '')) === '') {
+    $in['profile'] = Topic::OWNER;
+  }
+  [$r, $errors] = Report::save($in);
   if ($errors) {
     hq_fail(implode(' ', $errors), $errors === ['Report not found.'] ? 404 : 422);
   }

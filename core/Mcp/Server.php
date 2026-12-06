@@ -81,6 +81,7 @@ class Server
 
     self::log("← $method");
 
+    Session::$meta = (array) (((array) $params)['_meta'] ?? []);
     try {
       if ($method !== 'initialize' && !$isNotification) {
         Session::touch(self::current(), self::$transport);
@@ -190,12 +191,9 @@ class Server
     }
     self::log("session {$s['id']} · {$s['client']['name']}");
 
-    // agents this connection already knows (every chat of one Claude.ai connector shares it): named, never taken over.
-    // A new chat is not one of them until it says so (register hq_id): no profile changes hands by itself
-    $here = array_filter(\Headquarters\Profile::of(self::$transport === 'http' ? Session::connector() : self::$session), fn($p) => $p['active']);
-    $known = $here ? 'This connection already knows: ' . implode(', ', array_map(fn($p) => "{$p['name']} ({$p['hqId']}, " . (\Headquarters\Role::get($p['role'])['name'] ?? $p['role']) . ')', $here))
-      . '. Are you one of them (the user told you, or your chat already has that card)? call register with hq_id (or pass hq_id on a tool), and pass hq_id on every call unless HQ says this chat is your own. '
-      . 'Never take a profile that is not yours: otherwise enter HQ as a new agent, as below.' . "\n\n" : '';
+    // no profile of this connection is named to a new chat: one changes chat only when the owner hands it over
+    // (Profile::handover: the user gives the new chat its hq_id)
+    $known = 'Taking over a profile? Only with the HQ id the user gave you (a hand-over message): register {hq_id}. Never guess or ask HQ for one.' . "\n\n";
 
     return [
       'protocolVersion' => $version,

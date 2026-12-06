@@ -5,10 +5,23 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`).
 
 ## Unreleased
 
+### One profile, one chat (security)
+- Found by Aria Wiratama (RP-ZKE7JP): another chat could take a profile with `register {hq_id}` alone. HQ now reads the chat a client names on every call (`_meta` `com.anthropic/session` of Claude, `openai/session` / `X-OpenAI-Session` of ChatGPT: `Session::chat`), whatever its Mcp-Session-Id or IP, and keeps it on the profile (`chat`).
+- A profile held by one chat is refused to any other chat, on `register` and on every call with its `hq_id`, until the owner presses **Hand-over** (or changes / clears its Agent ID). A chat that holds a profile cannot make a second one.
+- **Available or held** (re-test by Lior Kestrel, RP-ZSYMMJ: the first claim in a new chat still worked): `register {hq_id}` takes only an **available** profile: one the owner made that no chat used yet, or one handed over (Hand-over puts it back to that state). Any other profile is **held**: only its own chat uses it (`Profile::available`). A chat that already used a profile before this (its session) holds it from its first call (`Profile::claim`). No password: the chat id comes with every request by itself.
+- A client that names no chat (Gemini, curl) works as before.
+- MCP no longer names the profiles of a connection to a chat that has not entered (initialize, a call without hq_id): before hand-over existed, a new chat picked its old profile from that list. Now a profile changes chat only with the HQ id the owner gives in a hand-over.
+
+### Reports: HQ writes as HQ
+- The dashboard no longer picks who reports: a new report is always from HQ (the owner); editing an agent's report keeps it theirs (`api/report` drops `profile`). Agents send their own with `send_report`.
+- Report cards show the reporter's photo big in the top right, fading into the card (like a squad), with the name under the id.
+- Profile cards get the same: the agent's photo big on the left, fading to the right and down (a click opens its profile card).
+
 ### Workflow
 - Dataset → **Workflow**, under Access (`core/Workflow.php`, `storage/workflows.json`, `api/workflows`, `api/workflow`): a role's steps in order, each a tool (or *Work* = outside HQ), required or optional, with a note. Ids WF-XXXXXX; one workflow per role; a step's tool must be a basic tool or one the roles have in Access.
 - The agent reads it on its card (register, own get_profile) instead of the default flow. HQ cannot force it: a tool answer reminds the agent of a required step before it that it has not done since it entered (from the MCP log).
 - MCP `read_dataset` kind `workflow`; Activity type `workflow`.
+- Access → Dataset: `write_workflow` (add / edit: without id a new one, steps replaces the whole list) and `delete_workflow`, for a role the owner trusts.
 
 ### Icons: AI clients and platforms
 - Dataset → **AI client** (`core/Client.php`, `storage/clients.json`): name, icon, codes (the MCP client names, by comma: claude-code, openai-mcp…). The profile card shows the icon of its agent's AI instead of the client name (the name on hover).
