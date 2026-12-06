@@ -25,7 +25,7 @@ class Profile
 {
   public const SESSIONS = 10;
 
-  public const PHOTO_BYTES = 2 * 1024 * 1024;
+  public const PHOTO_BYTES = 5 * 1024 * 1024;
 
   private const PHOTO_TYPES = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp', 'image/gif' => 'gif', 'image/svg+xml' => 'svg'];
 
@@ -88,6 +88,7 @@ class Profile
       'createdAt' => (string) ($p['createdAt'] ?? ''),
       'updatedAt' => (string) ($p['updatedAt'] ?? ''),
       'seenAt' => (string) ($p['seenAt'] ?? ''),
+      'handover' => (string) ($p['handover'] ?? ''), // since when it waits for a new chat (Profile::handover), '' = not
     ];
   }
 
@@ -273,6 +274,9 @@ class Profile
       . '. One of them (the user told you)? call register with hq_id. Else call ' : 'call ') . 'list_roles (it explains how), then register.'];
   }
 
+  /** The picture of an agent without a photo (the dashboard shows it; MCP names it). */
+  public const NO_PHOTO = '/assets/brand/avatar.webp';
+
   /** AI platforms and models: never a persona name. */
   public const AI_NAMES = ['claude', 'anthropic', 'chatgpt', 'gpt', 'openai', 'gemini', 'bard', 'copilot', 'llama', 'mistral', 'grok', 'deepseek', 'qwen', 'perplexity'];
 
@@ -343,6 +347,49 @@ class Profile
   }
 
   /**
+   * Hand-over (the owner, Profile page): the profile lets its chat go (Agent ID cleared, every session dropped: the old chat
+   * can no longer act as it) and waits for a new chat: register {hq_id} takes it and ends the hand-over. Returns the profile.
+   */
+  public static function handover(string $id): ?array
+  {
+    $p = self::get($id);
+    if (!$p) {
+      return null;
+    }
+    $before = $p;
+    $p['agentId'] = '';
+    $p['sessions'] = [];
+    $p['handover'] = date('c');
+    $p['updatedAt'] = date('c');
+    self::write($p);
+    Activity::add('changed', 'profile', $p['hqId'], $p['name'], ['agentId' => $before['agentId'], 'handover' => $before['handover']], ['agentId' => '', 'handover' => $p['handover']]);
+    return $p;
+  }
+
+  /** The message for the new chat: enter HQ again as this profile, onboard again, then continue its open work. */
+  public static function handoverText(array $p): string
+  {
+    $role = Role::get($p['role']);
+    $all = Report::all($p['hqId']); // newest first: the first is its last report (the hand-over summary, when asked for)
+    $reports = array_filter($all, fn($r) => $r['state'] === 'open');
+    $topics = array_filter(Topic::all('open'), fn($t) => $t['author'] === $p['hqId']);
+    $unread = count(array_filter(Inbox::all($p['hqId']), fn($m) => $m['to'] === $p['hqId'] && $m['readAt'] === ''));
+    $work = array_merge(
+      array_map(fn($r) => "- Report {$r['id']}: {$r['subject']}" . ($r['topic'] !== '' ? " (on {$r['topic']})" : ''), array_slice(array_values($reports), 0, 8)),
+      array_map(fn($t) => "- Topic {$t['id']}: {$t['title']}", array_slice(array_values($topics), 0, 8))
+    );
+    return "You take over an agent of Headquarters (HQ), the owner's MCP server (" . Headquarters::url() . "/mcp).\n\n"
+      . "1. Onboard again, from the start: call list_roles and read how HQ works.\n"
+      . "2. register {hq_id: \"{$p['hqId']}\"}: you become {$p['name']} (" . ($role['name'] ?? $p['role']) . "). Take this profile: never make a new one.\n"
+      . "3. Read your card (get_profile): play the persona, follow your role's instructions and your note.\n"
+      . "4. read_inbox" . ($unread ? " ($unread unread)" : '') . ": what the other agents asked.\n"
+      . "5. Then continue the work" . ($all ? ', starting from the last report of the previous chat (below)' : '') . ":\n"
+      . ($work ? implode("\n", $work) : '- Nothing open: ask the owner what is next.') . "\n"
+      . ($all ? "\n## The last report of the previous chat ({$all[0]['id']}, {$all[0]['createdAt']})\n**{$all[0]['subject']}**\n\n"
+        . Headquarters::cut($all[0]['description'], 4000) . "\n" : '');
+  }
+
+  /**
    * Enter HQ with this session. $in: {hq_id} takes an existing profile, or {name, role, capability, description, photo | photo_svg | photo_base64,
    * agent_id?} makes a new one (name = the agent's persona, not the role). Returns [profile, errors].
    */
@@ -377,9 +424,6 @@ class Profile
       }
       if (trim((string) ($in['description'] ?? '')) === '') {
         $missing[] = 'description: your commitment to the role: the work you take on, once you understand what the role is responsible for';
-      }
-      if ($photo === '' && $upload === '') {
-        $missing[] = 'a photo: an anime-style portrait of your persona, 256x256px: generate it when you can make images (photo_base64, or photo = its link), else draw it as photo_svg (viewBox 0 0 256 256)';
       }
       if ($missing) {
         return [null, array_merge(['A new profile needs (or pass hq_id to take a profile the user gave you):'], array_map(fn($m) => "- $m", $missing))];
@@ -418,13 +462,18 @@ class Profile
     $p['client'] = $client ?: $p['client'];
     $p['updatedAt'] = $now;
     $p['seenAt'] = $now;
+    $took = $p['handover'] !== ''; // a new chat takes a handed-over profile: the hand-over ends
+    $p['handover'] = '';
     self::write($p);
     Session::use($session, $p['id']);
-    return [$p, []];
+    if ($took) {
+      Activity::add('changed', 'profile', $p['hqId'], $p['name'], ['handover' => 'waiting'], ['handover' => 'taken by ' . $session]);
+    }
+    return [$p + ['tookOver' => $took], []];
   }
 
   /**
-   * Store a photo for a profile: base64 data (optionally a data: URL) of a PNG, JPEG, WebP, GIF or SVG (≤ 2 MB), or SVG markup.
+   * Store a photo for a profile: base64 data (optionally a data: URL) of a PNG, JPEG, WebP, GIF or SVG (≤ 5 MB), or SVG markup.
    * Returns [profile, error].
    */
   public static function photo(string $id, string $data, string $type = ''): array
@@ -460,7 +509,7 @@ class Profile
       return [null, 'The photo is empty or not an image (give an image link, SVG markup, or base64 / a data: URL of a PNG, JPEG, WebP, GIF or SVG).'];
     }
     if (strlen($bytes) > self::PHOTO_BYTES) {
-      return [null, 'The photo is larger than 2 MB.'];
+      return [null, 'The photo is larger than 5 MB.'];
     }
     $raster = @getimagesizefromstring($bytes); // a PNG/JPEG/WebP/GIF first: its metadata (XMP) may hold "<svg" text
     if (empty($raster['mime']) && ($type === 'image/svg+xml' || stripos(substr($bytes, 0, 4000), '<svg') !== false)) {
@@ -509,9 +558,9 @@ class Profile
 
   /**
    * Fetch an image link for a photo (the agent's or the owner's): http(s) only, public hosts only (never this computer
-   * or its network), at most 2 MB, 3 redirects. Returns [bytes, error].
+   * or its network), at most 5 MB, 3 redirects. Returns [bytes, error].
    */
-  private static function download(string $url): array
+  public static function download(string $url, string $accept = 'image/*'): array
   {
     if (!function_exists('curl_init')) {
       return ['', 'PHP curl is off: give the photo as SVG or base64 instead.'];
@@ -536,7 +585,7 @@ class Profile
       curl_setopt_array($c, [
         CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 8,
         CURLOPT_RESOLVE => [$host . ':' . ($u['port'] ?? (strtolower($u['scheme']) === 'https' ? 443 : 80)) . ':' . $ips[0]],
-        CURLOPT_USERAGENT => 'Headquarters', CURLOPT_HTTPHEADER => ['Accept: image/*'],
+        CURLOPT_USERAGENT => 'Headquarters', CURLOPT_HTTPHEADER => ['Accept: ' . $accept],
         CURLOPT_WRITEFUNCTION => function ($c, $chunk) use (&$body) {
           $body .= $chunk;
           return strlen($body) > self::PHOTO_BYTES ? 0 : strlen($chunk);
@@ -548,7 +597,7 @@ class Profile
       $error = curl_error($c);
       curl_close($c);
       if (strlen($body) > self::PHOTO_BYTES) {
-        return ['', 'The photo is larger than 2 MB.'];
+        return ['', 'The photo is larger than 5 MB.'];
       }
       if ($status >= 300 && $status < 400 && $next !== '') {
         $url = $next;
@@ -636,20 +685,20 @@ class Profile
     }
     if ($file['error'] !== UPLOAD_ERR_OK) {
       return [null, match ($file['error']) {
-        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'The photo is larger than the server allows (2 MB).',
+        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'The photo is larger than the server allows (5 MB).',
         UPLOAD_ERR_NO_FILE => 'No file in the field "photo".',
         default => 'The upload failed (code ' . $file['error'] . ').',
       }];
     }
     if ((int) $file['size'] > self::PHOTO_BYTES) {
-      return [null, 'The photo is larger than 2 MB.'];
+      return [null, 'The photo is larger than 5 MB.'];
     }
     $bytes = (string) file_get_contents($file['tmp_name']);
     return self::photo($id, str_starts_with(ltrim($bytes), '<') ? $bytes : base64_encode($bytes));
   }
 
   /** An SVG without scripts, event handlers, outside references or embedded HTML (it is served from this origin). */
-  private static function cleanSvg(string $svg): string
+  public static function cleanSvg(string $svg): string
   {
     // from the first <svg to the last </svg> (no regex over the whole file: a big SVG with an embedded image would hit the PCRE limits)
     $start = stripos($svg, '<svg');

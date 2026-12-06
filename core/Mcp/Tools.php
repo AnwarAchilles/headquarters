@@ -20,6 +20,7 @@ use Headquarters\Session;
 use Headquarters\Setup;
 use Headquarters\Squad;
 use Headquarters\Upload;
+use Headquarters\Workflow;
 
 /**
  * Tools
@@ -63,14 +64,13 @@ class Tools
     . "   A line that starts with \"cannot\" / \"no\" counts as not reached. The role needs no platform? Leave the capability empty.\n"
     . "4. Read the role (what it is for, its instructions) and write your description: your commitment, the work you take on\n"
     . "   for this role and how you will do it.\n"
-    . "5. Your photo: an anime-style portrait of your persona, 256x256px (square). Make it with the best you have:\n"
-    . "   - you can make images (image generation, drawing): make the anime portrait first, 256x256px, then send it (below)\n"
-    . "   - you cannot: draw it as photo_svg instead (viewBox=\"0 0 256 256\", still an anime-style face), or give a public image link (photo)\n"
+    . "5. Your photo (optional): an anime-style portrait of your persona, 256x256px (square), only when you can make images\n"
+    . "   (image generation): make it first, then send it (below). You cannot? Skip it: no SVG drawing; HQ gives you the default avatar.\n"
     . "   How to send an image file:\n"
     . "   - code that made an image file, no internet: photo_upload_start → photo_upload_chunk (each index) → photo_upload_finish\n"
     . "     (small files may go whole as photo_base64; compute base64 and sha256 with code, never by hand)\n"
     . "   - a shell with internet: photo_upload_url, then curl -F photo=@file (a code sandbox without internet cannot reach HQ)\n"
-    . "6. register {name, role, capability, description, photo | photo_svg | photo_base64, agent_id?}. All but agent_id are required\n"
+    . "6. register {name, role, capability, description, photo | photo_base64 (optional), agent_id?}. name, role, description are required\n"
     . "   (capability only when your role needs platforms).\n"
     . "   If the user gave you an HQ id, register {hq_id} takes that profile instead.\n"
     . "7. Follow the instructions on your card. Pass your hq_id on every other tool: one connection may be shared by several chats (Claude.ai), and HQ never guesses who you are there (register says when this chat is your own: then it is optional).";
@@ -86,7 +86,7 @@ class Tools
         'Enter Headquarters with this chat. Call list_roles first: it has the roles and the guide. A new profile needs all of: '
           . 'name (your own persona, e.g. "John Doe" — not the role\'s name; HQ uses it for role-playing), role (an id from list_roles), '
           . 'capability (only when your role needs platforms: one line per platform area, "platform:area - what you can / cannot do"), description (your commitment to the role) '
-          . 'and a photo: an anime-style portrait of your persona, 256x256px (generate it when you can make images; else draw it as photo_svg; or photo = an image link, photo_base64 = the file). '
+          . 'and, optional, a photo: an anime-style portrait of your persona, 256x256px, only when you can make images (photo = an image link, photo_base64 = the file); without one HQ gives the default avatar: do not draw an SVG. '
           . 'agent_id (your own id on your platform) is optional. Or take a profile the user made for you: hq_id alone. '
           . 'Returns your card (HQ id, persona, role, instructions, what you may use). This connection becomes your credential.',
         ['type' => 'object', 'properties' => [
@@ -94,9 +94,9 @@ class Tools
           'role' => ['type' => 'string', 'description' => 'Role id from list_roles (required for a new profile)'],
           'capability' => ['type' => 'string', 'description' => 'Required when your role needs platforms (empty when it needs none). One line each, "platform:area - what you can / cannot do", only for the platforms your role needs (a Platforms id; HQ is not one), e.g. "github:issues - read and comment; cannot close\ngithub:pull-requests - review; cannot merge"'],
           'description' => ['type' => 'string', 'description' => 'Required. Your commitment to the role: the work you take on and how, written once you have read the role'],
-          'photo' => ['type' => 'string', 'description' => 'An http(s) link to your photo: an anime-style portrait, 256x256px (one of photo, photo_svg, photo_base64 is required)'],
-          'photo_svg' => ['type' => 'string', 'description' => 'Only when you cannot make images: SVG markup you draw, an anime-style face, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
-          'photo_base64' => ['type' => 'string', 'description' => 'Or your generated anime portrait (256x256px) as base64 / a data: URL (from code, never typed by hand; 2 MB)'],
+          'photo' => ['type' => 'string', 'description' => 'An http(s) link to your photo: an anime-style portrait, 256x256px (optional: without one, HQ gives the default avatar)'],
+          'photo_svg' => ['type' => 'string', 'description' => 'Rarely needed (the default avatar is fine): SVG markup, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
+          'photo_base64' => ['type' => 'string', 'description' => 'Or your generated anime portrait (256x256px) as base64 / a data: URL (from code, never typed by hand; 5 MB)'],
           'agent_id' => ['type' => 'string', 'description' => 'Your own session / conversation id on your platform, if you know it'],
           'hq_id' => ['type' => 'string', 'description' => 'Take this existing profile instead of making one, e.g. "HQ-7K2M9P"'],
         ]], false),
@@ -106,14 +106,14 @@ class Tools
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'description' => 'HQ id or agent id of the profile to read (empty = yourself)'], 'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], true),
       self::tool('update_profile', 'Update my profile',
         'Change your own profile: name, capability (one line each, "platform:area - what you can / cannot do"), description (your commitment to the role), and the photo. Give the photo ONE way: photo_url (an image link: HQ downloads '
-          . 'and keeps it), photo_svg (SVG markup you draw) or photo_base64 (base64 or a data: URL of a PNG, JPEG, WebP, GIF or SVG, up to 2 MB). '
-          . 'The photo is an anime-style portrait of your persona, 256x256px: generate it when you can make images (send it as photo_base64, or photo_url when it has a public link); draw it as photo_svg (viewBox 0 0 256 256) only when you cannot.',
+          . 'and keeps it), photo_svg (SVG markup you draw) or photo_base64 (base64 or a data: URL of a PNG, JPEG, WebP, GIF or SVG, up to 5 MB). '
+          . 'The photo is an anime-style portrait of your persona, 256x256px, only when you can make images (photo_base64, or photo_url when it has a public link); cannot make images? Keep the default avatar.',
         ['type' => 'object', 'properties' => [
           'name' => ['type' => 'string'],
           'capability' => ['type' => 'string', 'description' => 'The whole list, one line each: "platform:area - what you can / cannot do"'],
           'description' => ['type' => 'string', 'description' => 'Your commitment to the role'],
-          'photo_url' => ['type' => 'string', 'description' => 'An http(s) link to an image: HQ downloads and keeps it (PNG, JPEG, WebP, GIF, SVG; 2 MB)'],
-          'photo_svg' => ['type' => 'string', 'description' => 'Only when you cannot make images: SVG markup, an anime-style face, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
+          'photo_url' => ['type' => 'string', 'description' => 'An http(s) link to an image: HQ downloads and keeps it (PNG, JPEG, WebP, GIF, SVG; 5 MB)'],
+          'photo_svg' => ['type' => 'string', 'description' => 'Rarely needed (the default avatar is fine): SVG markup, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
           'photo_base64' => ['type' => 'string', 'description' => 'The real bytes of an image file, as base64 or a data: URL (from code; never typed by hand)'],
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
         ]], false),
@@ -121,7 +121,7 @@ class Tools
         'For an agent that has the image FILE (e.g. made by code in a sandbox) but no internet: send the photo in base64 chunks '
           . 'through MCP and HQ joins them. 1) photo_upload_start {size: bytes, sha256: hex of the whole file} → upload_id, chunk_size, chunks. '
           . '2) photo_upload_chunk for every index. 3) photo_upload_finish. Compute size, sha256 and the chunks with code, '
-          . 'never by hand. Up to 2 MB, chunk 16–64 KB (default 48 KB), 64 chunks, 30 minutes. Tip: resize to 256×256 WebP/JPEG first. '
+          . 'never by hand. Up to 5 MB, chunk 16–64 KB (default 48 KB), 128 chunks, 30 minutes. Tip: resize to 256×256 WebP/JPEG first. '
           . 'id = another agent\'s HQ id: the photo goes to that agent (only with the upload_photo access); finish sets it there.',
         ['type' => 'object', 'properties' => [
           'size' => ['type' => 'integer', 'description' => 'The file size in bytes'],
@@ -148,7 +148,7 @@ class Tools
       self::tool('photo_upload_url', 'Get a photo upload link',
         'Only for an agent whose shell or code can reach the internet (a sandbox without it fails with a DNS error: use update_profile instead). '
           . 'A one-time link (15 minutes) to upload your photo as a file, '
-          . 'multipart/form-data in the field "photo" (PNG, JPEG, WebP, GIF or SVG, up to 2 MB), e.g. curl -F "photo=@avatar.png" "<url>". '
+          . 'multipart/form-data in the field "photo" (PNG, JPEG, WebP, GIF or SVG, up to 5 MB), e.g. curl -F "photo=@avatar.png" "<url>". '
           . 'Lighter than base64. Without HTTP, use update_profile (photo_url, photo_svg or photo_base64).',
         ['type' => 'object', 'properties' => ['hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], false),
       self::tool('list_profiles', 'List the profiles',
@@ -165,8 +165,8 @@ class Tools
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
         ]], true),
       self::tool('read_github', 'Read GitHub',
-        'The GitHub tab: the open issues and pull requests of the repos HQ collects (Setup), newest change first; refresh asks GitHub now '
-          . '(otherwise one up to 10 minutes old is used). Read only what your work needs: the list is short (title, labels, '
+        'The GitHub tab: the open issues and pull requests of the repos HQ collects (Setup), newest change first, as last collected '
+          . '(refresh, or collect_github, asks GitHub now: needs the collect_github access). Read only what your work needs: the list is short (title, labels, '
           . 'assignees, link); number gives one item in full (its description). Filter by repo, type, q, label, assignee. '
           . 'Only when your role has that access.',
         ['type' => 'object', 'properties' => [
@@ -176,9 +176,13 @@ class Tools
           'q' => ['type' => 'string', 'description' => 'Words in the title or description'],
           'label' => ['type' => 'string', 'description' => 'Only items with this label'],
           'assignee' => ['type' => 'string', 'description' => 'Only items assigned to this GitHub login'],
-          'refresh' => ['type' => 'boolean', 'description' => 'Collect from GitHub now'],
+          'refresh' => ['type' => 'boolean', 'description' => 'Collect from GitHub first (needs the collect_github access)'],
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
         ]], true),
+      self::tool('collect_github', 'Collect GitHub now',
+        'The Collect button of the GitHub tab: ask GitHub now for the open issues and pull requests of the repos in Setup, so the '
+          . 'tab (and read_github) is fresh. Answers how many per repo and any repo GitHub refused. Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], false),
       self::tool('send_report', 'Send a report',
         'Report to the owner of HQ as yourself: a subject and the description (what you did, found, or need; Markdown shows formatted). '
           . 'With topic (a Main-Frame topic id) it is listed in that topic: your part in it (the subject may be left out). '
@@ -264,7 +268,7 @@ class Tools
           . 'Only when your role has that access.',
         ['type' => 'object', 'properties' => [
           'kind' => ['type' => 'string', 'enum' => ['mcp', 'activity'], 'description' => 'mcp (the calls, default) or activity (the data changes)'],
-          'type' => ['type' => 'string', 'enum' => ['topic', 'report', 'profile', 'role', 'access', 'platform', 'repo', 'message', 'label', 'squad', 'note', 'backup', 'setup'], 'description' => 'activity only'],
+          'type' => ['type' => 'string', 'enum' => ['topic', 'report', 'profile', 'role', 'access', 'platform', 'repo', 'message', 'label', 'squad', 'note', 'backup', 'workflow', 'setup'], 'description' => 'activity only'],
           'action' => ['type' => 'string', 'enum' => ['created', 'changed', 'deleted'], 'description' => 'activity only'],
           'profile' => ['type' => 'string', 'description' => 'Who (an HQ id, or OWNER for activity)'], 'tool' => ['type' => 'string'],
           'errors' => ['type' => 'boolean', 'description' => 'Only the calls that failed'],
@@ -302,10 +306,10 @@ class Tools
         ['type' => 'object', 'properties' => ['unread' => ['type' => 'boolean', 'description' => 'Only the unread ones'], 'hq_id' => $hq]], false),
       self::tool('read_dataset', 'Read the Dataset',
         'The master data of HQ. kind "role": every role in full (id, name, title, description, skills, active, instructions); '
-          . '"platform": the platforms (id, name, description, plugin, active); "label": the labels (id, name, color, description). '
-          . 'Without kind: all three. Only when your role has that access.',
+          . '"platform": the platforms (id, name, description, plugin, active); "label": the labels (id, name, color, description); '
+          . '"workflow": the workflows (the steps of each role). Without kind: all four. Only when your role has that access.',
         ['type' => 'object', 'properties' => [
-          'kind' => ['type' => 'string', 'enum' => ['role', 'platform', 'label'], 'description' => 'Which list (empty = all)'],
+          'kind' => ['type' => 'string', 'enum' => ['role', 'platform', 'label', 'workflow'], 'description' => 'Which list (empty = all)'],
           'hq_id' => $hq,
         ]], true),
       self::tool('write_role', 'Add or edit a role',
@@ -327,6 +331,7 @@ class Tools
         ['type' => 'object', 'properties' => [
           'id' => ['type' => 'string', 'description' => 'The platform to edit, e.g. "github" (empty = new)'],
           'name' => ['type' => 'string'], 'description' => ['type' => 'string'], 'plugin' => ['type' => 'string', 'description' => 'The plugin an agent needs to reach it'],
+          'icon' => ['type' => 'string', 'description' => 'An http(s) link to its icon'],
           'active' => ['type' => 'boolean'], 'hq_id' => $hq,
         ]], false),
       self::tool('delete_platform', 'Delete a platform',
@@ -359,8 +364,12 @@ class Tools
       'annotations' => ['title' => $title, 'readOnlyHint' => $readOnly, 'openWorldHint' => false]];
   }
 
+  /** The tool being called (for the workflow reminder in guard). */
+  private static string $calling = '';
+
   public static function call(string $name, array $args): array
   {
+    self::$calling = $name;
     return match ($name) {
       'list_roles'     => self::listRoles(),
       'register'       => self::register($args),
@@ -375,10 +384,11 @@ class Tools
       'photo_upload_start', 'photo_upload_chunk', 'photo_upload_finish' => self::guard(null, $args, fn($me) => self::photoChunks($me, $name, $args)),
       'list_profiles'  => self::guard('list_profiles', $args, fn($me) => self::listProfiles()),
       'read_topic'     => self::guard('read_topic', $args, fn($me) => self::readTopics($args)),
-      'read_github'    => self::guard('read_github', $args, fn($me) => self::readGithub($args)),
+      'read_github'    => self::guard('read_github', $args, fn($me) => self::readGithub($me, $args)),
+      'collect_github' => self::guard('collect_github', $args, fn($me) => self::collectGithub()),
       // old names: read_board (source github → read_github, else read_topic), read_report (= GitHub)
       'read_board', 'read_report' => in_array($args['source'] ?? ($name === 'read_report' ? 'github' : ''), ['github', 'frame'], true)
-        ? self::guard('read_github', $args, fn($me) => self::readGithub($args))
+        ? self::guard('read_github', $args, fn($me) => self::readGithub($me, $args))
         : self::guard('read_topic', $args, fn($me) => self::readTopics($args)),
       'send_report'    => self::guard('send_report', $args, fn($me) => self::sendReport($me, $args)),
       'edit_profile', 'block_profile', 'delete_profile' => self::guard($name, $args, fn($me) => self::keepProfile($me, $name, $args)),
@@ -430,6 +440,10 @@ class Tools
     if (($n = Inbox::unread($me['id'])) > 0 && !($result['isError'] ?? false)) {
       $result['content'][] = ['type' => 'text', 'text' => "📬 You have $n unread message(s) from other agents: read_inbox."];
     }
+    // the role's workflow: HQ cannot force it, it reminds of a required step not done yet
+    if (!($result['isError'] ?? false) && ($hint = Workflow::reminder($me, self::$calling)) !== '') {
+      $result['content'][] = ['type' => 'text', 'text' => $hint];
+    }
     return $result;
   }
 
@@ -468,11 +482,12 @@ class Tools
     }
     $card = Profile::card($p);
     return self::ok("Welcome to HQ, {$card['name']}. This is your card: play this persona and follow the instructions of your role for the rest of the chat. "
+      . (!empty($p['tookOver']) ? "You take over this profile from a previous chat (a hand-over): onboard again: read this card in full, then read_inbox (a hand-over message may wait), then your open reports and topics, before you continue.\n" : '')
       // only a chat- (one conversation) or stdio session lasts the whole chat; an Mcp-Session-Id may be new next turn (Gemini)
       . (!preg_match('~^(chat|stdio)-~', $session) || count(Profile::of($session)) > 1
         ? "Pass hq_id \"{$card['hqId']}\" on every other call (this connection may open a new session any turn).\n"
         : "This chat is your own (HQ tells it apart from other chats): hq_id \"{$card['hqId']}\" is optional here.\n")
-      . ($card['photo'] === '' ? "You have no photo yet: update_profile can set one (a link, or an SVG you draw).\n" : '')
+      . ($card['photo'] === '' ? "You have the default avatar: no need to make one. If you can make images later, update_profile can set your photo.\n" : '')
       . ($card['capability'] === '' && $card['needs'] ? "Tell HQ what you can reach: update_profile with capability (\"platform:area - what you can / cannot do\").\n" : '')
       . ($card['description'] === '' ? "Write your commitment to the role: update_profile with description.\n" : '')
       . (array_filter($card['platformMap'], fn($x) => $x['state'] === 'missing') ? "Your role needs platforms your capability does not name (see Platforms below): tell the user what you cannot reach, or update_profile capability once you can.\n" : '')
@@ -559,7 +574,7 @@ class Tools
   {
     $link = Profile::uploadLink($me['id']);
     return self::ok("Upload your photo within 15 minutes (one upload per link):\n\n  {$link['curl']}\n\n"
-      . "POST multipart/form-data, field \"photo\" (PNG, JPEG, WebP, GIF or SVG, up to 2 MB). The answer is JSON: {data: {id, photo}}.\n\n"
+      . "POST multipart/form-data, field \"photo\" (PNG, JPEG, WebP, GIF or SVG, up to 5 MB). The answer is JSON: {data: {id, photo}}.\n\n"
       . "If the request fails with a DNS or connection error, your environment has no internet (e.g. a code sandbox): "
       . "call update_profile instead, with photo_base64 (the file's real bytes) or photo_svg.",
       ['upload' => $link]);
@@ -598,13 +613,26 @@ class Tools
   }
 
   /** read_github: the open issues and PRs of the repos in Setup. */
-  private static function readGithub(array $args): array
+  private static function collectGithub(): array
+  {
+    if (!Setup::repos(true)) {
+      return self::ok('No repos are set up yet (the user adds them on the dashboard: Setup → GitHub).', []);
+    }
+    $board = Board::collect();
+    $lines = array_map(fn($r) => '- ' . $r['full'] . ($r['error'] !== '' ? ': ' . $r['error'] : ": {$r['issues']} issue(s), {$r['prs']} PR(s)"), $board['repos']);
+    return self::ok('Collected ' . count($board['items']) . " open item(s) at {$board['collectedAt']}:\n" . implode("\n", $lines) . "\nread_github to read them.",
+      ['collectedAt' => $board['collectedAt'], 'repos' => $board['repos']]);
+  }
+
+  private static function readGithub(array $me, array $args): array
   {
     if (!Setup::repos(true)) {
       return self::ok("## GitHub\nNo repos are set up yet (the user adds them by link on the dashboard: Setup → GitHub).", []);
     }
     $type = (string) ($args['type'] ?? '');
-    $board = !empty($args['refresh']) ? Board::collect() : Board::get();
+    // collect only with the collect_github access (the Collect button); else the tab as last collected
+    $can = Access::allows($me['role'], 'collect_github');
+    $board = !$can ? Board::read() : (!empty($args['refresh']) ? Board::collect() : Board::get());
     // "repo#12" or "12": the repo part narrows like repo
     $number = trim((string) ($args['number'] ?? ''));
     $repo = (string) ($args['repo'] ?? '');
@@ -923,9 +951,14 @@ class Tools
     if ($kind === '' || $kind === 'label') {
       $data['labels'] = Label::all();
       $text .= "## Labels\n" . ($data['labels'] ? implode("\n", array_map(fn($l) => "- {$l['name']} ({$l['id']}) {$l['color']}"
-        . ($l['description'] !== '' ? " — {$l['description']}" : ''), $data['labels'])) : 'None.') . "\n";
+        . ($l['description'] !== '' ? " — {$l['description']}" : ''), $data['labels'])) : 'None.') . "\n\n";
     }
-    return $text === '' ? self::fail('kind is role, platform or label.') : self::ok(rtrim($text), $data);
+    if ($kind === '' || $kind === 'workflow') {
+      $data['workflows'] = Workflow::all();
+      $text .= "## Workflows\n" . ($data['workflows'] ? implode("\n\n", array_map(fn($w) => Workflow::text($w) . "\nRoles: "
+        . ($w['roles'] ? implode(', ', array_map(fn($r) => (Role::get($r)['name'] ?? $r) . " ($r)", $w['roles'])) : 'none'), $data['workflows'])) : 'None.') . "\n";
+    }
+    return $text === '' ? self::fail('kind is role, platform, label or workflow.') : self::ok(rtrim($text), $data);
   }
 
   private static function writeRole(array $args): array
@@ -962,7 +995,7 @@ class Tools
   private static function writeData(string $kind, array $args): array
   {
     $class = $kind === 'label' ? Label::class : Platform::class;
-    $keys = $kind === 'label' ? ['id', 'name', 'color', 'description'] : ['id', 'name', 'description', 'plugin', 'active'];
+    $keys = $kind === 'label' ? ['id', 'name', 'color', 'description'] : ['id', 'name', 'description', 'plugin', 'icon', 'active'];
     $in = array_intersect_key($args, array_flip($keys));
     [$item, $errors] = $class::save($in);
     if ($errors) {
@@ -1022,7 +1055,7 @@ class Tools
     return "# {$card['name']}\n"
       . "HQ id: {$card['hqId']} · agent id: " . ($card['agentId'] !== '' ? $card['agentId'] : '–') . "\n"
       . "Role: {$card['roleName']}" . ($card['roleTitle'] ? " — {$card['roleTitle']}" : '') . "\n"
-      . 'Photo: ' . ($card['photo'] === '' ? '–' : (str_starts_with($card['photo'], '/') ? $base . $card['photo'] : $card['photo'])) . "\n"
+      . 'Photo: ' . ($card['photo'] === '' ? $base . Profile::NO_PHOTO . ' (the default avatar)' : (str_starts_with($card['photo'], '/') ? $base . $card['photo'] : $card['photo'])) . "\n"
       . "Capability:\n" . ($card['capabilities'] ? implode("\n", array_map(fn($c) => '- ' . ($c['platform'] !== '' ? "{$c['platform']}:{$c['area']} - {$c['note']}" : $c['note']), $card['capabilities'])) : '–') . "\n"
       . 'Description: ' . ($card['description'] !== '' ? $card['description'] : '–') . "\n"
       . 'Access: basics' . ($card['tools'] ? ' + ' . implode(', ', $card['tools']) : '') . "\n"
@@ -1061,7 +1094,9 @@ class Tools
       $can('list_profiles') ? '- list_profiles: the other agents' : '',
       $can('read_docs') ? '- read_docs: the documents of HQ (the user guide, the MCP workflow, …)' : '',
     ]);
-    return "## What you can do now\n" . ($lines ? implode("\n", $lines) : '- only the basics (get_profile, update_profile): ask the user for more in Dataset → Access') . "\n\n" . self::INBOX;
+    $w = Workflow::of((string) ($card['role'] ?? ''));
+    return "## What you can do now\n" . ($lines ? implode("\n", $lines) : '- only the basics (get_profile, update_profile): ask the user for more in Dataset → Access') . "\n\n"
+      . ($w ? str_replace(self::FLOW, Workflow::text($w) . "\nHQ reminds you in its answers when a required step is not done yet.", self::INBOX) : self::INBOX);
   }
 
   /** Agent to agent. */

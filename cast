@@ -652,7 +652,7 @@ Chanter::cast('serve --port --url', function () {
   }
   hq_title('SERVER {{color-secondary}}v' . Headquarters::VERSION . '{{color-end}}');
   Whisper::echo(" Dashboard  $url{{nl}} MCP        " . Headquarters::url() . "/mcp{{nl}} {{color-secondary}}Stop: Ctrl+C or close this window{{color-end}}{{nl}}{{nl}}");
-  passthru(implode(' ', [escapeshellarg(PHP_BINARY), "-S 127.0.0.1:$port", '-t ' . escapeshellarg(__DIR__ . '/dist'), escapeshellarg(__DIR__ . '/dist/index.php')]));
+  passthru(implode(' ', [escapeshellarg(PHP_BINARY), '-d upload_max_filesize=6M -d post_max_size=12M', "-S 127.0.0.1:$port", '-t ' . escapeshellarg(__DIR__ . '/dist'), escapeshellarg(__DIR__ . '/dist/index.php')]));
 }, 'The server (start opens it)');
 
 Chanter::cast('tunnel --port --name', function () {

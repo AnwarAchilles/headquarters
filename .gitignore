@@ -20,6 +20,8 @@ storage/activity.json
 storage/inbox.json
 storage/labels.json
 storage/squads.json
+storage/clients.json
+dist/assets/icons/
 storage/uploads.json
 storage/uploads/
 storage/notes/
@@ -35,3 +37,4 @@ storage/access.json
 # rune liberation: runtimes are fetched per machine (php cast tunnel --install)
 @liberation/*
 !@liberation/README.md
+storage/workflows.json

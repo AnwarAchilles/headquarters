@@ -49,7 +49,7 @@ class Backup
     @unlink($file);
     $zip = new \PharData($file, 0, null, \Phar::ZIP);
     $root = Headquarters::root();
-    foreach (['storage', 'dist/assets/photos'] as $base) {
+    foreach (['storage', 'dist/assets/photos', 'dist/assets/icons'] as $base) {
       $dir = $root . '/' . $base;
       if (!is_dir($dir)) {
         continue;

@@ -667,6 +667,7 @@ const Card = {
         </div>
       </div>
       ${p.description ? `<p class="hq-idcard-desc">${UI.esc(p.description)}</p>` : ''}
+      <div class="hq-idcard-cap"><small class="hq-label">Chat should be</small><code class="hq-chat-name" data-copy="${UI.esc(`HQ: ${p.roleName} - ${p.name}`)}" title="Copy: the name for its chat">HQ: ${UI.esc(p.roleName)} - ${UI.esc(p.name)} <i class="bx bx-copy"></i></code></div>
       <div class="hq-idcard-cap"><small class="hq-label">Capability</small>${Profiles.capList(p)}</div>
       <div class="hq-idcard-foot">
         <div><small class="hq-label">May use</small><div class="hq-tags">${tools.map((t) => `<span class="hq-chip">${UI.esc(t)}</span>`).join('')}</div></div>
@@ -1518,8 +1519,8 @@ const Squads = {
 
   // one slanted slice: the photo (or a bot), the name on hover; a click opens the profile card
   slice(m, i) {
-    return `<button type="button" class="hq-squad-slice${m.photo ? '' : ' none'}" style="--i:${i}" data-card="${UI.esc(m.hqId)}" title="${UI.esc(m.name + ' · ' + m.roleName)}">
-      ${m.photo ? `<img src="${UI.esc(m.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i class="bx bx-bot"></i>'}
+    return `<button type="button" class="hq-squad-slice" style="--i:${i}" data-card="${UI.esc(m.hqId)}" title="${UI.esc(m.name + ' · ' + m.roleName)}">
+      <img src="${UI.esc(m.photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer">
       <span class="hq-squad-slice-name">${UI.esc(m.name)}</span></button>`;
   },
 
@@ -1644,12 +1645,13 @@ const Squads = {
 };
 
 const Profiles = {
+  NOPHOTO: '/assets/brand/avatar.webp', // an agent without a photo
   list: [],
   q: '',
   layout: 'card', // card | table (UI.views)
 
   avatar(p, cls = '') {
-    return `<span class="hq-avatar ${cls}">${p.photo ? `<img src="${UI.esc(p.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i class="bx bx-bot"></i>'}</span>`;
+    return `<span class="hq-avatar ${cls}"><img src="${UI.esc(p.photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
   },
 
   // the capability as a list: "platform:area - note" lines; a line without the format shows as it is
@@ -1664,10 +1666,11 @@ const Profiles = {
   platformChips(p) {
     const map = p.platformMap || [];
     if (!map.length) return '<span class="hq-muted">–</span>';
-    return `<div class="hq-tags">${map.map((s) => `<span class="hq-chip ${{ ready: 'ok', missing: 'warn', extra: 'info' }[s.state]}" title="${UI.esc({ ready: 'Its role needs it, and it can reach it', missing: 'Its role needs it, but its capability does not name it' + (s.plugin ? ': needs ' + s.plugin : ''), extra: 'It can reach it (its role does not need it)' }[s.state])}">${UI.esc(s.name)}${s.state === 'missing' ? ' · no plugin' : ''}</span>`).join('')}</div>`;
+    return `<div class="hq-tags">${map.map((s) => PlatformBadge.html(s, s.name + ': ' + { ready: 'Its role needs it, and it can reach it', missing: 'Its role needs it, but its capability does not name it' + (s.plugin ? ': needs ' + s.plugin : ''), extra: 'It can reach it (its role does not need it)' }[s.state], s.state === 'missing' ? 'missing' : '')).join('')}</div>`;
   },
 
   status(p) {
+    if (p.handover) return '<span class="hq-chip warn" title="Hand-over: waiting for a new chat (register with its HQ id)">hand-over</span>';
     return !p.active ? '<span class="hq-chip bad">blocked</span>'
       : (!p.sessions.length ? '<span class="hq-chip warn">waiting for an agent</span>'
         : ({ online: '<span class="hq-chip ok" title="It called a tool in the last 5 minutes">online</span>', idle: '<span class="hq-chip draft" title="Quiet: no tool call in the last 5 minutes">idle</span>' }[p.status] || '<span class="hq-chip" title="No session left">offline</span>'));
@@ -1695,6 +1698,7 @@ const Profiles = {
           <button type="button" class="hq-icon-btn" data-act="card" title="View card"><i class="bx bx-id-card"></i></button>
           <button type="button" class="hq-icon-btn hq-badge-btn" data-act="inbox" title="Inbox: ${p.inbox.to} received (${p.inbox.unread} unread), ${p.inbox.from} sent${p.inbox.hq ? `, ${p.inbox.hq} new to HQ` : ''}"><i class="bx bx-envelope"></i>${p.inbox.hq ? `<b>${p.inbox.hq}</b>` : ''}</button>
           <button type="button" class="hq-icon-btn${p.hasNote ? ' on' : ''}" data-act="note" title="${p.hasNote ? 'Note: the owner wrote one' : 'Note: none yet'} (keys, instructions; only you write it)"><i class="bx ${p.hasNote ? 'bxs-note' : 'bx-note'}"></i></button>
+          <button type="button" class="hq-icon-btn${p.handover ? ' on' : ''}" data-act="handover" title="${p.handover ? 'Hand-over: waiting for a new chat (the message again)' : 'Hand-over: let its chat go, give the work to a new chat'}"><i class="bx bx-transfer-alt"></i></button>
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
           <button type="button" class="hq-icon-btn" data-act="toggle" title="${p.active ? 'Block: its sessions cannot enter' : 'Allow in again'}"><i class="bx ${p.active ? 'bx-block' : 'bx-check-circle'}"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
@@ -1721,7 +1725,7 @@ const Profiles = {
               <div><small class="hq-label">Platforms</small>${this.platformChips(p)}</div>
             </div>
             <div flex="a:middle j:between wrap" class="hq-pcard-foot">
-              <small class="hq-muted">${p.client.name ? UI.esc(p.client.name) + ' · ' : ''}seen ${UI.when(p.seenAt || p.updatedAt)}</small>
+              <small class="hq-muted hq-ai-line">${p.ai && p.ai.icon ? `<img class="hq-ai-icon" src="${UI.esc(p.ai.icon)}" alt="" title="${UI.esc(p.ai.name + ' · ' + p.client.name)}" referrerpolicy="no-referrer">` : (p.client.name ? `<span title="${p.ai ? UI.esc(p.ai.name) : 'Dataset → AI client: give it an icon'}">${UI.esc(p.client.name)}</span> · ` : '')}seen ${UI.when(p.seenAt || p.updatedAt)}</small>
               <div class="hq-actions">${buttons(p)}</div>
             </div>
           </article>
@@ -1746,12 +1750,31 @@ const Profiles = {
     Card.show(p);
   },
 
+  // hand-over: its chat goes (Agent ID cleared, sessions dropped), the profile waits; the modal gives the message for the new chat
+  async handover(p) {
+    try {
+      let d;
+      if (p.handover) {
+        d = await UI.api('profile/handover?id=' + encodeURIComponent(p.id));
+      } else {
+        if (!await UI.confirm(`Hand over ${UI.esc(p.name)}?`, `Its chat lets the profile go: the Agent ID is cleared and the old chat can no longer act as <b>${UI.esc(p.hqId)}</b>. A new chat takes it with the message that follows.<br><br><small class="hq-muted">Tip: first ask the old chat for a hand-over report (<code>send_report</code>: what it did, what is next): the message for the new chat carries its last report.</small>`, 'Hand over')) return;
+        d = await UI.api('profile/handover', { id: p.id });
+        UI.toast(`${p.name} is waiting for a new chat`);
+        this.load();
+      }
+      document.getElementById('handover-title').textContent = `Hand-over · ${p.name}`;
+      document.getElementById('handover-meta').innerHTML = `<code>${UI.esc(p.hqId)}</code> · waiting since ${UI.when(d.handover)}`;
+      document.getElementById('handover-text').value = d.text;
+      UI.open('modal-handover');
+    } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
   // read a picked file as a data: URL (sent as photoData)
   file(input) {
     return new Promise((resolve, reject) => {
       const file = input.files && input.files[0];
       if (!file) return resolve('');
-      if (file.size > 2 * 1024 * 1024) return reject(new Error('The photo is larger than 2 MB.'));
+      if (file.size > 5 * 1024 * 1024) return reject(new Error('The photo is larger than 5 MB.'));
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
       reader.onerror = () => reject(new Error('Could not read the file.'));
@@ -1772,12 +1795,12 @@ const Profiles = {
     const needs = (this.needs || {})[f.role.value] || [];
     const name = (id) => (this.platformNames || {})[id] || id;
     document.getElementById('profile-needs').innerHTML = !f.role.value ? 'Pick a role: its platforms show here.'
-      : (needs.length ? `This role needs: ${needs.map((id) => `<span class="hq-chip info">${UI.esc(name(id))}</span>`).join(' ')}` : 'This role needs no platform.');
+      : (needs.length ? `This role needs: ${needs.map((id) => PlatformBadge.html(id, name(id))).join(' ')}` : 'This role needs no platform.');
     if (!f.capability.value.trim() && needs.length) f.capability.value = needs.map((id) => `${id}:area - what it can / cannot do`).join('\n');
   },
 
   preview(src) {
-    document.getElementById('profile-photo-preview').innerHTML = src ? `<img src="${UI.esc(src)}" alt="" referrerpolicy="no-referrer">` : '<i class="bx bx-bot"></i>';
+    document.getElementById('profile-photo-preview').innerHTML = `<img src="${UI.esc(src || Profiles.NOPHOTO)}" alt="" referrerpolicy="no-referrer">`;
   },
 
   async edit(p) {
@@ -1788,6 +1811,7 @@ const Profiles = {
     try { [roles, platforms, access] = await Promise.all([UI.api('roles'), UI.api('platforms'), UI.api('access')]); } catch (err) { UI.toast(err.message, 'error'); return; }
     this.needs = Object.fromEntries(access.list.map((a) => [a.role, a.platforms]));
     this.platformNames = Object.fromEntries(platforms.map((s) => [s.id, s.name]));
+    PlatformBadge.set(platforms);
     f.role.innerHTML = '<option value="">Pick a role…</option>' + roles.map((r) => `<option value="${UI.esc(r.id)}">${UI.esc(r.name)}${r.role ? ' — ' + UI.esc(r.role) : ''}${r.active ? '' : ' (inactive)'}</option>`).join('');
     f.id.value = p ? p.id : '';
     f.name.value = p ? p.name : '';
@@ -1818,7 +1842,7 @@ const Profiles = {
       const photo = f.photo.value.trim();
       if (photo && photo !== f.photo.dataset.was) body.photoInput = photo;
       const file = f.photoFile.files && f.photoFile.files[0];
-      if (file && file.size > 2 * 1024 * 1024) throw new Error('The photo is larger than 2 MB.');
+      if (file && file.size > 5 * 1024 * 1024) throw new Error('The photo is larger than 5 MB.');
       let p = await UI.api('profile', body);
       // the file goes as multipart/form-data: POST api/profiles/<hqId>/photo, field "photo"
       if (file) {
@@ -1845,6 +1869,7 @@ const Profiles = {
     if (act === 'card') return this.card(p);
     if (act === 'inbox') { Inbox.bind(); return Inbox.of(p); }
     if (act === 'note') return Note.open(p);
+    if (act === 'handover') return this.handover(p);
     if (act === 'edit') return this.edit(p);
     if (act === 'toggle') {
       if (p.active && !await UI.confirm('Block the agent?', `<b>${UI.esc(p.name)}</b> cannot use HQ until it is allowed again.`, 'Block')) return;
@@ -1864,6 +1889,7 @@ const Profiles = {
     document.getElementById('profile-new').addEventListener('click', () => this.edit(null));
     document.getElementById('profile-all-inbox').addEventListener('click', () => Inbox.of(null));
     document.getElementById('profile-all-notes').addEventListener('click', () => Note.all());
+    document.getElementById('handover-copy').addEventListener('click', () => UI.copy(document.getElementById('handover-text').value, 'Hand-over message copied'));
     document.getElementById('profile-form').addEventListener('submit', (e) => this.save(e));
     const f = document.getElementById('profile-form').elements;
     f.photo.addEventListener('input', () => this.preview(this.photoSrc(f.photo.value.trim())));
@@ -1893,12 +1919,145 @@ const Profiles = {
  * PLATFORMS — master data on the Dataset page: where work happens; agents bring their own plugin (GET api/platforms, POST/DELETE api/platform)
  * ============================================================ */
 
+/* ============================================================
+ * ICON FIELD — an icon input (a link) with "Get icon" (POST api/icon: HQ finds the site's icon and keeps it) + a preview
+ * ============================================================ */
+
+const IconField = {
+  img(src, cls = 'hq-icon-img') {
+    return src ? `<img class="${cls}" src="${UI.esc(src)}" alt="" referrerpolicy="no-referrer">` : `<span class="${cls} none"><i class="bx bx-image"></i></span>`;
+  },
+
+  preview(form, src) {
+    document.getElementById(form + '-icon-preview').innerHTML = this.img(src);
+  },
+
+  bound: {},
+
+  bind(form) {
+    if (this.bound[form]) return;
+    this.bound[form] = true;
+    const input = document.getElementById(form + '-form').elements.icon;
+    input.addEventListener('input', () => this.preview(form, /^(https?:\/\/|\/assets\/icons\/)/.test(input.value.trim()) ? input.value.trim() : ''));
+    document.querySelector(`[data-get-icon="${form}"]`).addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      if (!input.value.trim()) return UI.toast('Give a site link first, e.g. https://github.com', 'error');
+      UI.busy(b, true);
+      try { const d = await UI.api('icon', { url: input.value.trim() }); input.value = d.icon; this.preview(form, d.icon); UI.toast('Icon kept in HQ'); } catch (err) { UI.toast(err.message, 'error'); }
+      UI.busy(b, false);
+    });
+  },
+};
+
+/* ============================================================
+ * PLATFORM BADGE — one gray badge everywhere a platform shows: its icon (on white) + its name
+ * ============================================================ */
+
+const PlatformBadge = {
+  map: {},
+
+  // remember the platforms (api/platforms) to draw a badge from an id
+  set(list) {
+    (list || []).forEach((s) => { this.map[s.id] = s; });
+  },
+
+  html(x, title = '', extra = '') {
+    const s = typeof x === 'string' ? (this.map[x] || { id: x, name: x, icon: '' }) : x;
+    return `<span class="hq-chip hq-pbadge${extra ? ' ' + extra : ''}" title="${UI.esc(title || s.name)}">${s.icon ? `<img src="${UI.esc(s.icon)}" alt="" referrerpolicy="no-referrer">` : '<i class="bx bx-grid-alt"></i>'}${UI.esc(s.name)}</span>`;
+  },
+};
+
+/* ============================================================
+ * AI CLIENTS — master data (Dataset): the AI an agent runs on, by its MCP client name (codes); its icon on the profile card
+ * ============================================================ */
+
+const Clients = {
+  list: [],
+  ready: false,
+
+  async load() {
+    try {
+      this.list = await UI.api('clients');
+      this.paint();
+    } catch (err) {
+      document.getElementById('clients').innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
+    }
+  },
+
+  paint() {
+    document.getElementById('clients').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>AI client</th><th>Codes</th><th>Agents on it</th><th></th></tr></thead><tbody>${this.list.map((c) => `
+      <tr data-id="${UI.esc(c.id)}">
+        <td><div class="hq-who">${IconField.img(c.icon)}<div><b>${UI.esc(c.name)}</b><small>${UI.esc(c.id)}</small></div></div></td>
+        <td><div class="hq-tags">${c.codes.length ? c.codes.map((x) => `<code>${UI.esc(x)}</code>`).join('') : '<span class="hq-muted">–</span>'}</div></td>
+        <td>${c.agents.length ? `<div class="hq-tags">${c.agents.map((a) => `<span class="hq-chip">${UI.esc(a.name)}</span>`).join('')}</div>` : '<span class="hq-muted">none yet</span>'}</td>
+        <td class="hq-actions">
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
+        </td>
+      </tr>`).join('')}</tbody></table></div>`
+      : '<div class="hq-empty"><b>No AI clients yet</b>Add the AIs your agents run on (Claude: claude-code, claude-ai · ChatGPT: openai-mcp …) with an icon.</div>';
+  },
+
+  edit(c) {
+    const form = document.getElementById('client-form');
+    form.reset();
+    const f = form.elements;
+    f.id.value = c ? c.id : '';
+    f.name.value = c ? c.name : '';
+    f.icon.value = c ? c.icon : '';
+    f.codes.value = c ? c.codes.join(', ') : '';
+    IconField.preview('client', f.icon.value);
+    document.getElementById('client-form-title').textContent = c ? `Edit ${c.name}` : 'New AI client';
+    document.getElementById('client-form-id').textContent = c ? `id: ${c.id}` : 'the id comes from the name';
+    document.getElementById('client-form-error').hidden = true;
+    UI.open('modal-client');
+  },
+
+  async save(e) {
+    e.preventDefault();
+    const f = document.getElementById('client-form').elements;
+    const error = document.getElementById('client-form-error');
+    const button = document.getElementById('client-submit');
+    error.hidden = true;
+    UI.busy(button, true);
+    try {
+      const c = await UI.api('client', { id: f.id.value, name: f.name.value, icon: f.icon.value, codes: f.codes.value });
+      UI.close('modal-client');
+      UI.toast(`${c.name} saved`);
+      await this.load();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+    UI.busy(button, false);
+  },
+
+  init() {
+    this.load();
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('client-new').addEventListener('click', () => this.edit(null));
+    document.getElementById('client-form').addEventListener('submit', (e) => this.save(e));
+    IconField.bind('client');
+    document.getElementById('clients').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const c = this.list.find((x) => x.id === b.closest('tr').dataset.id);
+      if (!c) return;
+      if (b.dataset.act === 'edit') return this.edit(c);
+      if (!await UI.confirm('Delete the AI client?', `<b>${UI.esc(c.name)}</b> is removed; its agents show their client name again.`, 'Delete')) return;
+      try { await UI.api('client?id=' + encodeURIComponent(c.id), undefined, 'DELETE'); UI.toast(`${c.name} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+    });
+  },
+};
+
 const Platforms = {
   list: [],
 
   async load() {
     try {
       this.list = await UI.api('platforms');
+      PlatformBadge.set(this.list);
       this.paint();
     } catch (err) {
       document.getElementById('platforms').innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
@@ -1909,7 +2068,7 @@ const Platforms = {
     const who = (list, empty) => list.length ? `<div class="hq-tags">${list.map((x) => `<span class="hq-chip">${UI.esc(x.name)}</span>`).join('')}</div>` : `<span class="hq-muted">${empty}</span>`;
     document.getElementById('platforms').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Platform</th><th>Plugin</th><th>Agents with it</th><th>Roles that need it</th><th>Status</th><th></th></tr></thead><tbody>${this.list.map((s) => `
       <tr data-id="${UI.esc(s.id)}">
-        <td><b>${UI.esc(s.name)}</b><small>${UI.esc(s.description || s.id)}</small></td>
+        <td><div class="hq-who">${IconField.img(s.icon)}<div><b>${UI.esc(s.name)}</b><small>${UI.esc(s.description || s.id)}</small></div></div></td>
         <td>${s.plugin ? UI.esc(s.plugin) : '<span class="hq-muted">–</span>'}</td>
         <td>${who(s.agents, 'none yet')}</td>
         <td>${who(s.roles, '–')}</td>
@@ -1929,6 +2088,8 @@ const Platforms = {
     f.id.value = s ? s.id : '';
     f.name.value = s ? s.name : '';
     f.plugin.value = s ? s.plugin : '';
+    f.icon.value = s ? s.icon || '' : '';
+    IconField.preview('platform', f.icon.value);
     f.description.value = s ? s.description : '';
     f.active.checked = s ? s.active : true;
     document.getElementById('platform-form-title').textContent = s ? `Edit ${s.name}` : 'New Platform';
@@ -1945,7 +2106,7 @@ const Platforms = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      const s = await UI.api('platform', { id: f.id.value, name: f.name.value, plugin: f.plugin.value, description: f.description.value, active: f.active.checked });
+      const s = await UI.api('platform', { id: f.id.value, name: f.name.value, plugin: f.plugin.value, icon: f.icon.value, description: f.description.value, active: f.active.checked });
       UI.close('modal-platform');
       UI.toast(`${s.name} saved`);
       await this.load();
@@ -1959,6 +2120,7 @@ const Platforms = {
 
   init() {
     document.getElementById('platform-new').addEventListener('click', () => this.edit(null));
+    IconField.bind('platform');
     document.getElementById('platform-form').addEventListener('submit', (e) => this.save(e));
     document.getElementById('platforms').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-act]');
@@ -2086,7 +2248,8 @@ const Accesses = {
 
   async load() {
     try {
-      const d = await UI.api('access');
+      const [d, platforms] = await Promise.all([UI.api('access'), UI.api('platforms')]);
+      PlatformBadge.set(platforms);
       this.list = d.list;
       this.tools = d.tools;
       this.groups = d.groups || { Tools: d.tools };
@@ -2101,7 +2264,7 @@ const Accesses = {
       <tr data-id="${UI.esc(a.role)}">
         <td><b>${UI.esc(a.roleName)}</b>${a.roleExists ? '' : '<small>role deleted</small>'}<small>${UI.esc(a.note)}</small></td>
         <td><div class="hq-tags">${a.tools.map((t) => `<span class="hq-chip${this.STRONG.includes(t) ? ' warn' : ''}">${UI.esc(t)}</span>`).join('') || '<span class="hq-muted">basics only</span>'}</div></td>
-        <td><div class="hq-tags">${a.platforms.map((s) => `<span class="hq-chip info">${UI.esc(s)}</span>`).join('') || '<span class="hq-muted">–</span>'}</div></td>
+        <td><div class="hq-tags">${a.platforms.map((s) => PlatformBadge.html(s)).join('') || '<span class="hq-muted">–</span>'}</div></td>
         <td>${UI.when(a.updatedAt)}</td>
         <td class="hq-actions">
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
@@ -2181,6 +2344,146 @@ const Accesses = {
       if (b.dataset.act === 'edit') return this.edit(a);
       if (!await UI.confirm('Delete the access?', `Agents with the role <b>${UI.esc(a.roleName)}</b> keep only the basics.`, 'Delete')) return;
       try { await UI.api('access?role=' + encodeURIComponent(a.role), undefined, 'DELETE'); UI.toast('Access deleted'); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+    });
+    this.load();
+  },
+};
+
+
+/* ============================================================
+ * WORKFLOWS — master data on the Dataset page, under Access: a role's steps (GET api/workflows, POST/DELETE api/workflow)
+ * ============================================================ */
+
+const Workflows = {
+  list: [],
+  tools: [],
+  basic: [],
+  roles: [],
+  ready: false,
+
+  async load() {
+    try {
+      const [d, roles] = await Promise.all([UI.api('workflows'), UI.api('roles')]);
+      this.list = d.list;
+      this.tools = d.tools;
+      this.basic = d.basic;
+      this.roles = roles;
+      this.paint();
+    } catch (err) {
+      document.getElementById('workflows').innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
+    }
+  },
+
+  roleName(id) {
+    return (this.roles.find((r) => r.id === id) || {}).name || id;
+  },
+
+  paint() {
+    document.getElementById('workflows').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Workflow</th><th>Roles</th><th>Steps</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((w) => `
+      <tr data-id="${UI.esc(w.id)}">
+        <td><b>${UI.esc(w.name)}</b><small>${UI.esc(w.id)}</small><small>${UI.esc(w.description)}</small></td>
+        <td><div class="hq-tags">${w.roles.map((r) => `<span class="hq-chip">${UI.esc(this.roleName(r))}</span>`).join('') || '<span class="hq-muted">no role</span>'}</div></td>
+        <td><ol class="hq-wf-list">${w.steps.map((s) => `<li><code>${UI.esc(s.tool || 'Work')}</code>${s.required ? ' <span class="hq-chip warn">required</span>' : ' <span class="hq-muted">optional</span>'}${s.note ? ` <span class="hq-muted">· ${UI.esc(s.note)}</span>` : ''}</li>`).join('')}</ol></td>
+        <td>${UI.when(w.updatedAt)}</td>
+        <td class="hq-actions">
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
+        </td>
+      </tr>`).join('')}</tbody></table></div>`
+      : '<div class="hq-empty"><b>No workflow yet</b>Agents follow the default flow (enter, inbox, continue, work, a note to HQ, leave). Click New Workflow to give a role its own steps.</div>';
+  },
+
+  // one step row: tool (or Work), required, note, move up/down, remove
+  row(s = { tool: '', required: true, note: '' }) {
+    const opt = (t) => `<option value="${UI.esc(t)}" ${s.tool === t ? 'selected' : ''}>${UI.esc(t)}${this.basic.includes(t) ? ' (basic)' : ''}</option>`;
+    return `<div class="hq-wf-step">
+      <span class="hq-wf-n"></span>
+      <select class="hq-input" data-f="tool"><option value="">— Work (outside HQ) —</option>${this.tools.map(opt).join('')}</select>
+      <label class="hq-check"><input type="checkbox" data-f="required" ${s.required ? 'checked' : ''}> <span>required</span></label>
+      <input class="hq-input" data-f="note" maxlength="300" placeholder="Note for the agent" value="${UI.esc(s.note)}">
+      <button type="button" class="hq-icon-btn" data-step="up" title="Up"><i class="bx bx-chevron-up"></i></button>
+      <button type="button" class="hq-icon-btn" data-step="down" title="Down"><i class="bx bx-chevron-down"></i></button>
+      <button type="button" class="hq-icon-btn danger" data-step="remove" title="Remove"><i class="bx bx-x"></i></button>
+    </div>`;
+  },
+
+  number() {
+    document.querySelectorAll('#workflow-steps .hq-wf-n').forEach((n, i) => { n.textContent = i + 1; });
+  },
+
+  async edit(w) {
+    await this.load();
+    const form = document.getElementById('workflow-form');
+    form.reset();
+    form.dataset.id = w ? w.id : '';
+    form.elements.name.value = w ? w.name : '';
+    form.elements.description.value = w ? w.description : '';
+    const taken = Object.fromEntries(this.list.filter((x) => !w || x.id !== w.id).flatMap((x) => x.roles.map((r) => [r, x.name])));
+    document.getElementById('workflow-roles').innerHTML = this.roles.map((r) => `<label class="hq-check"><input type="checkbox" name="roles" value="${UI.esc(r.id)}" ${w && w.roles.includes(r.id) ? 'checked' : ''} ${taken[r.id] ? 'disabled' : ''}> <span><b>${UI.esc(r.name)}</b>${taken[r.id] ? ` <span class="hq-muted">in ${UI.esc(taken[r.id])}</span>` : ''}</span></label>`).join('')
+      || '<span class="hq-muted">No roles yet.</span>';
+    const steps = w ? w.steps : [
+      { tool: 'read_inbox', required: true, note: 'Answer what waits for you.' },
+      { tool: '', required: true, note: 'What the user asks, with your role tools.' },
+      { tool: 'send_message', required: true, note: 'To "HQ": what you did, what is next.' },
+    ];
+    document.getElementById('workflow-steps').innerHTML = steps.map((s) => this.row(s)).join('');
+    this.number();
+    document.getElementById('workflow-form-title').textContent = w ? `Workflow ${w.name}` : 'New Workflow';
+    document.getElementById('workflow-form-error').hidden = true;
+    UI.open('modal-workflow');
+  },
+
+  async save(e) {
+    e.preventDefault();
+    const form = document.getElementById('workflow-form');
+    const error = document.getElementById('workflow-form-error');
+    const button = document.getElementById('workflow-submit');
+    const steps = [...form.querySelectorAll('.hq-wf-step')].map((r) => ({
+      tool: r.querySelector('[data-f="tool"]').value,
+      required: r.querySelector('[data-f="required"]').checked,
+      note: r.querySelector('[data-f="note"]').value,
+    }));
+    error.hidden = true;
+    UI.busy(button, true);
+    try {
+      await UI.api('workflow', { id: form.dataset.id || undefined, name: form.elements.name.value, description: form.elements.description.value,
+        roles: [...form.querySelectorAll('input[name="roles"]:checked')].map((x) => x.value), steps });
+      UI.close('modal-workflow');
+      UI.toast('Workflow saved');
+      await this.load();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+    UI.busy(button, false);
+  },
+
+  init() {
+    if (this.ready) return this.load();
+    this.ready = true;
+    document.getElementById('workflow-new').addEventListener('click', () => this.edit(null));
+    document.getElementById('workflow-form').addEventListener('submit', (e) => this.save(e));
+    document.getElementById('workflow-add-step').addEventListener('click', () => {
+      document.getElementById('workflow-steps').insertAdjacentHTML('beforeend', this.row({ tool: '', required: false, note: '' }));
+      this.number();
+    });
+    document.getElementById('workflow-steps').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-step]');
+      if (!b) return;
+      const row = b.closest('.hq-wf-step');
+      if (b.dataset.step === 'up' && row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+      if (b.dataset.step === 'down' && row.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row);
+      if (b.dataset.step === 'remove') row.remove();
+      this.number();
+    });
+    document.getElementById('workflows').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const w = this.list.find((x) => x.id === b.closest('tr').dataset.id);
+      if (!w) return;
+      if (b.dataset.act === 'edit') return this.edit(w);
+      if (!await UI.confirm('Delete the workflow?', `<b>${UI.esc(w.name)}</b>: its roles go back to the default flow.`, 'Delete')) return;
+      try { await UI.api('workflow?id=' + encodeURIComponent(w.id), undefined, 'DELETE'); UI.toast('Workflow deleted'); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
     this.load();
   },
@@ -2504,8 +2807,8 @@ Exura.router('/', () => { show('board', 'Board'); Board.init(); });
 Exura.router('/reports', () => { show('reports', 'Report'); Reports.init(); });
 Exura.router('/squads', () => { show('squads', 'Squad'); Squads.init(); });
 Exura.router('/profiles', () => { show('profiles', 'Profile'); Profiles.init(); });
-Exura.router('/dataset', () => { show('roles', 'Dataset'); Roles.init(); Accesses.init(); Platforms.init(); Labels.init(); });
-Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Roles.init(); Accesses.init(); Platforms.init(); Labels.init(); }); // its first name
+Exura.router('/dataset', () => { show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Labels.init(); Clients.init(); });
+Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Labels.init(); Clients.init(); }); // its first name
 Exura.router('/setup', () => { show('setup', 'Setup'); Setup.init(); });
 Exura.router('/logs', () => { show('logs', 'Logs'); Logs.init(); });
 ['/inbox', '/thread'].forEach((path) => Exura.router(path, () => { history.replaceState(null, '', '/profiles'); show('profiles', 'Profile'); Profiles.init(); })); // the inbox lives in Profile now

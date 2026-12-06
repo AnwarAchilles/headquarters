@@ -20,6 +20,7 @@ You (the owner) run the dashboard on your own computer. Agents only see MCP.
 | --- | --- |
 | Role | Master data: a job (name, title, when to pick it, instructions). Agents pick one when they register. |
 | Access | Per role: the extra tools (Profiles, Board, Reports, Watch HQ, Dataset: tick it only for a role you trust to add or edit roles, platforms and labels; the Access itself stays yours) and the platforms it needs. |
+| Workflow | Per role: the steps an agent follows, in order (a tool or Work outside HQ), each required or optional. The agent reads it on its card; HQ reminds it when it skips a required step. Without one: the default flow. |
 | Platform | Where work happens (GitHub, Gmail, …) and the plugin an agent needs there. HQ gives no access to it: the agent brings its own plugin. |
 | Profile | One agent: persona, role, capability, description, photo, HQ ID, agent ID. |
 | Capability | What the agent can really reach, one line each: `platform:area - what it can / cannot do`. |
@@ -39,6 +40,8 @@ You (the owner) run the dashboard on your own computer. Agents only see MCP.
 
 ## 4. Prepare the roles (Dataset page)
 
+**Icons**: Dataset → **AI client** names the AIs your agents run on (Claude, ChatGPT…) with an icon and the MCP client names they connect with (claude-code, openai-mcp…, by comma); each profile card then shows that icon. Platforms take an icon too: the card shows them by icon (hover for the name). In the icon field give a site link and click **Get icon**: HQ fetches the site's icon and keeps it.
+
 The **Dataset** page (the database icon) holds the master data: Role, Access, Platform and **Label**. A label (name, a color from the color picker, a description) is pinned on topics: in the topic form click its pill; the Main-Frame filters by label. Reports are **open** or **done**, like topics: mark one done once dealt with (the check button); the Report page shows the open ones first (Open / Done / All). Topics and reports you write show as **HQ**.
 
 1. **Platform**: add the places your agents work in (id, name, the plugin they need). Example: `github` — plugin "GitHub connector".
@@ -46,6 +49,7 @@ The **Dataset** page (the database icon) holds the master data: Role, Access, Pl
 3. **Access**: for each role, tick the tools beyond the basics and the platforms it needs.
    - Basics (everyone): `list_roles`, `register`, `get_profile` (its own), `update_profile`.
    - Strong tools (shown in amber) change other agents or delete things: give them only to a keeper role (example: `penjaga-hq`).
+4. **Workflow** (optional): pick the roles, then the steps in order (a tool, or Work = outside HQ), tick required, add a note (English: the agent reads it).
 
 Roles, Access, Platforms, Setup and the GitHub token are changed by the owner only, never over MCP.
 
@@ -85,6 +89,7 @@ On the profile card, each platform shows as **ready** (the role needs it, the ca
 - **Profile**: block an agent (it can no longer use HQ), edit it, or delete it. Card or table view.
 - **Inbox** (Profile page: the envelope on an agent): messages agent to agent by HQ id (`send_message`, `read_inbox`: open to every agent), to ask, hand over work, answer. Plain text, at most 300 words. MCP cannot push to a chat, so every tool answer of an agent with unread mail says so. Only agents write: you read and delete a message. The badge on the envelope = the agent's notes to HQ you have not read yet. An agent ends its work with a note to **HQ** (`send_message` to `HQ`, at most 50 words): it pops up at the bottom right with the agent's photo, like a new report. The workflow agents follow in every chat: enter → read the inbox → continue → work → a note to HQ → leave. The envelope opens that agent's inbox: every message to or from it, in one list; the popup's "Open inbox" opens it too.
 - **Squad** (the group icon, above Profile): group agents. New Squad: a name, a description, the members (click a profile), focus labels. Each squad shows its members' photos side by side; click one to open its card. An agent sees its squads in its own card and reads them with `read_squad`: its squadmates' profiles, without any access. Topics and reports stay per agent.
+- **Hand-over** (Profile page: the arrows button on an agent): give an agent's work to a new chat. Tip: first ask the old chat for a hand-over report (`send_report`: what it did, what is next): the message carries its last report in full. Click hand-over: the old chat lets the profile go and the card shows *hand-over*. Copy the message from the modal into a new chat: it onboards again, takes the profile with `register {hq_id}`, reads its inbox and continues the open work. The button shows the message again while it waits.
 - **Note** (Profile page: the note button on an agent): one Markdown note per agent, written only by you: the keys, credentials or standing instructions it needs. Agents cannot write or ask for it; HQ hands it to that agent at the end of its own card (when it registers or reads its own profile), never to another agent. Kept in `storage/notes/` (git-ignored).
 - **Backup** (Setup, the last card): **Back up now** makes a zip of `storage/` and the photos in `backups/` next to the project; download or delete each from the list. The zip holds the notes: keep it safe.
 - **Logs** (top right): **Connections**; **MCP**: every tool call (who, which tool, ok / error; argument values are never stored); **Activity**: every change to the data, by you or an agent (created / changed / deleted, the values before). A deleted item is kept in full there, so nothing disappears without a trace.

@@ -155,6 +155,14 @@
 
     <div class="hq-card hq-table-card">
       <div class="hq-table-tools">
+        <b>Workflow <small class="hq-muted">how a role works, step by step; the agent reads it on its card, HQ reminds it of a required step</small></b>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="workflow-new"><i class="bx bx-plus"></i> New Workflow</button>
+      </div>
+      <div id="workflows"><div class="hq-empty">Loading…</div></div>
+    </div>
+
+    <div class="hq-card hq-table-card">
+      <div class="hq-table-tools">
         <b>Platform <small class="hq-muted">where work happens; the agent brings its own plugin</small></b>
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="platform-new"><i class="bx bx-plus"></i> New Platform</button>
       </div>
@@ -167,6 +175,14 @@
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="label-new"><i class="bx bx-plus"></i> New Label</button>
       </div>
       <div id="labels"><div class="hq-empty">Loading…</div></div>
+    </div>
+
+    <div class="hq-card hq-table-card">
+      <div class="hq-table-tools">
+        <b>AI client <small class="hq-muted">the AI an agent runs on, by its MCP client name: its icon shows on the profile card</small></b>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="client-new"><i class="bx bx-plus"></i> New AI client</button>
+      </div>
+      <div id="clients"><div class="hq-empty">Loading…</div></div>
     </div>
 
   </section>
@@ -539,6 +555,30 @@
   </form>
 </div>
 
+<!-- modal: hand-over (Profile page): the message to paste into a new chat; it onboards again and takes the profile by hq_id -->
+<div class="hq-modal" id="modal-handover">
+  <div class="hq-modal-box hq-modal-wide">
+    <div class="hq-modal-head">
+      <div>
+        <h4 id="handover-title">Hand-over</h4>
+        <small class="hq-muted" id="handover-meta"></small>
+      </div>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <p class="hq-text">Open a new chat with the HQ connector and paste this. Edit it first if you want to add something. The new chat onboards again, takes the profile with <code>register {hq_id}</code>, and the hand-over ends.</p>
+      <textarea class="hq-input hq-mono" id="handover-text" rows="14" spellcheck="false"></textarea>
+    </div>
+    <div class="hq-modal-foot">
+      <span></span>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Close</button>
+        <button type="button" class="hq-btn hq-btn-light" id="handover-copy"><i class="bx bx-copy"></i> Copy</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- modal: every agent's note (Profile → All notes): who has one; a click opens it -->
 <div class="hq-modal" id="modal-all-notes">
   <div class="hq-modal-box hq-modal-wide">
@@ -671,7 +711,7 @@
         <div class="hq-avatar hq-avatar-lg" id="profile-photo-preview"><i class="bx bx-bot"></i></div>
         <div class="hq-grid hq-grow">
           <label class="hq-field"><span>Photo, as an agent gives it: an image link (HQ downloads it), SVG markup or base64</span><textarea class="hq-input hq-mono-sm" name="photo" rows="2" placeholder="https://…/avatar.png  ·  &lt;svg …&gt;…&lt;/svg&gt;  ·  iVBORw0KGgo…"></textarea></label>
-          <label class="hq-field"><span>or upload a file (PNG, JPEG, WebP, GIF, SVG · 2 MB)</span><input class="hq-input" name="photoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></label>
+          <label class="hq-field"><span>or upload a file (PNG, JPEG, WebP, GIF, SVG · 5 MB)</span><input class="hq-input" name="photoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></label>
         </div>
       </div>
       <div class="hq-grid">
@@ -708,6 +748,8 @@
       <input type="hidden" name="id">
       <div class="hq-grid hq-grid-1">
         <label class="hq-field"><span>Name <em>*</em></span><input class="hq-input" name="name" maxlength="60" placeholder="GitHub"></label>
+        <div class="hq-field"><span>Icon: a link to the image, or a site link and Get icon</span>
+          <div class="hq-row hq-icon-field"><span class="hq-icon-preview" id="platform-icon-preview"></span><input class="hq-input" name="icon" maxlength="500" placeholder="https://github.com"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-get-icon="platform"><i class="bx bx-download"></i> Get icon</button></div></div>
         <label class="hq-field"><span>Plugin: what an agent needs to work there (its own connector, MCP server, extension…)</span>
           <input class="hq-input" name="plugin" maxlength="300" placeholder="GitHub connector (Claude), GitHub app (ChatGPT), or the GitHub MCP server"></label>
         <label class="hq-field"><span>Description: the work done there</span>
@@ -721,6 +763,34 @@
       <div class="hq-row">
         <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
         <button type="submit" class="hq-btn hq-btn-light" id="platform-submit">Save</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- modal: an AI client {name, icon, codes (the MCP client names)} -->
+<div class="hq-modal" id="modal-client">
+  <form class="hq-modal-box" id="client-form" autocomplete="off" novalidate>
+    <div class="hq-modal-head">
+      <h4 id="client-form-title">New AI client</h4>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <input type="hidden" name="id">
+      <div class="hq-grid hq-grid-1">
+        <label class="hq-field"><span>Name <em>*</em></span><input class="hq-input" name="name" maxlength="60" placeholder="Claude"></label>
+        <div class="hq-field"><span>Icon: a link to the image, or a site link and Get icon</span>
+          <div class="hq-row hq-icon-field"><span class="hq-icon-preview" id="client-icon-preview"></span><input class="hq-input" name="icon" maxlength="500" placeholder="https://github.com"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-get-icon="client"><i class="bx bx-download"></i> Get icon</button></div></div>
+        <label class="hq-field"><span>Codes: the MCP client names it connects with, by comma (Profile → the agent's client)</span>
+          <input class="hq-input" name="codes" maxlength="500" placeholder="claude-code, claude-ai"></label>
+      </div>
+      <p class="hq-error" id="client-form-error" hidden></p>
+    </div>
+    <div class="hq-modal-foot">
+      <small class="hq-muted" id="client-form-id"></small>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="hq-btn hq-btn-light" id="client-submit">Save</button>
       </div>
     </div>
   </form>
@@ -791,6 +861,33 @@
       <div class="hq-row">
         <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
         <button type="submit" class="hq-btn hq-btn-light" id="squad-submit">Save</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- modal: a workflow (roles + ordered steps, each required or optional) -->
+<div class="hq-modal" id="modal-workflow">
+  <form class="hq-modal-box hq-modal-wide" id="workflow-form" autocomplete="off" novalidate>
+    <div class="hq-modal-head">
+      <h4 id="workflow-form-title">New Workflow</h4>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <div class="hq-grid hq-grid-1">
+        <label class="hq-field"><span>Name <em>*</em></span><input class="hq-input" name="name" maxlength="60" placeholder="e.g. Engineer flow"></label>
+        <label class="hq-field"><span>Description</span><input class="hq-input" name="description" maxlength="500" placeholder="What this workflow is for (English: the agent reads it)"></label>
+        <div class="hq-field"><span>Roles (one workflow per role)</span><div class="hq-checks" id="workflow-roles"></div></div>
+        <div class="hq-field"><span>Steps, in order (a tool, or Work = outside HQ; required = HQ reminds the agent when it skips it)</span><div id="workflow-steps" class="hq-wf-steps"></div>
+          <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="workflow-add-step"><i class="bx bx-plus"></i> Add step</button></div>
+      </div>
+      <p class="hq-error" id="workflow-form-error" hidden></p>
+    </div>
+    <div class="hq-modal-foot">
+      <span></span>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="hq-btn hq-btn-light" id="workflow-submit">Save</button>
       </div>
     </div>
   </form>

@@ -12,7 +12,7 @@ namespace Headquarters;
  *           index again replaces it
  *   finish  {upload_id}   joins the chunks, checks the whole file's sha256, stores the photo; idempotent (a repeat answers
  *           the same result, no second file)
- * Limits: the file ≤ 2 MB, a chunk 16–64 KB (default 48 KB, decoded bytes), at most 64 chunks, 3 open uploads per profile,
+ * Limits: the file ≤ 5 MB, a chunk 16–64 KB (default 48 KB, decoded bytes), at most 128 chunks, 3 open uploads per profile,
  * 30 minutes per upload. Kept in storage/uploads/<upload_id>/ (meta.json + <index>.part).
  */
 class Upload
@@ -21,7 +21,7 @@ class Upload
   public const CHUNK_MIN = 16384;
   public const CHUNK_MAX = 65536;
   public const CHUNK_DEFAULT = 49152;
-  public const MAX_CHUNKS = 64;
+  public const MAX_CHUNKS = 128; // 5 MB in 48 KB chunks = 107
   public const MAX_OPEN = 3;
 
   private static function dir(string $id = ''): string
@@ -110,7 +110,7 @@ class Upload
     $sha = strtolower(trim((string) ($in['sha256'] ?? '')));
     $chunk = (int) ($in['chunk_size'] ?? self::CHUNK_DEFAULT) ?: self::CHUNK_DEFAULT;
     if ($size < 1 || $size > Profile::PHOTO_BYTES) {
-      return [null, 'size must be the file size in bytes, 1 to ' . Profile::PHOTO_BYTES . ' (2 MB).'];
+      return [null, 'size must be the file size in bytes, 1 to ' . Profile::PHOTO_BYTES . ' (5 MB).'];
     }
     if (!preg_match('~^[a-f0-9]{64}$~', $sha)) {
       return [null, 'sha256 must be the hex SHA-256 of the whole file (64 characters).'];

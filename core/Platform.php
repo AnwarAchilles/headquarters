@@ -11,7 +11,7 @@ namespace Headquarters;
  *   - an agent HAS the plugins it declares (Profile.platforms, set by the agent at register / update_profile)
  *   - its card shows each platform as ready (needed + has), missing (needed, no plugin) or extra (has, not needed)
  * Stored in storage/platforms.json (the old storage/scopes.json is moved once):
- *   [{id, name, description, plugin, active, createdAt, updatedAt}]
+ *   [{id, name, description, plugin, icon, active, createdAt, updatedAt}]
  */
 class Platform
 {
@@ -43,6 +43,7 @@ class Platform
       'name' => Headquarters::cut(trim((string) ($s['name'] ?? '')), 60),
       'description' => Headquarters::cut(trim((string) ($s['description'] ?? '')), 500),
       'plugin' => Headquarters::cut(trim((string) ($s['plugin'] ?? '')), 300),
+      'icon' => Icon::clean((string) ($s['icon'] ?? '')), // a link or a kept /assets/icons/… (Icon::fetch)
       'active' => filter_var($s['active'] ?? true, FILTER_VALIDATE_BOOLEAN),
       'createdAt' => (string) ($s['createdAt'] ?? ''),
       'updatedAt' => (string) ($s['updatedAt'] ?? ''),
@@ -121,7 +122,7 @@ class Platform
       return [null, ['Platform not found.']];
     }
     $old = $index !== null ? self::normalize($list[$index]) : [];
-    $s = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['name', 'description', 'plugin', 'active']))));
+    $s = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['name', 'description', 'plugin', 'icon', 'active']))));
     $errors = [];
     if ($s['name'] === '' || $s['id'] === '') {
       $errors[] = 'The platform name is required (letters or digits), e.g. GitHub.';

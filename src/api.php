@@ -10,12 +10,16 @@
  *   POST   api/role                create (no id) or update (id) {name, role, description, instructions, skills, active}
  *   DELETE api/role?id=            delete
  *   GET    api/profiles            the agents that registered (cards, online)
+ *   GET    api/profile/handover?id= the message for a new chat · POST api/profile/handover {id}: let its chat go, wait for a new one
  *   POST   api/profile             add {name, role, capability, photo, agentId, photoData} or edit {id, …, active} · DELETE api/profile?id=
  *   POST   api/profiles/<hqId>/photo  multipart field "photo" (dashboard, or ?token= from MCP photo_upload_url)
  *   GET    api/platforms           platforms (master data) + who has / needs them · POST api/platform {id?, name, description, plugin, active} · DELETE api/platform?id=
  *   GET    api/squads              the squads, each with its members (name, photo, role, status) · POST api/squad {id?, name, description, profiles, focus} · DELETE api/squad?id=
+ *   GET    api/clients             the AI clients (name, icon, codes) + the agents on each · POST api/client {id?, name, icon, codes} · DELETE api/client?id=
+ *   POST   api/icon {url}          find, download and keep a site's icon → {icon: /assets/icons/…} (Dataset: Get icon)
  *   GET    api/note?id=            the owner's note of an agent (Markdown) · POST api/note {id, text}: '' clears it
  *   GET    api/labels              labels (master data) + how many topics carry each · POST api/label {id?, name, color, description} · DELETE api/label?id=
+ *   GET    api/workflows           {list, tools}: how each role works, step by step · POST api/workflow {id?, name, description, roles[], steps[{tool, required, note}]} · DELETE api/workflow?id=
  *   GET    api/access              {list, tools, groups} · POST api/access {role, tools[], platforms[], note} · DELETE api/access?role=
  *   GET    api/sessions            the chats that connected through MCP
  *   DELETE api/sessions            forget them all · DELETE api/session?id= one
@@ -39,8 +43,11 @@ use Headquarters\Access;
 use Headquarters\Activity;
 use Headquarters\Backup;
 use Headquarters\Board;
+use Headquarters\Client;
+use Headquarters\Icon;
 use Headquarters\Inbox;
 use Headquarters\Label;
+use Headquarters\Workflow;
 use Headquarters\Note;
 use Headquarters\GitHub;
 use Headquarters\Log;
@@ -160,6 +167,8 @@ Exura::module('GET', 'api/profiles', function () {
   $mail = Inbox::all();
   return ['data' => array_map(function ($p) use ($sessions, $mail) {
     $card = Profile::card($p);
+    $ai = Client::match($p['client']['name']);
+    $card['ai'] = $ai ? ['name' => $ai['name'], 'icon' => $ai['icon']] : null; // the AI it runs on (Dataset: AI client)
     $card['hasNote'] = Note::has($p['id']); // whether the owner wrote it a note (never its text here)
     // its inbox: received (to), sent (from), not read yet
     $card['inbox'] = ['to' => count(array_filter($mail, fn($m) => $m['to'] === $p['id'])), 'from' => count(array_filter($mail, fn($m) => $m['from'] === $p['id'])),
@@ -193,7 +202,7 @@ Exura::module(['POST', 'PUT'], 'api/profile', function () {
   return ['data' => $p];
 });
 
-// multipart/form-data, field "photo" (PNG, JPEG, WebP, GIF, SVG; 2 MB): the dashboard, or an agent with a one-time
+// multipart/form-data, field "photo" (PNG, JPEG, WebP, GIF, SVG; 5 MB): the dashboard, or an agent with a one-time
 // link (?token=, from the MCP tool photo_upload_url; the front door lets it in without the owner login)
 Exura::module('POST', 'api/profiles/*/photo', function () {
   $id = Profile::uploadPath('/' . trim((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/'));
@@ -281,6 +290,44 @@ Exura::module('DELETE', 'api/squad', function () {
 });
 
 /*
+ * A I   C L I E N T S  —  master data: the AI an agent runs on, by its MCP client name (codes); icons for the cards
+ */
+Exura::module('GET', 'api/clients', function () {
+  $agents = [];
+  foreach (Profile::all() as $p) {
+    $c = Client::match($p['client']['name']);
+    if ($c) {
+      $agents[$c['id']][] = ['hqId' => $p['hqId'], 'name' => $p['name']];
+    }
+  }
+  return ['data' => array_map(fn($c) => $c + ['agents' => $agents[$c['id']] ?? []], Client::all())];
+});
+
+Exura::module(['POST', 'PUT'], 'api/client', function () {
+  [$c, $errors] = Client::save(Exura::method());
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['AI client not found.'] ? 404 : 422);
+  }
+  return ['data' => $c];
+});
+
+Exura::module('DELETE', 'api/client', function () {
+  $id = (string) ($_GET['id'] ?? Exura::method('id', ''));
+  if (!Client::delete($id)) {
+    hq_fail('AI client not found.', 404);
+  }
+  return ['data' => ['deleted' => $id]];
+});
+
+Exura::module('POST', 'api/icon', function () {
+  [$icon, $error] = Icon::fetch((string) Exura::method('url', ''));
+  if ($error !== '') {
+    hq_fail($error);
+  }
+  return ['data' => ['icon' => $icon]];
+});
+
+/*
  * N O T E S  —  one Markdown note per agent, written by the owner only (Profile page): keys and instructions; HQ hands it
  * to the agent in its own card. Never through MCP.
  */
@@ -298,6 +345,27 @@ Exura::module(['POST', 'PUT'], 'api/note', function () {
     hq_fail(implode(' ', $errors), $errors === ['Profile not found.'] ? 404 : 422);
   }
   return ['data' => ['saved' => true, 'length' => strlen((string) $text)]];
+});
+
+/*
+ * W O R K F L O W S  —  master data (Dataset page, under Access): a role's steps, each required or optional
+ */
+Exura::module('GET', 'api/workflows', fn() => ['data' => ['list' => Workflow::all(), 'tools' => Workflow::tools(), 'basic' => Workflow::BASIC]]);
+
+Exura::module(['POST', 'PUT'], 'api/workflow', function () {
+  [$w, $errors] = Workflow::save(Exura::method());
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['Workflow not found.'] ? 404 : 422);
+  }
+  return ['data' => $w];
+});
+
+Exura::module('DELETE', 'api/workflow', function () {
+  $id = (string) ($_GET['id'] ?? Exura::method('id', ''));
+  if (!Workflow::delete($id)) {
+    hq_fail('Workflow not found.', 404);
+  }
+  return ['data' => ['deleted' => $id]];
 });
 
 /*
@@ -348,6 +416,23 @@ Exura::module('DELETE', 'api/access', function () {
     hq_fail('Access not found.', 404);
   }
   return ['data' => ['deleted' => $role]];
+});
+
+// hand-over: the profile lets its chat go and waits for a new one (POST); the message for the new chat (GET, and in the answer)
+Exura::module('GET', 'api/profile/handover', function () {
+  $p = Profile::get((string) ($_GET['id'] ?? ''));
+  if (!$p) {
+    hq_fail('Profile not found.', 404);
+  }
+  return ['data' => ['id' => $p['hqId'], 'handover' => $p['handover'], 'text' => Profile::handoverText($p)]];
+});
+
+Exura::module('POST', 'api/profile/handover', function () {
+  $p = Profile::handover((string) Exura::method('id', ''));
+  if (!$p) {
+    hq_fail('Profile not found.', 404);
+  }
+  return ['data' => ['id' => $p['hqId'], 'handover' => $p['handover'], 'text' => Profile::handoverText($p)]];
 });
 
 Exura::module('DELETE', 'api/profile', function () {

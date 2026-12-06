@@ -30,6 +30,7 @@ class Access
     'Board' => [
       'read_topic' => 'Read the Main-Frame: the topics, one in full (the reports on it, the participants, its log)',
       'read_github' => 'Read the GitHub tab: the open issues & PRs of the repos in Setup',
+      'collect_github' => 'Collect the GitHub tab now (the Collect button): ask GitHub for the newest issues & PRs',
       'write_topic' => 'Open a topic: an idea on the Main-Frame, and edit its own topics',
       'revise_topic' => 'Revise anyone\'s topic when it misleads (title, body; the reason and the text before are logged)',
       'set_topic_state' => 'Mark a topic done, or open it again',

@@ -557,3 +557,22 @@ button.hq-top-btn i { font-size: 17px; }
   .hq-squad-info { flex: none; max-width: none; }
   .hq-squad-strip { position: relative; inset: auto; height: 190px; padding-left: 0; }
 }
+
+/* icons: platforms (chips by icon, the name on hover), AI clients (the profile card's foot), the Get icon field */
+.hq-ai-line { display: inline-flex; align-items: center; gap: 6px; }
+.hq-ai-icon { width: 20px; height: 20px; padding: 2px; object-fit: contain; border-radius: 5px; background: #fff; }
+.hq-icon-img { width: 28px; height: 28px; flex: none; padding: 3px; object-fit: contain; border-radius: 6px; background: #fff; }
+.hq-icon-img.none { background: var(--hq-surface-2); }
+.hq-icon-img.none { display: inline-grid; place-items: center; color: var(--hq-muted); border: 1px dashed var(--hq-line-strong); }
+.hq-icon-field { flex-wrap: nowrap; gap: 8px; }
+.hq-icon-field .hq-input { flex: 1; min-width: 0; }
+.hq-pbadge { gap: 6px; padding-left: 4px; background: var(--hq-surface-2); border: 1px solid var(--hq-line-strong); color: var(--hq-text-2); }
+.hq-pbadge img { width: 16px; height: 16px; padding: 1px; object-fit: contain; border-radius: 4px; background: #fff; display: block; }
+.hq-pbadge i { font-size: 14px; color: var(--hq-muted); margin-left: 2px; }
+.hq-pbadge.missing { border-style: dashed; opacity: .7; }
+.hq-chat-name { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.hq-wf-steps { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.hq-wf-step { display: grid; grid-template-columns: 22px minmax(150px, 1fr) auto minmax(150px, 2fr) auto auto auto; gap: 6px; align-items: center; }
+.hq-wf-n { color: var(--hq-muted); font-size: 12px; text-align: right; }
+.hq-wf-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.hq-wf-list .hq-chip { font-size: 10.5px; padding: 1px 6px; }
