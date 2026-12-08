@@ -5,14 +5,17 @@ namespace Headquarters;
 /**
  * Label
  *
- * Master data (Dataset page): a label pinned on a topic, e.g. "bug", "idea". {id (slug of the name), name, color (#rrggbb,
- * picked with a color input; shown as a pill: the color as text, the same color faint as its background), description}.
- * The Board filters topics by label; agents set them with write_topic labels and filter read_topic label.
- * Stored in storage/labels.json: [{id, name, color, description, createdAt, updatedAt}]
+ * Master data (Dataset page): a label pinned on a topic, e.g. "bug", "idea". {id LB-XXXXXX (made by HQ, never changes),
+ * slug (of the name: the label is found by it too, and old topics/squads pointed at it), name, color (#rrggbb, picked
+ * with a color input; shown as a pill: the color as text, the same color faint as its background), description}.
+ * The Board filters topics by label; agents set them with write_topic labels and filter read_topic label (an id, slug or name).
+ * Stored in storage/labels.json: [{id, slug, name, color, description, createdAt, updatedAt}]
  */
 class Label
 {
   public const COLOR = '#c6f25e';
+
+  private static ?array $cache = null;
 
   private static function file(): string
   {
@@ -22,20 +25,82 @@ class Label
   private static function read(): array
   {
     $data = is_file(self::file()) ? json_decode((string) file_get_contents(self::file()), true) : null;
-    return is_array($data) ? array_values(array_filter($data, 'is_array')) : [];
+    $list = is_array($data) ? array_values(array_filter($data, 'is_array')) : [];
+    return self::migrate($list);
   }
 
   private static function write(array $list): void
   {
-    file_put_contents(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    self::$cache = null;
+    Headquarters::put(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+  }
+
+  /** A new label id: "LB-" + 6 letters/digits (no 0/O/1/I). */
+  private static function newId(array $taken): string
+  {
+    $chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    do {
+      $id = 'LB-';
+      for ($i = 0; $i < 6; $i++) {
+        $id .= $chars[random_int(0, strlen($chars) - 1)];
+      }
+    } while (in_array($id, $taken, true));
+    return $id;
+  }
+
+  private static function isId(string $id): bool
+  {
+    return preg_match('~^LB-[A-Z0-9]{6}$~', $id) === 1;
+  }
+
+  /**
+   * Labels used to have a slug id ("idea"): give each an LB- id once, keep the old one as "slug", and move what pointed
+   * at it (the labels of every topic, the focus of every squad).
+   */
+  private static function migrate(array $list): array
+  {
+    $map = [];
+    $taken = array_column($list, 'id');
+    foreach ($list as $i => $l) {
+      if (self::isId(strtoupper((string) ($l['id'] ?? '')))) {
+        continue;
+      }
+      $old = Headquarters::slug((string) ($l['id'] ?? $l['name'] ?? ''));
+      $taken[] = $id = self::newId($taken);
+      $list[$i] = ['id' => $id, 'slug' => $old] + array_diff_key($l, ['id' => 1, 'slug' => 1]);
+      $map[$old] = $id;
+    }
+    if (!$map) {
+      return $list;
+    }
+    self::write($list);
+    $move = function (string $file, string $key) use ($map) {
+      $path = Headquarters::storage() . '/' . $file;
+      $data = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+      if (!is_array($data)) {
+        return;
+      }
+      foreach ($data as &$item) {
+        if (is_array($item) && is_array($item[$key] ?? null)) {
+          $item[$key] = array_values(array_unique(array_map(fn($x) => $map[Headquarters::slug((string) $x)] ?? $x, $item[$key])));
+        }
+      }
+      unset($item);
+      Headquarters::put($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+    };
+    $move('topics.json', 'labels');
+    $move('squads.json', 'focus');
+    return $list;
   }
 
   private static function normalize(array $l): array
   {
     $color = strtolower(trim((string) ($l['color'] ?? '')));
+    $name = Headquarters::cut(trim((string) ($l['name'] ?? '')), 40);
     return [
-      'id' => Headquarters::slug((string) ($l['id'] ?? $l['name'] ?? '')),
-      'name' => Headquarters::cut(trim((string) ($l['name'] ?? '')), 40),
+      'id' => strtoupper(trim((string) ($l['id'] ?? ''))),
+      'slug' => Headquarters::slug($name),
+      'name' => $name,
       'color' => preg_match('~^#[0-9a-f]{6}$~', $color) ? $color : self::COLOR,
       'description' => Headquarters::cut(trim((string) ($l['description'] ?? '')), 300),
       'createdAt' => (string) ($l['createdAt'] ?? ''),
@@ -45,23 +110,39 @@ class Label
 
   public static function all(): array
   {
-    $list = array_values(array_filter(array_map([self::class, 'normalize'], self::read()), fn($l) => $l['id'] !== ''));
-    usort($list, fn($a, $b) => strcasecmp($a['name'], $b['name']));
-    return $list;
+    if (self::$cache === null) {
+      $list = array_values(array_filter(array_map([self::class, 'normalize'], self::read()), fn($l) => self::isId($l['id'])));
+      usort($list, fn($a, $b) => strcasecmp($a['name'], $b['name']));
+      self::$cache = $list;
+    }
+    return self::$cache;
   }
 
-  public static function get(string $id): ?array
+  /** The LB- id of a label from its id (any case), its slug or its name; '' when none. */
+  public static function key(string $x): string
   {
-    $id = Headquarters::slug($id);
+    $id = strtoupper(trim($x));
+    $slug = Headquarters::slug($x);
     foreach (self::all() as $l) {
-      if ($l['id'] === $id) {
+      if ($l['id'] === $id || ($slug !== '' && $l['slug'] === $slug)) {
+        return $l['id'];
+      }
+    }
+    return '';
+  }
+
+  public static function get(string $x): ?array
+  {
+    $id = self::key($x);
+    foreach (self::all() as $l) {
+      if ($id !== '' && $l['id'] === $id) {
         return $l;
       }
     }
     return null;
   }
 
-  /** Label ids from ids or names (a list or "a, b"): [known ids, unknown]. */
+  /** Label ids from ids, slugs or names (a list or "a, b"): [known ids, unknown]. */
   public static function pick($in): array
   {
     $known = [];
@@ -71,8 +152,8 @@ class Label
       if ($x === '') {
         continue;
       }
-      if ($l = self::get($x)) {
-        $known[] = $l['id'];
+      if ($id = self::key($x)) {
+        $known[] = $id;
       } else {
         $unknown[] = $x;
       }
@@ -84,26 +165,27 @@ class Label
   public static function save(array $in): array
   {
     $list = self::read();
-    $id = (string) ($in['id'] ?? '');
+    $id = trim((string) ($in['id'] ?? ''));
     $index = null;
-    foreach ($list as $i => $l) {
-      if ($id !== '' && self::normalize($l)['id'] === $id) {
-        $index = $i;
+    if ($id !== '') {
+      $key = self::key($id);
+      foreach ($list as $i => $l) {
+        if ($key !== '' && strtoupper((string) ($l['id'] ?? '')) === $key) {
+          $index = $i;
+        }
       }
-    }
-    if ($id !== '' && $index === null) {
-      return [null, ['Label not found.']];
+      if ($index === null) {
+        return [null, ['Label not found.']];
+      }
     }
     $old = $index !== null ? self::normalize($list[$index]) : [];
     $l = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['name', 'color', 'description']))));
-    if ($old) {
-      $l['id'] = $old['id']; // renaming keeps the id: topics still point to it
-    }
+    $l['id'] = $old['id'] ?? self::newId(array_column(self::all(), 'id'));
     $errors = [];
-    if ($l['name'] === '' || $l['id'] === '') {
+    if ($l['name'] === '' || $l['slug'] === '') {
       $errors[] = 'The label name is required (letters or digits), e.g. bug.';
-    } elseif ($index === null && self::get($l['id'])) {
-      $errors[] = "The label \"{$l['id']}\" is already there.";
+    } elseif (($same = self::key($l['slug'])) !== '' && $same !== $l['id']) {
+      $errors[] = "The label \"{$l['name']}\" is already there ($same).";
     }
     if ($errors) {
       return [null, $errors];
@@ -123,11 +205,12 @@ class Label
 
   public static function delete(string $id): bool
   {
-    $list = self::read();
-    $kept = array_filter($list, fn($l) => self::normalize($l)['id'] !== $id);
-    if (count($kept) === count($list)) {
+    $id = self::key($id);
+    if ($id === '') {
       return false;
     }
+    $list = self::read();
+    $kept = array_filter($list, fn($l) => strtoupper((string) ($l['id'] ?? '')) !== $id);
     self::write($kept);
     foreach (array_diff_key($list, $kept) as $l) {
       Activity::add('deleted', 'label', $id, (string) self::normalize($l)['name'], self::normalize($l));

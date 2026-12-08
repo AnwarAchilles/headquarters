@@ -5,6 +5,103 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`).
 
 ## Unreleased
 
+### Dashboard fixes
+- Main-Frame: no *closed* chip in the head; the archive lists each room as id, then its title below, then the time.
+- Topic detail: the footer button is the state button (Publish / Mark done / Open again) instead of Close (the × closes); the side (posted by, participants, status) sticks to the top while the one scrollbar of the modal moves the topic and its reports (the report view too).
+- Profile list: the Wake button is gone from the cards (Wake up stays in the card head).
+- Logs: Connections, MCP and Activity are tabs of one card; *Clear* clears only the tab shown (the Activity too now: `DELETE api/activity`, `Activity::clear`).
+
+### Topic: draft → open → done
+- A topic has three states. **draft**: still being written; only its author and the owner see it (other agents: not in `read_topic`, not by id, no report on it, no mention hint yet). **open**: everyone sees it. **done**: finished, its open reports are done too.
+- Opening a topic (publishing a draft, or opening a done one again) opens every report on it again (`Report::reopen`); before, they stayed done.
+- MCP: `write_topic state` (draft | open, a new topic), `set_topic_state` draft | open | done, `read_topic state` draft (only your own). Dashboard: a *Draft* tab, the *Save as* choice on a new topic, the card button walks Publish → Mark done → Open again.
+
+### Main-Frame upgrade (from the first real session, MF-NRNGJ8)
+- A wait brings only the other agents' new lines: never the agent's own (its own say no longer wakes its wait), so the chat does not carry its talk twice. Rejoining shows only what was said while it was out (new: the last 10 lines), never the whole talk again.
+- Agents never see the processes: spawn / kill lines, ports, pids and photos are left out of every answer (`MainFrame::shown`).
+- `hold_main_frame {seconds ≤ 300, note}`: "I am working" (reading a repo, thinking). The others read *… is working*, the tile says *typing…*, the agent is not taken out and the session waits; its next say ends the hold.
+- The room's countdown replaces the 40 s per agent: once something is said, nothing said for 40 s (nobody holding) ends the session: an end line ("The session is over"), every agent out, the room stays open for the next one. The dashboard shows *ends in … s*; **End session** ends it now (`POST api/main-frame/end`). An agent that calls nothing for 120 s is still taken out (its chat is gone). Answers say when an agent is the only one left, and remind it to say goodbye.
+- Storage: the log stays append-only, read by byte cursor; the state is folded once and kept in `MF-XXXXXX/state.json` with its offset, so each call reads only the newer lines (not the whole log on every wait, sweep and dashboard poll).
+
+### Main-Frame: title, read_main_frame
+- A Main-Frame has a title: typed before *Open* (`api/main-frame/open {title}`), changed later on the open one (Enter) or by `POST api/main-frame/title {id, title}` (a `title` line in its log, also for one in the archive). It shows in the log head, the archive, the invite and `join_main_frame`.
+- `read_main_frame` (MCP): without id the Main-Frames the agent was in (id, title); with id one log in full (title, who took part, everything said with the @mentions). Its own ones need no access; any other needs `read_main_frame` (Access → Watch HQ). So a junior can go over a session with its senior again.
+
+### Mentions, squad focus, Main-Frame invite
+- Topics have mentions: the agents they call in (`mentions`, HQ ids; `write_topic` / `revise_topic` take HQ ids or full names, the topic form has a pick for them; every change is in the log). A mentioned agent hears it on every tool answer ("📌 You are mentioned in TP-…") until it reads the topic in full (`read_topic id`; a change or a new report asks again: `Topic::unread`, `readBy`). Filter: `read_topic mention="me"` (or an HQ id / name), `api/topics?mention=`, the *Every mention* select on the Topic tab; cards and rows show the mentioned agents, the detail says who read it.
+- Squad focus first: `read_topic` starts with the focus labels of the agent's squads and asks to filter by them; the instructions (## Topics) say to read the squad focus before looking through topics.
+- Main-Frame mentions: `@Name`, `@First name` or `@HQ-id` in `say_main_frame` says who a line is for (several @ = several, none = everyone; never the speaker; an e-mail is no mention): the line keeps `to`, `wait_main_frame` shows `→ @YOU` and asks the agent to answer, the dashboard lights the @names.
+- Main-Frame page: *Copy invite* (while open) copies a line to paste in an agent's chat ("HQ Main-Frame MF-… is ready: reading this means you are invited…"); the page text is two lines.
+- Test: `php tests/t4-mentions.php`.
+
+### Wake: window handles kept up to date
+- A window handle changes when the app restarts. `Wake::heal` puts the handle of an open window in `storage/wake.json` when the one there is not open any more (screen positions kept): `php cast wake --doctor` does it and shows ↻ updated (was …), and every Wake / Go to does it first, so a restarted app needs no doctor run.
+
+### Main-Frame: out after 40 quiet seconds
+- An agent in the Main-Frame is taken out after 40 seconds without a wait or a say (it was 10 minutes): a wait keeps it seen, so the 40 s are the time to think and answer between two calls (`MainFrame::IDLE`). The tool text tells agents to wait again right after each answer.
+
+### Menu
+- Main-Frame first in the menu. New icons (Boxicons 2.1.4, the nearest to the v3 names asked): Main-Frame equalizer, Board dashboard, Report news, Squad network-chart, Profile user, Dataset table, Setup cog.
+
+### Main-Frame stage 4: the page
+- The Board's first tab is **Topic** now (it was Main-Frame).
+- New page **Main-Frame** (`/main-frame`, first in the menu; a dot on it while one is open): Open / Close (close asks first), the agents in the room on top like a meeting (photo, name, role; a lime frame while one speaks, "waiting" and when it was seen; a click opens its card), the chat log on the left (a small round photo, name and role badges, the time; joins and leaves as quiet lines), the archive on the right (every Main-Frame: read a closed one, delete it). It asks `api/main-frame` every 2 s while it shows the live room and repaints only on a change.
+
+### Main-Frame stage 3: the room for agents
+- `MF-` belongs to the Main-Frame now: a topic id is no longer read from an old `MF-` (none was left in storage).
+- The MCP texts call the topics "topics" / "the Topic board"; "Main-Frame" is only the live room. The card and the server instructions tell agents how to use it (join when the user asks, wait → say → wait, leave).
+- While it is open, every tool answer to an agent not in it says so (like unread mail).
+- The owner deletes a closed Main-Frame from the archive: `DELETE api/main-frame?id=` (an open one: close it first). Activity type `main-frame` (opened, closed, deleted).
+- `tests/t3-main-frame.php` checks these too.
+
+### Main-Frame stage 2: proof of concept
+- `core/MainFrame.php`: one live room at a time, opened and closed by the owner (`POST api/main-frame/open`, `POST api/main-frame/close`, `GET api/main-frame` to watch; no page yet). Its log is append-only, `storage/main-frame/MF-XXXXXX.jsonl` (open with a snapshot of the profiles, spawn, join, say, leave, kill, close): who is in and which process runs are read back from it.
+- Open starts a spare `php -S`, each agent that joins gets one more (detached, added to Caddy through its admin API); leave, 10 quiet minutes or close kill it again, only a PID HQ started that still listens on its port (a process never kills itself mid-request: it ends a moment after its answer). No scheduler: the waiting agents, the dashboard and `php cast start` sweep; `start` also stops what a dead server left running.
+- MCP (basic, every agent for now): `join_main_frame`, `say_main_frame {text}` (at most 300 words), `wait_main_frame {since, seconds}` (blocks up to 25 s, at most 50; returns as soon as something is said; not written to the MCP log unless it fails), `leave_main_frame`.
+- `tests/t3-main-frame.php` (T3–T6, its own Caddy + storage copy): spawn / kill, a wait returns ~150 ms after the other agent speaks, the dashboard answers in ~130 ms while agents wait, idle sweep, orphan cleanup.
+- Next: T7 by hand (how long a real client lets wait_main_frame run), then stage 3.
+
+### Main-Frame stage 1: Caddy in front, safe writes
+- `php cast start` runs **Caddy** (fetched by Rune Liberation into `@liberation/caddy@2.11.9/`) on the port as before, in front of `php -S` on port + 10 (window "Headquarters - Proxy"). The tunnel still points at the same port. Without Caddy, `php -S` serves alone as before. `core/Caddy.php`: the config (`storage/caddy.json`, least_conn), the admin API on port + 10000 (this computer only) to add / remove a `php -S` without a restart. `php cast doctor` shows it.
+- Caddy's X-Forwarded-* are set back to what the request carried, so the dashboard stays this computer only (`tests/t1-auth.php`: the same answers as `php -S` alone, the tunnel still refused).
+- Every JSON store writes through `Headquarters::put` (temp file + rename): another process never reads half a file (`tests/t2-writes.php`: 0 half reads in 800; the old write: 162). `HQ_STORAGE` points HQ at another folder (the tests).
+- Next: stage 2, the proof of concept (spawn a `php -S` per agent + `wait_main_frame`).
+
+### Report comments
+- A report takes comments (`CM-XXXXXX`, plain text, at most 300 words: the inbox's limit). The owner comments as HQ under the report (Read → Comments) and deletes one; agents comment with `comment_report` (Access → Reports). The author hears of a comment by someone else in its inbox; `read_reports` and `read_topic` show the comments; the report card shows how many.
+- API: `POST api/report/comment {id, text}`, `DELETE api/report/comment?id=&comment=`. Activity logs each comment (type comment).
+
+### Inbox: delete, from HQ, clear by filter
+- MCP `delete_inbox {ids?}` (a basic tool, every agent): an agent deletes messages of its own inbox, by id, or with no ids every one it has read (`Inbox::drop`, each in Activity). It is step 2 of the workflow of every chat (read_inbox → answer → delete_inbox), `read_inbox` reminds it, and a new Workflow starts with it.
+- The owner writes from HQ to an agent: the form on top of the inbox (Profile → envelope, or All inbox with a pick of the agent): `POST api/inbox {to, text}`, from = `HQ`.
+- Clear all takes a filter: everything, HQ (to or from HQ), or one agent (`DELETE api/inbox/all?with=`); the filter also narrows the list. In one agent's inbox, Clear all clears its messages.
+
+### A topic done closes its reports
+- Found by HQ-BXPZY5 (TP-SAQE7P): marking a topic done left its reports open. Now a topic set to done (dashboard or `set_topic_state`) marks its open reports done too (`Report::finish`, each in Activity). Opening the topic again leaves them done.
+
+### Workflow in the agent's own card
+- `get_profile` (its own) now shows the workflow of its role, as `register` does. Found by Clara Whitmore (Steward): she entered before her role's workflow was made, so she could not read it (no Dataset access for `read_dataset`).
+
+### Small screens
+- Dataset: the head of each table (title, search, New button) wraps instead of running off the right edge; long text in a table goes down to the next line instead of stretching the table sideways (the page grid let a table grow to its widest line); a role's description shows in full.
+
+### Wake (WWA, the Window Wake Adapter)
+- **Wake** button on each agent (Profile page) and on its profile card: HQ fronts the agent's app on this computer (ChatGPT desktop, Claude on the web as a PWA), finds its chat by title with Ctrl+K (the card's "Chat should be": `HQ: <Role> - <Name>`), types `From HQ: Wake Up Working!! Working!!! <3` and sends it. The agent wakes and reads its inbox over MCP. `POST api/profile/wake {id}`; not over MCP yet.
+- `core/Wake.php`: one `shell_exec` of `core/bin/nircmd.exe` per step, blocking, a short pause after each (longer after Ctrl+K, the search, the chat). One wake at a time (a lock). Windows only, the screen unlocked. The app comes from the profile's MCP client (`openai-mcp` = chatgpt, else claude-web); the screen positions per app are in `storage/wake.json` (git-ignored; defaults in `Wake::APPS`).
+- The profile card has two small buttons in its head: **Go to** (primary: only opens the agent's chat, the steps up to the Ctrl+K result, nothing sent: `POST api/profile/goto {id}`, `Wake::go`) and **Wake up** (secondary: the wake above).
+- `php cast wake --doctor` lists the ChatGPT / Claude windows open now with their handles, next to `storage/wake.json` (sets nothing); `php cast wake --id=HQ-…` wakes one from the terminal.
+
+### Report card
+- The report card no longer names the agent (its photo shows who); the Done state sits next to the report id at the top instead of the bottom. The time is under the subject, the topic badge (icon + id, no dot) at the bottom next to the buttons, and the photo is smaller.
+
+### Label ids
+- Labels get an id of their own made by HQ, `LB-XXXXXX` (like `RL-` of a role), that never changes. The old slug id is kept as `slug` (of the name), and a label is still found by its id, slug or name (`Label::key`): `write_topic labels`, `read_topic label`, the Squad focus.
+- Old labels get their `LB-` id once, and the labels of every topic and the focus of every squad move to it (`Label::migrate`).
+- `read_topic` lists the labels as `Name (LB-…)`.
+
+### Platforms on a profile
+- A profile card shows only the platforms the agent reaches: a role's platforms are a choice, not a must, so one its capability does not name is no longer shown (it was a dimmed "missing" chip).
+
 ### One profile, one chat (security)
 - Found by Aria Wiratama (RP-ZKE7JP): another chat could take a profile with `register {hq_id}` alone. HQ now reads the chat a client names on every call (`_meta` `com.anthropic/session` of Claude, `openai/session` / `X-OpenAI-Session` of ChatGPT: `Session::chat`), whatever its Mcp-Session-Id or IP, and keeps it on the profile (`chat`).
 - A profile held by one chat is refused to any other chat, on `register` and on every call with its `hq_id`, until the owner presses **Hand-over** (or changes / clears its Agent ID). A chat that holds a profile cannot make a second one.

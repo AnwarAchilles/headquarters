@@ -61,7 +61,7 @@ class Role
       }
       $old = Headquarters::slug((string) $p['id']);
       $p = ['id' => self::newId(), 'slug' => $old] + array_diff_key($p, ['id' => 1]);
-      file_put_contents($dir . '/' . strtolower($p['id']) . '.json', json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+      Headquarters::put($dir . '/' . strtolower($p['id']) . '.json', json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
       @unlink($file);
       $map[$old] = $p['id'];
     }
@@ -74,13 +74,13 @@ class Role
       foreach ($a as $role => $entry) {
         $moved[$map[$role] ?? $role] = $entry;
       }
-      file_put_contents($access, json_encode($moved ?: new \stdClass(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+      Headquarters::put($access, json_encode($moved ?: new \stdClass(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
     }
     foreach (glob(Headquarters::path('storage/profiles') . '/*.json') ?: [] as $file) {
       $p = json_decode((string) file_get_contents($file), true);
       if (is_array($p) && isset($map[$p['role'] ?? ''])) {
         $p['role'] = $map[$p['role']];
-        file_put_contents($file, json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+        Headquarters::put($file, json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
       }
     }
   }
@@ -216,7 +216,7 @@ class Role
     $now = date('c');
     $p['createdAt'] = $old['createdAt'] ?? $now;
     $p['updatedAt'] = $now;
-    file_put_contents(self::dir() . '/' . strtolower($p['id']) . '.json', json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::dir() . '/' . strtolower($p['id']) . '.json', json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
     Activity::add($old ? 'changed' : 'created', 'role', $p['id'], $p['name'], $old ?? [], $p);
     return [$p, []];
   }

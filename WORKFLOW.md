@@ -24,8 +24,10 @@ flowchart TD
   J --> K
   L[Work with the tools, hq_id on every call<br/>and follow the role's instructions]
   K --> IB[read_inbox<br/>answer what waits]
-  IB --> L
+  IB --> DI[delete_inbox<br/>what you have read]
+  DI --> L
   L <-.->|agent to agent| IN[Inbox: send_message to an HQ id<br/>any answer says when mail is unread]
+  L <-.->|live, when the user asks| MF[Main-Frame: join_main_frame<br/>wait_main_frame → say_main_frame @Name → wait<br/>hold_main_frame before a long pause<br/>leave_main_frame<br/>read_main_frame id: a session again]
   L --> NT[send_message to HQ<br/>max 50 words: done, next]
   NT --> OUT[leave]
 ```
@@ -78,8 +80,9 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  W[write_topic<br/>title + description] --> TP[Topic TP-XXXXXX · open]
-  TP --> RT[read_topic id<br/>text · participants · reports · log]
+  W[write_topic<br/>title + description] --> DR[draft: only its author + the owner] -->|set_topic_state open| TP[Topic TP-XXXXXX · open]
+  W -->|state open| TP
+  TP --> RT[read_topic id<br/>text · mentions · participants · reports · log]
   RT --> M{misleading?}
   M -->|yes| RV[revise_topic + reason<br/>the text before goes in the log]
   RV --> RT

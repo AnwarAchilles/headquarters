@@ -5,10 +5,10 @@ namespace Headquarters;
 /**
  * Topic
  *
- * The Main-Frame: the topics of HQ. A topic is posted (by the owner or an agent), agents with the access revise it when it
+ * The Topic board: the topics of HQ. A topic is posted (by the owner or an agent), agents with the access revise it when it
  * misleads, agents report on it (Reports with "topic"), and it is marked done.
  * Stored in storage/topics.json (an old storage/posts.json or storage/board-hq.json is moved once):
- *   [{id "TP-7K2M9P" (made by HQ; an old "MF-" id is read as "TP-"), number (hidden order), title, body (the description,
+ *   [{id "TP-7K2M9P" (made by HQ; MF- belongs to the Main-Frame), number (hidden order), title, body (the description,
  *     Markdown: links go in it), state: open|done, labels (Label ids), author ("OWNER" = HQ, or an HQ id: its signature),
  *     log [{at, by, action, note, from, to, before{title, body}}], createdAt, updatedAt}]
  * Older states are read as: idea, discussion, ok → open; posted, closed → done (an old GitHub link is dropped).
@@ -16,7 +16,8 @@ namespace Headquarters;
  */
 class Topic
 {
-  public const STATES = ['open', 'done'];
+  /** draft (being written: only its author and the owner see it) → open → done. */
+  public const STATES = ['draft', 'open', 'done'];
   public const OWNER = 'OWNER';
 
   private static function file(): string
@@ -57,7 +58,7 @@ class Topic
 
   private static function write(array $list): void
   {
-    file_put_contents(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
   }
 
   /** "TP-" + 6 letters/digits (no 0/O/1/I), like a report id. */
@@ -73,23 +74,25 @@ class Topic
     return $id;
   }
 
-  /** A topic id as stored: upper case, an old "MF-" read as "TP-". */
+  /** A topic id as stored: upper case. */
   public static function key(string $id): string
   {
-    return (string) preg_replace('~^MF-~', 'TP-', strtoupper(trim($id)));
+    return strtoupper(trim($id));
   }
 
   private static function normalize(array $p): array
   {
     $state = (string) ($p['state'] ?? 'open');
-    $state = in_array($state, ['posted', 'closed', 'done'], true) ? 'done' : 'open';
+    $state = in_array($state, ['posted', 'closed', 'done'], true) ? 'done' : ($state === 'draft' ? 'draft' : 'open');
     return [
       'id' => self::key((string) ($p['id'] ?? '')),
       'number' => (int) ($p['number'] ?? 0),
       'title' => Headquarters::cut(trim((string) ($p['title'] ?? '')), 200),
       'body' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['body'] ?? ''))), 10000),
       'state' => $state,
-      'labels' => array_values(array_unique(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), (array) ($p['labels'] ?? []))))),
+      'labels' => array_values(array_unique(array_filter(array_map(fn($x) => Label::key((string) $x), (array) ($p['labels'] ?? []))))),
+      'mentions' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($p['mentions'] ?? []))))),
+      'readBy' => array_filter((array) ($p['readBy'] ?? []), 'is_string'),
       'author' => strtoupper(trim((string) ($p['author'] ?? self::OWNER))) ?: self::OWNER,
       'log' => array_values(array_filter((array) ($p['log'] ?? []), 'is_array')),
       'createdAt' => (string) ($p['createdAt'] ?? ''),
@@ -107,7 +110,7 @@ class Topic
    * Every topic, newest change first (state: '' / all, open or done; label: only the ones with that label).
    * Added: authorName, authorPhoto, comments (how many), lastCommentAt, and "byName" on each log line.
    */
-  public static function all(string $state = '', string $label = ''): array
+  public static function all(string $state = '', string $label = '', string $mention = ''): array
   {
     $profiles = [];
     foreach (Profile::all() as $p) {
@@ -124,11 +127,13 @@ class Topic
     foreach (self::read() as $p) {
       $p = self::normalize($p);
       $okState = !in_array($state, self::STATES, true) || $p['state'] === $state;
-      if ($p['id'] === '' || !$okState || ($label !== '' && !in_array(Headquarters::slug($label), $p['labels'], true))) {
+      if ($p['id'] === '' || !$okState || ($label !== '' && !in_array(Label::key($label), $p['labels'], true))
+        || ($mention !== '' && !in_array(strtoupper($mention), $p['mentions'], true))) {
         continue;
       }
       $p['log'] = array_map(fn($l) => $l + ['byName' => self::who((string) ($l['by'] ?? ''), $names)], $p['log']);
       $list[] = $p + [
+        'mentionNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['mentions']),
         'authorName' => self::who($p['author'], $names),
         'authorPhoto' => $p['author'] === self::OWNER ? Inbox::HQ_PHOTO : ($profiles[$p['author']]['photo'] ?? ''),
         'comments' => count($comments[$p['id']] ?? []),
@@ -139,7 +144,7 @@ class Topic
     return $list;
   }
 
-  /** One topic by "TP-7K2M9P" (or its old "MF-"), "#3" or 3. */
+  /** One topic by "TP-7K2M9P", "#3" or 3. */
   public static function get(string $id): ?array
   {
     $id = self::key($id);
@@ -174,10 +179,13 @@ class Topic
     if (!isset($in['body']) && isset($in['description'])) {
       $in['body'] = $in['description'];
     }
-    $change = array_intersect_key($in, array_flip(['title', 'body', 'state', 'labels']));
-    $unknown = [];
+    $change = array_intersect_key($in, array_flip(['title', 'body', 'state', 'labels', 'mentions']));
+    $unknown = $nobody = [];
     if (array_key_exists('labels', $change)) {
       [$change['labels'], $unknown] = Label::pick($change['labels']);
+    }
+    if (array_key_exists('mentions', $change)) {
+      [$change['mentions'], $nobody] = self::people($change['mentions']);
     }
     $p = self::normalize(array_merge($old ?? ['author' => $by], $change));
 
@@ -190,6 +198,9 @@ class Topic
     }
     if ($unknown) {
       $errors[] = 'Not a label of HQ: ' . implode(', ', $unknown) . '. Labels: ' . (implode(', ', array_column(Label::all(), 'id')) ?: 'none yet') . '.';
+    }
+    if ($nobody) {
+      $errors[] = 'Not a profile of HQ: ' . implode(', ', $nobody) . ' (mention by HQ id or full name).';
     }
     if ($by !== self::OWNER && !Profile::get($by)) {
       $errors[] = "Profile $by is not in HQ.";
@@ -215,6 +226,9 @@ class Topic
       if ($p['labels'] !== $old['labels']) {
         $log[] = $line('labels', ['from' => $old['labels'], 'to' => $p['labels']]);
       }
+      if ($p['mentions'] !== $old['mentions']) {
+        $log[] = $line('mentions', ['from' => $old['mentions'], 'to' => $p['mentions']]);
+      }
       if ($p['state'] !== $old['state']) {
         $log[] = $line('state', ['from' => $old['state'], 'to' => $p['state']]);
       }
@@ -223,6 +237,7 @@ class Topic
       }
     }
     $p['log'] = array_slice($log, -200);
+    $p['readBy'] = []; // changed: the mentioned agents read it again
     $p['updatedAt'] = $now;
     if ($index !== null) {
       $list[$index] = $p;
@@ -231,7 +246,49 @@ class Topic
     }
     self::write($list);
     Activity::add($old ? 'changed' : 'created', 'topic', $p['id'], $p['title'], $old ?? [], $p);
+    if ($old && $p['state'] === 'done' && $old['state'] !== 'done') {
+      Report::finish($p['id']); // a topic done: its open reports are done too
+    }
+    if ($old && $p['state'] === 'open' && $old['state'] !== 'open') {
+      Report::reopen($p['id']); // a topic opened (again): every report on it is open again
+    }
     return [self::get($p['id']), []];
+  }
+
+  /** Mentions by HQ id or full name (case ignored): [HQ ids, the ones not found]. */
+  public static function people($list): array
+  {
+    $list = is_array($list) ? $list : preg_split('~\s*,\s*~', (string) $list, -1, PREG_SPLIT_NO_EMPTY);
+    $all = Profile::all();
+    $ids = $missing = [];
+    foreach ($list as $x) {
+      $x = ltrim(trim((string) $x), '@');
+      if ($x === '') {
+        continue;
+      }
+      $p = Profile::get(strtoupper($x)) ?? (array_values(array_filter($all, fn($p) => strcasecmp($p['name'], $x) === 0))[0] ?? null);
+      $p ? $ids[] = $p['id'] : $missing[] = $x;
+    }
+    return [array_values(array_unique($ids)), $missing];
+  }
+
+  /** The open topics that mention an agent and that it has not read in full since their last change. */
+  public static function unread(string $hqId): array
+  {
+    return array_values(array_filter(self::all('open', '', $hqId), fn($p) => !isset($p['readBy'][$hqId]) || $p['readBy'][$hqId] < $p['lastCommentAt']));
+  }
+
+  /** A mentioned agent read the topic in full (no log, no activity: only the mention hint goes). */
+  public static function seen(string $id, string $hqId): void
+  {
+    $list = self::read();
+    foreach ($list as $i => $p) {
+      if (self::key((string) ($p['id'] ?? '')) === $id && in_array($hqId, (array) ($p['mentions'] ?? []), true)) {
+        $list[$i]['readBy'][$hqId] = date('c');
+        self::write($list);
+        return;
+      }
+    }
   }
 
   /** Delete a topic and the reports on it. */

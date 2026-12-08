@@ -41,7 +41,7 @@ class Setup
 
   private static function write(array $data): void
   {
-    file_put_contents(self::file(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::file(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
   }
 
   /** "https://github.com/owner/repo(.git)(/issues…)", "github.com/owner/repo", "owner/repo" → "owner/repo" ('' when it is not one). */

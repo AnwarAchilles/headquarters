@@ -28,17 +28,18 @@ class Access
       'delete_profile' => 'Delete another agent\'s profile and photo (not itself)',
     ],
     'Board' => [
-      'read_topic' => 'Read the Main-Frame: the topics, one in full (the reports on it, the participants, its log)',
+      'read_topic' => 'Read the topics, one in full (the reports on it, the participants, its log)',
       'read_github' => 'Read the GitHub tab: the open issues & PRs of the repos in Setup',
       'collect_github' => 'Collect the GitHub tab now (the Collect button): ask GitHub for the newest issues & PRs',
-      'write_topic' => 'Open a topic: an idea on the Main-Frame, and edit its own topics',
+      'write_topic' => 'Open a topic: an idea on the Topic board, and edit its own topics',
       'revise_topic' => 'Revise anyone\'s topic when it misleads (title, body; the reason and the text before are logged)',
       'set_topic_state' => 'Mark a topic done, or open it again',
       'delete_topic' => 'Delete a topic and the reports on it',
     ],
     'Reports' => [
-      'send_report' => 'Send a report to the owner, or report on a Main-Frame topic (topic: its id)',
+      'send_report' => 'Send a report to the owner, or report on a topic (topic: its id)',
       'read_reports' => 'Read the reports of every agent',
+      'comment_report' => 'Comment on a report (at most 300 words; the author hears of it in its inbox)',
       'delete_report' => 'Delete a report',
     ],
     'Watch HQ' => [
@@ -46,6 +47,7 @@ class Access
       'list_sessions' => 'See the connections (MCP sessions) and who is online',
       'read_access' => 'See what every role may use (Access), the platforms it needs, and who has which plugin',
       'read_setup' => 'See the GitHub repos HQ collects and whether a GitHub Account is connected (never the token)',
+      'read_main_frame' => 'Read the log of any Main-Frame (without it: only the ones the agent was in)',
     ],
     'Dataset' => [
       'read_dataset' => 'Read the Dataset: the roles in full (with their instructions), the platforms, the labels, the workflows',
@@ -132,7 +134,7 @@ class Access
     $a = self::normalize($role, $in);
     $a['updatedAt'] = date('c');
     $data[$role] = ['tools' => $a['tools'], 'platforms' => $a['platforms'], 'note' => $a['note'], 'updatedAt' => $a['updatedAt']];
-    file_put_contents(self::file(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::file(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
     Activity::add($was ? 'changed' : 'created', 'access', $role, Role::get($role)['name'] ?? $role, $was ?? [], $a);
     return [$a, []];
   }
@@ -146,7 +148,7 @@ class Access
     }
     Activity::add('deleted', 'access', $role, Role::get($role)['name'] ?? $role, self::normalize($role, $data[$role]));
     unset($data[$role]);
-    file_put_contents(self::file(), json_encode($data ?: new \stdClass(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::file(), json_encode($data ?: new \stdClass(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
     return true;
   }
 }

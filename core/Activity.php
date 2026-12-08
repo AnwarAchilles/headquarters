@@ -94,6 +94,20 @@ class Activity
   }
 
   /** The lines, newest first, with byName; $type / $action / $by filter ('' = all). */
+  /** The owner clears the Activity (Logs → Activity → Clear). */
+  public static function clear(): void
+  {
+    $h = @fopen(self::file(), 'c+');
+    if ($h) {
+      flock($h, LOCK_EX);
+      ftruncate($h, 0);
+      fwrite($h, "[]
+");
+      flock($h, LOCK_UN);
+      fclose($h);
+    }
+  }
+
   public static function all(int $limit = 300, string $type = '', string $action = '', string $by = ''): array
   {
     $list = is_file(self::file()) ? json_decode((string) file_get_contents(self::file()), true) : null;

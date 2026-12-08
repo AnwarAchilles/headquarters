@@ -52,7 +52,7 @@ class Profile
 
   private static function write(array $p): void
   {
-    file_put_contents(self::file($p['id']), json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::file($p['id']), json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
   }
 
   /** A new HQ id: "HQ-" + 6 letters/digits (no 0/O/1/I). */
@@ -688,7 +688,7 @@ class Profile
     $token = bin2hex(random_bytes(24));
     $list = self::uploads();
     $list[hash('sha256', $token)] = ['profile' => $p['id'], 'exp' => time() + self::UPLOAD_TTL];
-    file_put_contents(self::uploadsFile(), json_encode($list, JSON_PRETTY_PRINT) . "\n", LOCK_EX);
+    Headquarters::put(self::uploadsFile(), json_encode($list, JSON_PRETTY_PRINT) . "\n");
     $url = rtrim(Headquarters::url(), '/') . '/api/profiles/' . rawurlencode($p['id']) . '/photo?token=' . $token;
     return ['url' => $url, 'method' => 'POST', 'field' => 'photo', 'expiresAt' => date('c', time() + self::UPLOAD_TTL),
       'curl' => "curl -F \"photo=@avatar.png\" \"$url\""];
@@ -711,7 +711,7 @@ class Profile
     }
     if ($use) {
       unset($list[$key]);
-      file_put_contents(self::uploadsFile(), json_encode($list ?: new \stdClass(), JSON_PRETTY_PRINT) . "\n", LOCK_EX);
+      Headquarters::put(self::uploadsFile(), json_encode($list ?: new \stdClass(), JSON_PRETTY_PRINT) . "\n");
     }
     return true;
   }

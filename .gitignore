@@ -1,5 +1,5 @@
 # rune (sentinel)
-/vendor/
+vendor/
 .echoes/
 # /rune
 
@@ -38,3 +38,7 @@ storage/access.json
 @liberation/*
 !@liberation/README.md
 storage/workflows.json
+storage/wake.json
+storage/wake.lock
+storage/caddy.json
+storage/main-frame/

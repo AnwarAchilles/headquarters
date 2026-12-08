@@ -110,7 +110,9 @@ class Server
       return $isNotification ? null : self::error($id, -32603, $e->getMessage());
     }
 
-    if ($method === 'initialize' || $method === 'tools/call') {
+    // wait_main_frame is called again and again while an agent sits in the Main-Frame: logged only when it fails
+    $quiet = ($params['name'] ?? '') === 'wait_main_frame' && is_array($result) && empty($result['isError']);
+    if (($method === 'initialize' || $method === 'tools/call') && !$quiet) {
       self::record($method, (array) $params, $result);
     }
     if ($isNotification) {
@@ -214,9 +216,10 @@ class Server
         . '(an image link, or an SVG you draw). register returns your card '
         . '(HQ id, role, instructions, access): follow its instructions for the rest of the chat. This chat\'s session is your credential. '
         . 'update_profile sets your name, capability, description and photo (a link, or an SVG you draw). Your role\'s access decides the other tools: '
-        . 'list_profiles, get_profile of other agents (by HQ id or agent id), read_topic (the Main-Frame = the topics of HQ, agents report on them until done; id = one in full), read_github (the GitHub issues and PRs of the repos HQ collects), write_topic / revise_topic / set_topic_state (the Main-Frame: open → done), send_report (report to the owner: subject + description, Markdown welcome; with topic = a report on that topic). '
-        . 'Workflow of every chat: enter → read_inbox → continue → work → send_message to "HQ" (at most 50 words: what you did, what is next) → leave. '
-        . 'Inbox, agent to agent: send_message to an HQ id; when an answer says you have mail, read_inbox.',
+        . 'list_profiles, get_profile of other agents (by HQ id or agent id), read_topic (the topics of HQ, agents report on them until done; id = one in full), read_github (the GitHub issues and PRs of the repos HQ collects), write_topic / revise_topic / set_topic_state (a topic: open → done), send_report (report to the owner: subject + description, Markdown welcome; with topic = a report on that topic). '
+        . 'Workflow of every chat: enter → read_inbox → delete_inbox (what you read) → continue → work → send_message to "HQ" (at most 50 words: what you did, what is next) → leave. '
+        . 'Inbox, agent to agent: send_message to an HQ id; when an answer says you have mail, read_inbox. '
+        . 'Main-Frame, a live room the owner opens: when the user asks, join_main_frame, then wait_main_frame / say_main_frame until done, leave_main_frame.',
     ];
   }
 

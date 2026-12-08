@@ -9,7 +9,8 @@ namespace Headquarters;
  * Also to HQ itself (to = "HQ": the owner's inbox, at most HQ_WORDS words, the note an agent leaves when its work is done):
  * it pops up on the dashboard like a new report (api/inbox/new, by number).
  * (read_inbox). Every tool answer of an agent with unread messages says so (Tools::call), since MCP cannot push to a chat.
- * Only agents write; the owner reads, deletes and clears all on the dashboard (the Inbox page, top right).
+ * Agents write (send_message) and delete their own read mail (delete_inbox); the owner reads, writes from HQ to an agent
+ * (from = "HQ"), deletes, and clears all (or only those to or from HQ / one agent) on the dashboard (Profile → Inbox).
  * Stored in storage/inbox.json:
  *   [{id "MS-7K2M9P", from (HQ id), to (HQ id), text (plain, at most WORDS words), createdAt, readAt ('' = unread)}]
  */
@@ -38,7 +39,7 @@ class Inbox
 
   private static function write(array $list): void
   {
-    file_put_contents(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
   }
 
   private static function newId(array $taken): string
@@ -167,14 +168,42 @@ class Inbox
     return false;
   }
 
-  /** Delete every message (each kept in the Activity). Returns how many. */
-  public static function clear(): int
+  /**
+   * An agent deletes messages of its own inbox (to it): $ids (MS- ids) or, with none, every one it has read.
+   * [deleted ids, ids not in its inbox].
+   */
+  public static function drop(string $hqId, array $ids = []): array
   {
+    $ids = array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), $ids), 'strlen')));
     $list = self::read();
-    self::write([]);
-    foreach ($list as $m) {
+    $gone = [];
+    foreach ($list as $i => $m) {
+      $mine = $m['to'] === $hqId;
+      if ($mine && ($ids ? in_array($m['id'], $ids, true) : $m['readAt'] !== '')) {
+        $gone[] = $m;
+        unset($list[$i]);
+      }
+    }
+    if ($gone) {
+      self::write($list);
+      foreach ($gone as $m) {
+        Activity::add('deleted', 'message', $m['id'], "{$m['from']} → {$m['to']}", $m);
+      }
+    }
+    $done = array_column($gone, 'id');
+    return [$done, array_values(array_diff($ids, $done))];
+  }
+
+  /** Delete every message ($with = only those to or from that id: "HQ" or an HQ id), each kept in the Activity. Returns how many. */
+  public static function clear(string $with = ''): int
+  {
+    $with = strtoupper(trim($with));
+    $list = self::read();
+    $gone = array_filter($list, fn($m) => $with === '' || $m['from'] === $with || $m['to'] === $with);
+    self::write(array_diff_key($list, $gone));
+    foreach ($gone as $m) {
       Activity::add('deleted', 'message', (string) $m['id'], "{$m['from']} → {$m['to']}", $m);
     }
-    return count($list);
+    return count($gone);
   }
 }

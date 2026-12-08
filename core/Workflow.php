@@ -15,7 +15,7 @@ namespace Headquarters;
 class Workflow
 {
   /** The tools every registered agent has (no Access needed). */
-  public const BASIC = ['get_profile', 'update_profile', 'read_inbox', 'send_message', 'read_squad', 'photo_upload_start', 'photo_upload_chunk', 'photo_upload_finish', 'photo_upload_url'];
+  public const BASIC = ['get_profile', 'update_profile', 'read_inbox', 'delete_inbox', 'send_message', 'read_squad', 'photo_upload_start', 'photo_upload_chunk', 'photo_upload_finish', 'photo_upload_url', 'join_main_frame', 'say_main_frame', 'wait_main_frame', 'hold_main_frame', 'leave_main_frame'];
 
   private static function file(): string
   {
@@ -30,7 +30,7 @@ class Workflow
 
   private static function write(array $list): void
   {
-    file_put_contents(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n", LOCK_EX);
+    Headquarters::put(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
   }
 
   private static function newId(array $taken): string

@@ -44,7 +44,7 @@ class Upload
 
   private static function save(array $m): void
   {
-    file_put_contents(self::dir($m['id']) . '/meta.json', json_encode($m, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n", LOCK_EX);
+    Headquarters::put(self::dir($m['id']) . '/meta.json', json_encode($m, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
   }
 
   private static function remove(string $id): void

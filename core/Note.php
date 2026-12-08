@@ -56,7 +56,7 @@ class Note
     if ($text === '') {
       @unlink(self::file($p['id']));
     } else {
-      file_put_contents(self::file($p['id']), $text . "\n", LOCK_EX);
+      Headquarters::put(self::file($p['id']), $text . "\n");
     }
     // never the text itself: it may hold credentials
     Activity::add($before === '' ? 'created' : ($text === '' ? 'deleted' : 'changed'), 'note', $p['hqId'], "Note of {$p['name']}",

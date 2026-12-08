@@ -75,6 +75,9 @@ use Headquarters\Session;
 use Headquarters\Setup;
 use Headquarters\Echoes;
 use Headquarters\Auth;
+use Headquarters\Wake;
+use Headquarters\Caddy;
+use Headquarters\MainFrame;
 
 /**
  * C O M M A N D S: plain Chanter::cast('name --spells', fn, 'summary'), and `php cast` shows Rune's list.
@@ -128,6 +131,21 @@ $GLOBALS['HQ_HELP'] = [
     ],
     'notes' => [
       'Every ✕ comes with the command that fixes it. Run doctor again after the fix.',
+    ],
+  ],
+  'wake' => [
+    'usage' => [
+      'php cast wake --doctor' => 'find the ChatGPT / Claude windows open now (their handles), set nothing',
+      'php cast wake --id=HQ-XXXXXX' => "wake that agent's chat: it reads its inbox",
+    ],
+    'options' => [
+      '--doctor' => 'list the AI windows next to storage/wake.json',
+      '--id=<hq id>' => 'the agent to wake',
+    ],
+    'notes' => [
+      'Windows only (core/bin/nircmd.exe), the screen unlocked: it clicks and types in the app.',
+      'The chat is found by its title (Ctrl+K): "HQ: <Role> - <Name>", the "Chat should be" of its profile card.',
+      'Window handles go in storage/wake.json: {"chatgpt": {"window": 123}, "claude-web": {"window": 456}}.',
     ],
   ],
   'connect' => [
@@ -311,6 +329,17 @@ function hq_cloudflared_install(): ?string
   Whisper::echo(" {{color-secondary}}fetching cloudflared through Rune Liberation…{{color-end}}{{nl}}");
   hq_php('sentinel --runtime-url=' . escapeshellarg($url) . ' --name=cloudflared@latest');
   return hq_cloudflared();
+}
+
+/** Fetch Caddy into @liberation/ (Rune Liberation) when it is missing; null when it cannot be fetched. */
+function hq_caddy_install(): ?string
+{
+  if ($bin = Caddy::bin()) {
+    return $bin;
+  }
+  Whisper::echo(" {{color-secondary}}fetching Caddy " . Caddy::VERSION . " through Rune Liberation…{{color-end}}{{nl}}");
+  hq_php('sentinel --runtime-url=' . escapeshellarg(Caddy::url()) . ' --name=caddy@' . Caddy::VERSION);
+  return Caddy::bin();
 }
 
 /** ~/.cloudflared — where cloudflared keeps the login (cert.pem) and the tunnel credentials. */
@@ -606,11 +635,28 @@ Chanter::cast('start --local --quick --port', function () {
     hq_php('build');
   }
 
-  // 1. the server
+  // 1. the server: Caddy on $port in front of php -S on $port + 10 (core/Caddy.php); without Caddy, php -S on $port as before
+  $public = $mode === 'domain' ? "https://$domain" : "http://127.0.0.1:$port";
   if (hq_answers($port)) {
     Whisper::echo(" {{color-secondary}}Port $port already answers — using it{{color-end}}{{nl}}");
   } else {
-    Specter::cast("{{self}} serve --port=$port" . ($mode === 'domain' ? " --url=https://$domain" : ''), $window('Headquarters - Server'));
+    // a Main-Frame the last server left open: its php -S would keep their ports (core/MainFrame.php)
+    if ($killed = MainFrame::cleanup()) {
+      Whisper::echo(" {{color-secondary}}Main-Frame: $killed process(es) left by the last server stopped{{color-end}}{{nl}}");
+    }
+    $caddy = hq_caddy_install();
+    $base = $caddy ? Caddy::base($port) : $port;
+    if (!hq_answers($base)) {
+      Specter::cast("{{self}} serve --port=$base --url=$public", $window('Headquarters - Server'));
+    }
+    if ($caddy) {
+      for ($i = 0; $i < 50 && !hq_answers($base); $i++) {
+        usleep(200000);
+      }
+      Specter::cast("{{self}} proxy --port=$port", $window('Headquarters - Proxy'));
+    } else {
+      Whisper::echo(" {{color-warning}}!{{color-end}} Caddy is missing: one php -S serves alone (no Main-Frame){{nl}}");
+    }
     for ($i = 0; $i < 50 && !hq_answers($port); $i++) {
       usleep(200000);
     }
@@ -619,7 +665,7 @@ Chanter::cast('start --local --quick --port', function () {
       return;
     }
   }
-  Whisper::echo(" {{color-success}}✓{{color-end}} Dashboard   http://127.0.0.1:$port{{nl}}");
+  Whisper::echo(" {{color-success}}✓{{color-end}} Dashboard   http://127.0.0.1:$port" . (Caddy::running() ? ' {{color-secondary}}(Caddy → php -S ' . implode(', ', Caddy::upstreams() ?? []) . '){{color-end}}' : '') . '{{nl}}');
 
   // 2. the public address
   if ($mode === 'local') {
@@ -654,6 +700,20 @@ Chanter::cast('serve --port --url', function () {
   Whisper::echo(" Dashboard  $url{{nl}} MCP        " . Headquarters::url() . "/mcp{{nl}} {{color-secondary}}Stop: Ctrl+C or close this window{{color-end}}{{nl}}{{nl}}");
   passthru(implode(' ', [escapeshellarg(PHP_BINARY), '-d upload_max_filesize=6M -d post_max_size=12M', "-S 127.0.0.1:$port", '-t ' . escapeshellarg(__DIR__ . '/dist'), escapeshellarg(__DIR__ . '/dist/index.php')]));
 }, 'The server (start opens it)');
+
+// hidden: Caddy in front of the php -S (start opens it)
+Chanter::cast('proxy --port', function () {
+  $port = (int) (hq_opt('port') ?? hq_saved()['port']);
+  $bin = Caddy::bin();
+  if (!$bin) {
+    Whisper::echo("{{color-danger}}✕ Caddy is missing — php cast start fetches it{{nl}}");
+    return;
+  }
+  $file = Caddy::write($port, [Caddy::base($port)]);
+  hq_title('PROXY {{color-secondary}}Caddy ' . Caddy::VERSION . '{{color-end}}');
+  Whisper::echo(" http://127.0.0.1:$port → php -S " . Caddy::base($port) . "{{nl}} Admin API  " . Caddy::admin($port) . " (this computer){{nl}} {{color-secondary}}Stop: Ctrl+C or close this window{{color-end}}{{nl}}{{nl}}");
+  passthru(escapeshellarg($bin) . ' run --config ' . escapeshellarg($file));
+}, 'Caddy (start opens it)');
 
 Chanter::cast('tunnel --port --name', function () {
   $port = (int) (hq_opt('port') ?? hq_saved()['port']);
@@ -701,6 +761,11 @@ Chanter::cast('doctor --domain', function () {
   $line($active ? true : null, 'Roles', "$active active · " . count(Profile::all()) . ' agent(s) registered', 'php cast roles --examples, or add one on the dashboard (Role)');
   $local = hq_answers($port);
   $line($local, 'Server', $local ? "http://127.0.0.1:$port" : "not running on port $port", 'php cast start');
+  $caddy = Caddy::bin();
+  $ups = $caddy && $local ? Caddy::upstreams() : null;
+  $line($caddy ? ($local ? ($ups !== null ? true : null) : true) : null, 'Caddy',
+    !$caddy ? 'missing: php -S serves alone (no Main-Frame)' : ($ups !== null ? 'in front · php -S ' . implode(', ', $ups) : ($local ? 'not in front: port ' . $port . ' is a php -S alone' : basename(dirname($caddy)))),
+    !$caddy ? 'php cast start (fetches it)' : 'close the server windows, then php cast start');
 
   if ($domain !== '') {
     $zone = hq_zone($domain);
@@ -758,6 +823,32 @@ Chanter::cast('doctor --domain', function () {
     ? " {{color-danger}}$problems problem(s){{color-end}} — do the → lines, then php cast doctor again{{nl}}"
     : " {{color-success}}Ready.{{color-end}} Connect an AI: php cast connect{{nl}}"));
 }, 'Check everything, show the fix');
+
+/* ═══════════════════════════ W A K E ═══════════════════════════ */
+
+Chanter::cast('wake --doctor --id', function () {
+  if (hq_help('wake')) {
+    return;
+  }
+  hq_title('WAKE');
+  $id = hq_opt('id');
+  if ($id) {
+    [$ok, $message] = Wake::wake($id);
+    Whisper::echo($ok ? " {{color-success}}✓{{color-end}} $message{{nl}}" : " {{color-danger}}✕{{color-end}} $message{{nl}}");
+    return;
+  }
+  if (!Chanter::spell('doctor')) {
+    Whisper::echo(" {{color-secondary}}php cast wake --doctor · php cast wake --id=HQ-XXXXXX{{color-end}}{{nl}}");
+    return;
+  }
+  $found = Wake::doctor();
+  foreach ($found as $w) {
+    $state = $w['handle'] === $w['mapped'] ? '{{color-success}}✓ storage/wake.json{{color-end}}'
+      : ($w['healed'] ? "{{color-warning}}↻ storage/wake.json updated (was {$w['mapped']}){{color-end}}" : ($w['mapped'] ? "{{color-secondary}}storage/wake.json has {$w['mapped']}{{color-end}}" : '{{color-secondary}}not in storage/wake.json{{color-end}}'));
+    Whisper::echo(sprintf(" %-10s handle %-9s %-16s %s  %s{{nl}}", $w['app'], $w['handle'], $w['process'], $w['title'], $state));
+  }
+  Whisper::echo($found ? '' : " {{color-warning}}No ChatGPT or Claude window open.{{color-end}}{{nl}}");
+}, "Wake an agent's chat (Windows), --doctor finds the windows");
 
 /* ═══════════════════════════ C O N N E C T ═══════════════════════════ */
 

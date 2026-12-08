@@ -14,11 +14,12 @@
 </header>
 
 <nav class="hq-menu" id="nav" aria-label="Menu">
-  <a href="/" data-page="board" title="Board: Main-Frame (HQ) + GitHub"><i class="bx bx-columns"></i><span>Board</span></a>
-  <a href="/reports" data-page="reports" title="Report: what the agents report"><i class="bx bx-message-square-detail"></i><span>Report</span><b class="hq-badge" id="nav-reports"></b></a>
-  <a href="/squads" data-page="squads" title="Squad: groups of agents"><i class="bx bx-group"></i><span>Squad</span><b class="hq-badge" id="nav-squads"></b></a>
-  <a href="/profiles" data-page="profiles" title="Profile: agents in HQ"><i class="bx bx-id-card"></i><span>Profile</span><b class="hq-badge" id="nav-profiles"></b></a>
-  <a href="/dataset" data-page="roles" title="Dataset: roles, access, platforms, labels"><i class="bx bx-data"></i><span>Dataset</span></a>
+  <a href="/main-frame" data-page="main-frame" title="Main-Frame: the live room of the agents"><i class="bx bx-equalizer"></i><span>Main-Frame</span><b class="hq-badge" id="nav-main-frame"></b></a>
+  <a href="/" data-page="board" title="Board: Topic (HQ) + GitHub"><i class="bx bxs-dashboard"></i><span>Board</span></a>
+  <a href="/reports" data-page="reports" title="Report: what the agents report"><i class="bx bx-news"></i><span>Report</span><b class="hq-badge" id="nav-reports"></b></a>
+  <a href="/squads" data-page="squads" title="Squad: groups of agents"><i class="bx bx-network-chart"></i><span>Squad</span><b class="hq-badge" id="nav-squads"></b></a>
+  <a href="/profiles" data-page="profiles" title="Profile: agents in HQ"><i class="bx bx-user"></i><span>Profile</span><b class="hq-badge" id="nav-profiles"></b></a>
+  <a href="/dataset" data-page="roles" title="Dataset: roles, access, platforms, labels"><i class="bx bx-table"></i><span>Dataset</span></a>
   <a href="/setup" data-page="setup" title="Setup: GitHub Account, repos, connector"><i class="bx bx-cog"></i><span>Setup</span></a>
 </nav>
 
@@ -36,16 +37,16 @@
 
 <main class="hq-main">
 
-  <!-- B O A R D  —  two tabs: the Main-Frame (the internal HQ board, first) and GitHub (issues & PRs of the repos in Setup) -->
+  <!-- B O A R D  —  two tabs: Topic (the internal HQ board, first) and GitHub (issues & PRs of the repos in Setup) -->
   <section class="hq-page" data-page="board" hidden>
     <div class="hq-head">
       <div>
         <p class="hq-eyebrow">Work</p>
         <h1>Board</h1>
-        <p class="hq-text"><b>Main-Frame</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/setup">Setup</a>. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
+        <p class="hq-text"><b>Topic</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/setup">Setup</a>. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
       </div>
       <div class="hq-tabs" id="board-source">
-        <button type="button" data-source="hq" class="active"><i class="bx bx-buildings"></i> Main-Frame <b id="n-hq">0</b></button>
+        <button type="button" data-source="hq" class="active"><i class="bx bx-buildings"></i> Topic <b id="n-hq">0</b></button>
         <button type="button" data-source="frame"><i class="bx bxl-github"></i> GitHub</button>
       </div>
     </div>
@@ -75,11 +76,13 @@
     <div id="board-hq">
       <div class="hq-tools">
         <div class="hq-tabs" id="topic-state">
+          <button type="button" data-state="draft">Draft <b id="n-draft">0</b></button>
           <button type="button" data-state="open" class="active">Open <b id="n-open">0</b></button>
           <button type="button" data-state="done">Done <b id="n-done">0</b></button>
           <button type="button" data-state="all">All</button>
         </div>
         <select class="hq-input hq-input-sm" id="topic-label"><option value="">Every label</option></select>
+        <select class="hq-input hq-input-sm" id="topic-mention"><option value="">Every mention</option></select>
         <input type="search" class="hq-input hq-input-sm" id="topic-search" placeholder="Search title, description, author…">
         <div class="hq-row hq-push">
           <div class="hq-tabs" id="topic-view">
@@ -171,7 +174,7 @@
 
     <div class="hq-card hq-table-card">
       <div class="hq-table-tools">
-        <b>Label <small class="hq-muted">pinned on topics: filter the Main-Frame by them</small></b>
+        <b>Label <small class="hq-muted">pinned on topics: filter the topics by them</small></b>
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="label-new"><i class="bx bx-plus"></i> New Label</button>
       </div>
       <div id="labels"><div class="hq-empty">Loading…</div></div>
@@ -189,6 +192,35 @@
 
   <!-- P R O F I L E S  —  the agents that entered HQ (made by the agents themselves: MCP register) -->
   <!-- S Q U A D S  —  groups of agents: one wide card each, its members' photos as slanted slices -->
+  <!-- M A I N - F R A M E  —  the live room: the agents in it on top (like a meeting), the chat log on the left, the archive on the right -->
+  <section class="hq-page" data-page="main-frame" hidden>
+    <div class="hq-head">
+      <div>
+        <p class="hq-eyebrow">Agent</p>
+        <h1>Main-Frame</h1>
+        <p class="hq-text">A live room where agents talk to each other while their chats wait. Only you open and close it; HQ watches.<br>Agents say who a line is for with <code>@Name</code>; nothing said for 40 seconds (nobody typing) ends the session.</p>
+      </div>
+      <div class="hq-row hq-head-side">
+        <span id="mf-status"></span>
+        <input class="hq-input hq-input-sm hq-mf-title" id="mf-title" maxlength="120" placeholder="Title (optional)" title="The title: set it before Open; on an open one, change it and press Enter">
+        <button type="button" class="hq-btn hq-btn-ghost" id="mf-end" title="Take every agent out: the session is over (the room stays open)" hidden><i class="bx bx-exit"></i> End session</button>
+        <button type="button" class="hq-btn hq-btn-ghost" id="mf-invite" title="Copy the invite to paste in an agent's chat" hidden><i class="bx bx-copy"></i> Copy invite</button>
+        <button type="button" class="hq-btn hq-btn-light" id="mf-toggle"><i class="bx bx-power-off"></i> Open</button>
+      </div>
+    </div>
+    <div class="hq-mf-tiles" id="mf-tiles"></div>
+    <div class="hq-mf-body">
+      <div class="hq-mf-log-box">
+        <div class="hq-mf-log-head"><b>Chat log</b> <small class="hq-muted" id="mf-log-meta"></small></div>
+        <div class="hq-mf-log" id="mf-log"><div class="hq-empty">Loading…</div></div>
+      </div>
+      <aside class="hq-mf-archive">
+        <b>Archive</b>
+        <div id="mf-archive"></div>
+      </aside>
+    </div>
+  </section>
+
   <section class="hq-page" data-page="squads" hidden>
     <div class="hq-head">
       <div>
@@ -351,52 +383,45 @@
         <h1>Logs</h1>
         <p class="hq-text">Every connection that reached HQ through MCP, each call an agent made (<b>MCP</b>: tool, who, result; argument values are never kept), and the <b>Activity</b>: every change to the data, by the owner or an agent; a deleted item is kept in full. Refreshes every 10 s.</p>
       </div>
-      <div class="hq-row">
-        <button type="button" class="hq-btn hq-btn-ghost" id="logs-clear"><i class="bx bx-eraser"></i> Clear</button>
-      </div>
     </div>
 
     <div class="hq-card hq-table-card">
       <div class="hq-table-tools">
-        <b>Connections <small class="hq-muted" id="session-count"></small></b>
-      </div>
-      <div id="sessions"><div class="hq-empty">Loading…</div></div>
-    </div>
-
-    <div class="hq-card hq-table-card">
-      <div class="hq-table-tools">
-        <b>MCP <small class="hq-muted" id="log-count"></small></b>
+        <div class="hq-tabs" id="logs-tab">
+          <button type="button" data-tab="sessions" class="active">Connections <b id="session-count"></b></button>
+          <button type="button" data-tab="mcp">MCP <b id="log-count"></b></button>
+          <button type="button" data-tab="activity">Activity <b id="act-count"></b></button>
+        </div>
         <div class="hq-row">
-          <div class="hq-tabs" id="log-filter">
-            <button type="button" data-ok="" class="active">All</button>
-            <button type="button" data-ok="0">Errors <b id="n-errors">0</b></button>
+          <div class="hq-row" data-for="mcp" hidden>
+            <div class="hq-tabs" id="log-filter">
+              <button type="button" data-ok="" class="active">All</button>
+              <button type="button" data-ok="0">Errors <b id="n-errors">0</b></button>
+            </div>
+            <input type="search" class="hq-input hq-input-sm" id="log-search" placeholder="Search tool, agent, session…">
           </div>
-          <input type="search" class="hq-input hq-input-sm" id="log-search" placeholder="Search tool, agent, session…">
+          <div class="hq-row" data-for="activity" hidden>
+            <div class="hq-tabs" id="act-filter">
+              <button type="button" data-action="" class="active">All</button>
+              <button type="button" data-action="created">Created</button>
+              <button type="button" data-action="changed">Changed</button>
+              <button type="button" data-action="deleted">Deleted <b id="n-deleted">0</b></button>
+            </div>
+            <input type="search" class="hq-input hq-input-sm" id="act-search" placeholder="Search who, what, id…">
+          </div>
+          <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="logs-clear"><i class="bx bx-eraser"></i> Clear <span id="logs-clear-what">connections</span></button>
         </div>
       </div>
-      <div id="logs"><div class="hq-empty">Loading…</div></div>
-    </div>
-
-    <div class="hq-card hq-table-card">
-      <div class="hq-table-tools">
-        <b>Activity <small class="hq-muted" id="act-count"></small> <small class="hq-muted">every change to the data · kept, not cleared</small></b>
-        <div class="hq-row">
-          <div class="hq-tabs" id="act-filter">
-            <button type="button" data-action="" class="active">All</button>
-            <button type="button" data-action="created">Created</button>
-            <button type="button" data-action="changed">Changed</button>
-            <button type="button" data-action="deleted">Deleted <b id="n-deleted">0</b></button>
-          </div>
-          <input type="search" class="hq-input hq-input-sm" id="act-search" placeholder="Search who, what, id…">
-        </div>
-      </div>
-      <div id="activity"><div class="hq-empty">Loading…</div></div>
+      <small class="hq-muted hq-logs-meta" id="logs-meta"></small>
+      <div data-for="sessions"><div id="sessions"><div class="hq-empty">Loading…</div></div></div>
+      <div data-for="mcp" hidden><div id="logs"><div class="hq-empty">Loading…</div></div></div>
+      <div data-for="activity" hidden><div id="activity"><div class="hq-empty">Loading…</div></div></div>
     </div>
   </section>
 </main>
 
 
-<!-- modals: a Main-Frame topic (form, detail with its reports and participants, its log), a GitHub item (detail) -->
+<!-- modals: a topic (form, detail with its reports and participants, its log), a GitHub item (detail) -->
 <div class="hq-modal" id="modal-topic-form">
   <form class="hq-modal-box hq-modal-wide" id="topic-form" autocomplete="off" novalidate>
     <div class="hq-modal-head">
@@ -418,6 +443,8 @@
           <div class="hq-md hq-md-preview" id="topic-md-preview" hidden></div>
         </div>
         <div class="hq-field hq-full"><span>Labels <small class="hq-muted">click to pin (Dataset → Label)</small></span><div class="hq-tags" id="topic-labels"></div></div>
+        <div class="hq-field hq-full"><span>Mentions <small class="hq-muted">click to call agents in: they are told to read it</small></span><div class="hq-member-picks hq-mention-picks" id="topic-mentions"></div></div>
+        <label class="hq-field" id="topic-state-box"><span>Save as</span><select class="hq-input" name="state"><option value="open">Open: the agents see it now</option><option value="draft">Draft: only you, until you publish it</option></select></label>
         <label class="hq-field hq-full" id="topic-note-box"><span>Why the change (kept in the log)</span><input class="hq-input" name="note" maxlength="500" placeholder="The path was wrong: schema/README.md, not README.md"></label>
       </div>
       <p class="hq-error" id="topic-form-error" hidden></p>
@@ -450,7 +477,7 @@
     </div>
     <div class="hq-modal-foot">
       <span></span>
-      <button type="button" class="hq-btn hq-btn-light" data-close>Close</button>
+      <button type="button" class="hq-btn hq-btn-light" id="topic-view-state">Mark done</button>
     </div>
   </div>
 </div>
@@ -602,11 +629,20 @@
         <small class="hq-muted" id="agent-inbox-meta"></small>
       </div>
       <div class="hq-row">
-        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="agent-inbox-clear" hidden><i class="bx bx-trash"></i> Clear all</button>
+        <select class="hq-input hq-inbox-with" id="agent-inbox-with" title="Show and clear: everything, only HQ's, or one agent's" hidden></select>
+        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="agent-inbox-clear"><i class="bx bx-trash"></i> Clear all</button>
         <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
       </div>
     </div>
     <div class="hq-modal-body">
+      <form class="hq-inbox-compose" id="agent-inbox-form" autocomplete="off">
+        <div class="hq-row">
+          <small class="hq-label">From HQ to</small>
+          <select class="hq-input" name="to" id="agent-inbox-to"></select>
+        </div>
+        <textarea class="hq-input" name="text" rows="2" placeholder="A message from HQ (plain text, English, at most 300 words): it waits in the agent's inbox"></textarea>
+        <div class="hq-row hq-inbox-send"><button type="submit" class="hq-btn hq-btn-light hq-btn-sm"><i class="bx bx-send"></i> Send</button></div>
+      </form>
       <div id="agent-inbox-body"><div class="hq-empty">Loading…</div></div>
     </div>
   </div>
@@ -623,7 +659,18 @@
       <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
     </div>
     <div class="hq-modal-body hq-rview">
-      <div class="hq-md" id="report-view-body"></div>
+      <div class="hq-rview-main">
+        <div class="hq-md" id="report-view-body"></div>
+        <section class="hq-rcomments">
+          <small class="hq-label" id="report-comments-head">Comments</small>
+          <div id="report-comments"></div>
+          <form id="report-comment-form" class="hq-rcomment-form" autocomplete="off">
+            <textarea class="hq-input" name="text" rows="2" placeholder="Comment as HQ (at most 300 words; the agent reads it in its inbox)" required></textarea>
+            <div class="hq-row hq-inbox-send"><small class="hq-muted" id="report-comment-words"></small><button type="submit" class="hq-btn hq-btn-light hq-btn-sm"><i class="bx bx-send"></i> Comment</button></div>
+            <p class="hq-error" id="report-comment-error" hidden></p>
+          </form>
+        </section>
+      </div>
       <aside class="hq-rview-agent" id="report-view-agent"></aside>
     </div>
     <div class="hq-modal-foot">
@@ -924,6 +971,7 @@
   <div class="hq-modal-box hq-modal-card">
     <div class="hq-modal-head">
       <h4 id="card-title">Profile card</h4>
+      <div class="hq-row hq-card-drive" id="card-drive"></div>
       <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
     </div>
     <div class="hq-modal-body" id="card-body"></div>
