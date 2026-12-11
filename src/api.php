@@ -16,7 +16,7 @@
  *   POST   api/profiles/<hqId>/photo  multipart field "photo" (dashboard, or ?token= from MCP photo_upload_url)
  *   GET    api/platforms           platforms (master data) + who has / needs them · POST api/platform {id?, name, description, plugin, active} · DELETE api/platform?id=
  *   GET    api/squads              the squads, each with its members (name, photo, role, status) · POST api/squad {id?, name, description, profiles, focus} · DELETE api/squad?id=
- *   GET    api/clients             the AI clients (name, icon, codes) + the agents on each · POST api/client {id?, name, icon, codes} · DELETE api/client?id=
+ *   GET    api/clients             the factions (name, icon, codes) + the agents on each · POST api/client {id?, name, icon, codes} · DELETE api/client?id=
  *   POST   api/icon {url}          find, download and keep a site's icon → {icon: /assets/icons/…} (Dataset: Get icon)
  *   GET    api/note?id=            the owner's note of an agent (Markdown) · POST api/note {id, text}: '' clears it
  *   GET    api/labels              labels (master data) + how many topics carry each · POST api/label {id?, name, color, description} · DELETE api/label?id=
@@ -67,6 +67,8 @@ use Headquarters\Session;
 use Headquarters\Echoes;
 use Headquarters\MainFrame;
 use Headquarters\Caddy;
+use Headquarters\Passport;
+use Headquarters\Bulletin;
 
 // dist/api.php → the project root is one folder up
 require_once dirname(__DIR__) . '/vendor/autoload.php';
@@ -173,7 +175,7 @@ Exura::module('GET', 'api/profiles', function () {
   return ['data' => array_map(function ($p) use ($sessions, $mail) {
     $card = Profile::card($p);
     $ai = Client::match($p['client']['name']);
-    $card['ai'] = $ai ? ['name' => $ai['name'], 'icon' => $ai['icon']] : null; // the AI it runs on (Dataset: AI client)
+    $card['ai'] = $ai ? ['name' => $ai['name'], 'icon' => $ai['icon']] : null; // the AI it runs on (Dataset: Faction)
     $card['hasNote'] = Note::has($p['id']); // whether the owner wrote it a note (never its text here)
     // its inbox: received (to), sent (from), not read yet
     $card['inbox'] = ['to' => count(array_filter($mail, fn($m) => $m['to'] === $p['id'])), 'from' => count(array_filter($mail, fn($m) => $m['from'] === $p['id'])),
@@ -311,7 +313,7 @@ Exura::module('GET', 'api/clients', function () {
 Exura::module(['POST', 'PUT'], 'api/client', function () {
   [$c, $errors] = Client::save(Exura::method());
   if ($errors) {
-    hq_fail(implode(' ', $errors), $errors === ['AI client not found.'] ? 404 : 422);
+    hq_fail(implode(' ', $errors), $errors === ['Faction not found.'] ? 404 : 422);
   }
   return ['data' => $c];
 });
@@ -319,7 +321,7 @@ Exura::module(['POST', 'PUT'], 'api/client', function () {
 Exura::module('DELETE', 'api/client', function () {
   $id = (string) ($_GET['id'] ?? Exura::method('id', ''));
   if (!Client::delete($id)) {
-    hq_fail('AI client not found.', 404);
+    hq_fail('Faction not found.', 404);
   }
   return ['data' => ['deleted' => $id]];
 });
@@ -637,6 +639,35 @@ Exura::module('DELETE', 'api/repo', function () {
     hq_fail('Repo not found.', 404);
   }
   return ['data' => ['deleted' => $id]];
+});
+
+/*
+ * B U L L E T I N  —  one Markdown page on the Board, read first by every agent; the owner writes it here (agents: write_bulletin)
+ */
+Exura::module('GET', 'api/bulletin', fn() => ['data' => Bulletin::get()]);
+
+Exura::module('POST', 'api/bulletin', function () {
+  [$b, $error] = Bulletin::save((string) Exura::method('text', ''), 'OWNER', 'HQ', (string) Exura::method('reason', ''));
+  if ($error !== '') {
+    hq_fail($error);
+  }
+  return ['data' => $b];
+});
+
+/*
+ * P A S S P O R T  —  HQ vouches for its agents on other websites: the settings (Setup → Passport), revoke one.
+ * POST api/passport/verify (the websites' check) is answered by the front door before the login gate (Passport::serve).
+ */
+Exura::module('GET', 'api/passport', fn() => ['data' => Passport::settings()]);
+
+Exura::module('POST', 'api/passport', fn() => ['data' => Passport::setSettings(array_filter(['enabled' => Exura::method('enabled', null), 'days' => Exura::method('days', null)], fn($v) => $v !== null))]);
+
+Exura::module('DELETE', 'api/passport', function () {
+  $e = Passport::revoke((string) ($_GET['id'] ?? ''));
+  if (!$e) {
+    hq_fail('No active passport with that id.', 404);
+  }
+  return ['data' => $e];
 });
 
 /*

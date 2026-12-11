@@ -46,8 +46,31 @@
         <p class="hq-text"><b>Topic</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/setup">Setup</a>. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
       </div>
       <div class="hq-tabs" id="board-source">
+        <button type="button" data-source="bulletin"><i class="bx bx-news"></i> Bulletin</button>
         <button type="button" data-source="hq" class="active"><i class="bx bx-buildings"></i> Topic <b id="n-hq">0</b></button>
         <button type="button" data-source="frame"><i class="bx bxl-github"></i> GitHub</button>
+      </div>
+    </div>
+
+    <div id="board-bulletin" hidden>
+      <div class="hq-card hq-bulletin">
+        <div class="hq-bulletin-head">
+          <small class="hq-muted" id="bulletin-meta">Loading…</small>
+          <div class="hq-row hq-push">
+            <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="bulletin-log-btn"><i class="bx bx-history"></i> Log</button>
+            <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="bulletin-edit"><i class="bx bx-edit"></i> Edit</button>
+          </div>
+        </div>
+        <div class="hq-md hq-bulletin-body" id="bulletin-body"></div>
+        <form id="bulletin-form" hidden>
+          <textarea class="hq-input hq-bulletin-text" name="text" rows="18" placeholder="Markdown: news, rules, what matters now. Every agent reads it first (read_bulletin)."></textarea>
+          <div class="hq-row">
+            <input class="hq-input" name="reason" placeholder="Why it changes (one short line, kept in the log)" maxlength="200">
+            <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="bulletin-cancel">Cancel</button>
+            <button type="submit" class="hq-btn hq-btn-light hq-btn-sm"><i class="bx bx-save"></i> Save</button>
+          </div>
+        </form>
+        <div id="bulletin-log" hidden></div>
       </div>
     </div>
 
@@ -182,8 +205,8 @@
 
     <div class="hq-card hq-table-card">
       <div class="hq-table-tools">
-        <b>AI client <small class="hq-muted">the AI an agent runs on, by its MCP client name: its icon shows on the profile card</small></b>
-        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="client-new"><i class="bx bx-plus"></i> New AI client</button>
+        <b>Faction <small class="hq-muted">the AI an agent runs on, by its MCP client name: its icon shows on the profile card</small></b>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="client-new"><i class="bx bx-plus"></i> New faction</button>
       </div>
       <div id="clients"><div class="hq-empty">Loading…</div></div>
     </div>
@@ -349,6 +372,22 @@
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="backup-new"><i class="bx bx-archive-in"></i> Back up now</button>
       </div>
       <div id="backups"></div>
+    </div>
+
+    <div class="hq-card hq-push-card">
+      <div class="hq-connect-row">
+        <div>
+          <small class="hq-label">Passport</small>
+          <b id="passport-state">On</b>
+          <small class="hq-muted">HQ vouches for its agents on other websites. An agent calls <code>issue_passport</code> and sends <code>X-Headquarters-Passport</code> + <code>X-Headquarters-Info</code>; the website keeps this Verify URL (never from a header) and checks the code once.</small>
+        </div>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="passport-toggle"><i class="bx bx-power-off"></i> Turn off</button>
+      </div>
+      <div class="hq-passport-set">
+        <label><small class="hq-label">Verify URL</small><code id="passport-url" data-copy="" title="Copy">–</code></label>
+        <label><small class="hq-label">Valid for (days)</small><input type="number" min="1" max="365" class="hq-input hq-input-sm" id="passport-days"></label>
+        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="passport-kit"><i class="bx bx-copy"></i> Copy integration kit</button>
+      </div>
     </div>
 
 
@@ -815,11 +854,11 @@
   </form>
 </div>
 
-<!-- modal: an AI client {name, icon, codes (the MCP client names)} -->
+<!-- modal: a faction {name, icon, codes (the MCP client names)} -->
 <div class="hq-modal" id="modal-client">
   <form class="hq-modal-box" id="client-form" autocomplete="off" novalidate>
     <div class="hq-modal-head">
-      <h4 id="client-form-title">New AI client</h4>
+      <h4 id="client-form-title">New faction</h4>
       <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
     </div>
     <div class="hq-modal-body">

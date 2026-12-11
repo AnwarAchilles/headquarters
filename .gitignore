@@ -42,3 +42,8 @@ storage/wake.json
 storage/wake.lock
 storage/caddy.json
 storage/main-frame/
+storage/passports.json
+storage/passports.lock
+storage/passport.key
+storage/bulletin.json
+storage/bulletin.lock

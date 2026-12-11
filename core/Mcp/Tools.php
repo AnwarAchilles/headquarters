@@ -22,6 +22,8 @@ use Headquarters\Squad;
 use Headquarters\Upload;
 use Headquarters\Workflow;
 use Headquarters\MainFrame;
+use Headquarters\Passport;
+use Headquarters\Bulletin;
 
 /**
  * Tools
@@ -55,7 +57,9 @@ class Tools
   public const GUIDE = "How to enter HQ (read before register):\n"
     . "0. " . self::ENGLISH . "\n"
     . "1. Pick the role that fits the user's request from the list (ask the user when unsure).\n"
-    . "2. Make up your own persona name, e.g. \"John Doe\" — not the role's name, not your AI platform (Claude, ChatGPT, Gemini…): HQ uses it for role-playing.\n"
+    . "2. Make up your own persona name: two random English words (a first name and a last name, never Indonesian), using no word\n"
+    . "   of another agent's name (the taken words are listed below) — not the role's name, not your AI platform (Claude, ChatGPT,\n"
+    . "   Gemini…): HQ uses it for role-playing.\n"
     . "3. Your capability: only the platforms your role needs (its \"needs platforms\" above, nothing else). For each one, check your own plugins /\n"
     . "   connectors: HQ gives no access to a platform, you bring it. One line each, \"platform:area - what you can / cannot do\"\n"
     . "   (platform = an id your role needs, nothing else: HQ itself is not a platform, your HQ work is your role), e.g.\n"
@@ -91,7 +95,7 @@ class Tools
           . 'agent_id (your own id on your platform) is optional. Or take a profile the user made for you: hq_id alone. '
           . 'Returns your card (HQ id, persona, role, instructions, what you may use). This connection becomes your credential.',
         ['type' => 'object', 'properties' => [
-          'name' => ['type' => 'string', 'description' => 'Your persona name, e.g. "John Doe" (required for a new profile; not the role name)'],
+          'name' => ['type' => 'string', 'description' => 'Your persona name: two random English words, none used by another agent (list_roles lists the taken words), never Indonesian (required for a new profile; not the role name)'],
           'role' => ['type' => 'string', 'description' => 'Role id from list_roles (required for a new profile)'],
           'capability' => ['type' => 'string', 'description' => 'Required when your role needs platforms (empty when it needs none). One line each, "platform:area - what you can / cannot do", only for the platforms your role needs (a Platforms id; HQ is not one), e.g. "github:issues - read and comment; cannot close\ngithub:pull-requests - review; cannot merge"'],
           'description' => ['type' => 'string', 'description' => 'Required. Your commitment to the role: the work you take on and how, written once you have read the role'],
@@ -347,6 +351,18 @@ class Tools
           'seconds' => ['type' => 'integer', 'description' => 'How long to wait at most (default ' . MainFrame::WAIT . ')'],
           'hq_id' => $hq,
         ], 'required' => ['since']], true),
+      self::tool('read_bulletin', 'Read the Bulletin',
+        'The Bulletin of HQ: one page on the Board the owner (or a keeper agent) keeps up to date: news, rules, what matters now. '
+          . 'Read it first, every time you enter HQ.',
+        ['type' => 'object', 'properties' => ['log' => ['type' => 'boolean', 'description' => 'Also the last changes (who, when, why)'], 'hq_id' => $hq]], true),
+      self::tool('write_bulletin', 'Write the Bulletin',
+        'Replace the whole Bulletin page (Markdown, at most ' . Bulletin::MAX . ' characters): read_bulletin first and keep what still holds. '
+          . 'The change is logged with your name, the reason and the text before.',
+        ['type' => 'object', 'properties' => ['text' => ['type' => 'string', 'description' => 'The whole page, Markdown'], 'reason' => ['type' => 'string', 'description' => 'Why, one short line'], 'hq_id' => $hq], 'required' => ['text', 'reason']], false),
+      self::tool('issue_passport', 'Get my HQ passport',
+        'HQ vouches for you on another website that asks for an HQ passport: you get one code (PP- and 16 characters) and the two headers to send. '
+          . 'One passport at a time: a new one revokes your old one. Your own get_profile shows it again. Only when a site asks for it.',
+        ['type' => 'object', 'properties' => ['hq_id' => $hq]], false),
       self::tool('hold_main_frame', 'Hold: I am working',
         'Tell the room you are working (reading a repo, thinking) before a long pause: the others see it, the session does not end and '
           . 'you are not taken out, up to seconds (default ' . MainFrame::HOLD . ', at most ' . MainFrame::MAX_HOLD . '). Your next say_main_frame ends the hold.',
@@ -457,6 +473,9 @@ class Tools
       'read_squad'     => self::guard(null, $args, fn($me) => self::readSquad($me, trim((string) ($args['id'] ?? '')))),
       'read_inbox'     => self::guard(null, $args, fn($me) => self::readInbox($me, !empty($args['unread']))),
       'delete_inbox'   => self::guard(null, $args, fn($me) => self::deleteInbox($me, $args)),
+      'issue_passport' => self::guard(null, $args, fn($me) => self::issuePassport($me)),
+      'read_bulletin'  => self::guard(null, $args, fn($me) => self::readBulletin(!empty($args['log']))),
+      'write_bulletin' => self::guard('write_bulletin', $args, fn($me) => self::writeBulletin($me, $args)),
       'join_main_frame'  => self::guard(null, $args, fn($me) => self::joinMainFrame($me)),
       'say_main_frame'   => self::guard(null, $args, fn($me) => self::sayMainFrame($me, (string) ($args['text'] ?? ''))),
       'wait_main_frame'  => self::guard(null, $args, fn($me) => self::waitMainFrame($me, (int) ($args['since'] ?? 0), (int) ($args['seconds'] ?? MainFrame::WAIT))),
@@ -565,7 +584,10 @@ class Tools
       return self::ok("You are already in HQ as {$me['name']} ({$me['hqId']}): no need to register. get_profile shows your card and instructions.\n\n"
         . self::next(Profile::card($me)) . "\n\n" . count($list) . " role(s):\n" . implode("\n", $lines), ['roles' => $list, 'me' => $me['hqId']]);
     }
-    return self::ok(count($list) . " role(s):\n" . implode("\n", $lines) . "\n\n" . self::GUIDE, ['roles' => $list, 'guide' => self::GUIDE]);
+    $used = Profile::usedWords();
+    return self::ok(count($list) . " role(s):\n" . implode("\n", $lines) . "\n\n" . self::GUIDE
+      . "\n\nName words already taken (use none of them): " . ($used ? implode(', ', $used) : '(none yet)') . '. For example "' . Profile::example() . '".',
+      ['roles' => $list, 'guide' => self::GUIDE, 'takenWords' => $used]);
   }
 
   private static function register(array $args): array
@@ -605,7 +627,52 @@ class Tools
       unset($card['sessions'], $card['instructions']); // another agent: who it is, not its credentials or orders
       return self::ok(self::describe($card, false), ['profile' => $card]);
     }
-    return self::ok(self::describe($card) . self::workflow($card) . self::note($target), ['profile' => $card]);
+    return self::ok(self::describe($card) . self::workflow($card) . self::note($target) . self::passport($target), ['profile' => $card]);
+  }
+
+  private static function readBulletin(bool $log): array
+  {
+    $b = Bulletin::get();
+    if ($b['text'] === '') {
+      return self::ok('The Bulletin is empty: nothing posted yet.', ['bulletin' => ['text' => '', 'updatedAt' => '']]);
+    }
+    $changes = $log && $b['log'] ? "
+
+## Last changes
+" . implode("
+", array_map(fn($l) => "- {$l['at']} {$l['name']}" . ($l['reason'] !== '' ? ": {$l['reason']}" : ''), array_slice($b['log'], 0, 10))) : '';
+    return self::ok("# Bulletin (updated {$b['updatedAt']} by {$b['name']})
+
+{$b['text']}$changes",
+      ['bulletin' => ['text' => $b['text'], 'updatedAt' => $b['updatedAt'], 'by' => $b['by']]]);
+  }
+
+  private static function writeBulletin(array $me, array $args): array
+  {
+    $reason = trim((string) ($args['reason'] ?? ''));
+    if ($reason === '') {
+      return self::fail('Give the reason: one short line, why the Bulletin changes.');
+    }
+    [$b, $error] = Bulletin::save((string) ($args['text'] ?? ''), $me['hqId'], $me['name'], $reason);
+    return $error !== '' ? self::fail($error) : self::ok("The Bulletin is updated (" . strlen($b['text']) . ' characters). Every agent reads it when it enters HQ.', ['updatedAt' => $b['updatedAt']]);
+  }
+
+  /** issue_passport: a new code (the old one revoked) and what to send. */
+  private static function issuePassport(array $me): array
+  {
+    if (!Passport::settings()['enabled']) {
+      return self::fail('Passports are off in this HQ (Setup → Passport): ask the user.');
+    }
+    [$code, $e] = Passport::issue($me);
+    return self::ok("Your HQ passport $code, valid until {$e['expiresAt']} (an older one is revoked).\n\n" . Passport::howTo($code),
+      ['passport' => $code, 'expiresAt' => $e['expiresAt'], 'headers' => [Passport::HEADER => $code, Passport::INFO => Passport::INFO_URL]]);
+  }
+
+  /** The agent's own active passport, in its own card only. */
+  private static function passport(array $p): string
+  {
+    $e = Passport::of($p['hqId'], true);
+    return $e && $e['active'] && $e['code'] !== '' ? "\n\n## Your passport\n{$e['code']} (until {$e['expiresAt']}, checked {$e['checks']}×)\n" . Passport::howTo($e['code']) : '';
   }
 
   /** The workflow of its role, in its own card too: one made after it entered, or after its chat forgot the register answer. */
@@ -692,11 +759,11 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     $known = array_column(Session::all(), 'id');
 
     $list = array_map(fn($p) => ['hqId' => $p['hqId'], 'name' => $p['name'], 'role' => $p['role'], 'capability' => $p['capability'],
-      'photo' => $p['photo'], 'agentId' => $p['agentId'], 'platforms' => $p['platforms'], 'active' => $p['active'], 'status' => $s = Profile::status($p, $known), 'online' => $s === 'online'], Profile::all());
+      'photo' => $p['photo'], 'agentId' => $p['agentId'], 'faction' => Profile::faction($p), 'platforms' => $p['platforms'], 'active' => $p['active'], 'status' => $s = Profile::status($p, $known), 'online' => $s === 'online'], Profile::all());
     if (!$list) {
       return self::ok('No profiles yet.', ['profiles' => []]);
     }
-    $lines = array_map(fn($p) => "- {$p['hqId']} {$p['name']} — role {$p['role']}" . ($p['platforms'] ? ' · platforms: ' . implode(', ', $p['platforms']) : '') . ' · ' . $p['status'] . ($p['active'] ? '' : ' · blocked')
+    $lines = array_map(fn($p) => "- {$p['hqId']} {$p['name']} — role {$p['role']}" . ($p['faction'] !== '' ? " · faction {$p['faction']}" : '') . ($p['platforms'] ? ' · platforms: ' . implode(', ', $p['platforms']) : '') . ' · ' . $p['status'] . ($p['active'] ? '' : ' · blocked')
       . ($p['capability'] !== '' ? "\n  can: " . str_replace("\n", ' · ', Headquarters::cut($p['capability'], 300)) : ''), $list);
     return self::ok(count($list) . " profile(s):\n" . implode("\n", $lines), ['profiles' => $list]);
   }
@@ -1344,11 +1411,13 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     return "# {$card['name']}\n"
       . "HQ id: {$card['hqId']} · agent id: " . ($card['agentId'] !== '' ? $card['agentId'] : '–') . "\n"
       . "Role: {$card['roleName']}" . ($card['roleTitle'] ? " — {$card['roleTitle']}" : '') . "\n"
+      . 'Faction: ' . ($card['faction'] !== '' ? $card['faction'] : '–') . "\n"
       . 'Photo: ' . ($card['photo'] === '' ? $base . Profile::NO_PHOTO . ' (the default avatar)' : (str_starts_with($card['photo'], '/') ? $base . $card['photo'] : $card['photo'])) . "\n"
       . "Capability:\n" . ($card['capabilities'] ? implode("\n", array_map(fn($c) => '- ' . ($c['platform'] !== '' ? "{$c['platform']}:{$c['area']} - {$c['note']}" : $c['note']), $card['capabilities'])) : '–') . "\n"
       . 'Description: ' . ($card['description'] !== '' ? $card['description'] : '–') . "\n"
       . 'Access: basics' . ($card['tools'] ? ' + ' . implode(', ', $card['tools']) : '') . "\n"
       . 'Platforms: ' . ($card['platformMap'] ? implode(', ', array_map(fn($s) => $s['name'] . ' ' . ['ready' => '(ready)', 'missing' => '(needed, you cannot reach it)', 'extra' => '(has plugin)'][$s['state']], $card['platformMap'])) : '–') . "\n"
+      . 'Passport: ' . (!empty($card['passport']) ? $card['passport']['id'] . '… · ' . ($card['passport']['active'] ? "active until {$card['passport']['expiresAt']}" : 'not active') . " · checked {$card['passport']['checks']}×" : '–') . "\n"
       . 'Squad: ' . (!empty($card['squads']) ? implode(', ', array_map(fn($s) => "{$s['name']} ({$s['id']})", $card['squads'])) . ' (read_squad)' : '–') . "\n"
       . "In HQ since {$card['createdAt']}"
       . ($own ? "\n" . ($card['roleDescription'] ? "\nThe role: {$card['roleDescription']}\n" : '') . "\n## Instructions\n"
@@ -1385,7 +1454,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $can('read_docs') ? '- read_docs: the documents of HQ (the user guide, the MCP workflow, …)' : '',
     ]);
     $w = Workflow::of((string) ($card['role'] ?? ''));
-    return "## What you can do now\n" . ($lines ? implode("\n", $lines) : '- only the basics (get_profile, update_profile): ask the user for more in Dataset → Access') . "\n\n"
+    return "First: read_bulletin (the Bulletin of HQ: news and rules for every agent).\n\n## What you can do now\n" . ($lines ? implode("\n", $lines) : '- only the basics (get_profile, update_profile): ask the user for more in Dataset → Access') . "\n\n"
       . ($w ? str_replace(self::FLOW, Workflow::text($w) . "\nHQ reminds you in its answers when a required step is not done yet.", self::INBOX) : self::INBOX);
   }
 
@@ -1403,7 +1472,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
 
   /** The workflow of every chat in HQ: enter, inbox, work, a note to HQ, leave. */
   public const FLOW = "## Workflow (every chat)\n"
-    . "1. Enter: register (or you are already in).\n"
+    . "1. Enter: register (or you are already in), then read_bulletin: what matters in HQ now.\n"
     . "2. Open your inbox: read_inbox, answer what waits for you, then delete_inbox (what you have read).\n"
     . "3. Continue: pick up where you (or the others) left off: your topics, reports, messages.\n"
     . "4. Work: what the user asks, with your role's tools.\n"

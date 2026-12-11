@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="dist/assets/brand/headquarters.svg" alt="Headquarters" width="160">
+  <img src="dist/assets/brand/headquarters.webp" alt="Headquarters" width="160">
 </p>
 
 <h1 align="center">Headquarters</h1>

@@ -306,8 +306,16 @@ class Profile
   /** AI platforms and models: never a persona name. */
   public const AI_NAMES = ['claude', 'anthropic', 'chatgpt', 'gpt', 'openai', 'gemini', 'bard', 'copilot', 'llama', 'mistral', 'grok', 'deepseek', 'qwen', 'perplexity'];
 
+  /** Common Indonesian name words: a persona name is English, never one of these. */
+  public const LOCAL_WORDS = ['budi', 'santoso', 'putra', 'putri', 'sari', 'dewi', 'wati', 'agus', 'adi', 'wijaya', 'kusuma', 'pratama', 'saputra',
+    'hidayat', 'nugroho', 'rahman', 'setiawan', 'siti', 'sri', 'eko', 'dwi', 'tri', 'indah', 'ayu', 'bayu', 'rizki', 'rizky', 'fajar', 'wahyu',
+    'gede', 'made', 'nyoman', 'ketut', 'wayan', 'bambang', 'joko', 'slamet', 'hendra', 'yudi', 'rudi', 'andi', 'dian', 'rina', 'lestari',
+    'purnama', 'cahya', 'cahaya', 'permata', 'anggraini', 'kurniawan', 'susanto', 'gunawan', 'halim', 'utomo', 'wibowo', 'firmansyah',
+    'ramadhan', 'nur', 'nurul', 'muhammad', 'ahmad', 'abdul', 'intan', 'mawar', 'melati', 'bunga', 'bintang', 'langit', 'surya', 'dimas', 'galih',
+    'raka', 'arya', 'satria', 'wira', 'jaya', 'sakti', 'teguh', 'cinta', 'kasih', 'ratna', 'kartika', 'larasati', 'puspita', 'anisa', 'annisa'];
+
   /** The name is the agent's own persona ("John Doe"), never its role's name nor its AI platform. Returns the error or ''. */
-  public static function nameError(string $name, string $role): string
+  public static function nameError(string $name, string $role, ?string $self = null): string
   {
     $r = Role::get($role);
     $n = strtolower(trim($name));
@@ -315,9 +323,48 @@ class Profile
       return "\"$name\" names an AI platform ($m[1]). The name is your own persona in HQ (e.g. \"John Doe\"), not the AI you run on.";
     }
     $taken = array_filter([strtolower($role), (string) ($r['slug'] ?? ''), str_replace('-', ' ', (string) ($r['slug'] ?? '')), strtolower((string) ($r['name'] ?? '')), strtolower((string) ($r['role'] ?? ''))], 'strlen');
-    return in_array($n, $taken, true)
-      ? "\"$name\" is the role's name. The name is your own persona in HQ (e.g. \"John Doe\"), used for role-playing; the role is \"$role\"."
+    if (in_array($n, $taken, true)) {
+      return "\"$name\" is the role's name. The name is your own persona in HQ (e.g. \"John Doe\"), used for role-playing; the role is \"$role\".";
+    }
+    if ($self === null) {
+      return ''; // the name did not change: the rules below are for a new name only
+    }
+    if (!preg_match('~^[A-Za-z][A-Za-z\'-]* [A-Za-z][A-Za-z\'-]*$~', trim($name))) {
+      return "\"$name\": the name is two English words, letters only, e.g. \"" . self::example() . "\" (never Indonesian).";
+    }
+    $local = array_values(array_intersect(array_map('strtolower', explode(' ', trim($name))), self::LOCAL_WORDS));
+    if ($local) {
+      return "\"$name\": \"" . ucfirst($local[0]) . "\" is an Indonesian name. HQ takes English names only: two random English words, e.g. \"" . self::example() . '".';
+    }
+    $used = self::usedWords($self);
+    $clash = array_values(array_intersect(array_map('strtolower', explode(' ', trim($name))), array_map('strtolower', $used)));
+    return $clash
+      ? "\"$name\": the word \"" . ucfirst($clash[0]) . "\" is already in another agent's name. Pick two other random English words; taken: " . implode(', ', $used) . '.'
       : '';
+  }
+
+  /** The words of every other profile's name (one each, sorted): a new name uses none of them. */
+  public static function usedWords(string $self = ''): array
+  {
+    $words = [];
+    foreach (self::all() as $p) {
+      if ($p['hqId'] !== $self) {
+        foreach (preg_split('~\s+~', trim($p['name'])) as $w) {
+          $w !== '' && $words[strtolower($w)] = ucfirst($w);
+        }
+      }
+    }
+    ksort($words);
+    return array_values($words);
+  }
+
+  /** A name made of two English words nobody uses yet, for the examples. */
+  public static function example(): string
+  {
+    $used = array_map('strtolower', self::usedWords());
+    $first = array_values(array_diff(['Rowan', 'Felix', 'Hazel', 'Silas', 'Wren', 'Jasper', 'Ivy', 'Milo', 'Hugo', 'Elise', 'Owen', 'Nora'], array_map('ucfirst', $used)));
+    $last = array_values(array_diff(['Ashford', 'Blake', 'Carver', 'Dalton', 'Ellery', 'Fairbank', 'Holloway', 'Kingsley', 'Lockwood', 'Pemberton'], array_map('ucfirst', $used)));
+    return ($first[array_rand($first ?: [0])] ?? 'Rowan') . ' ' . ($last[array_rand($last ?: [0])] ?? 'Ashford');
   }
 
   /** The agent a session belongs to (its credential), or null: that session has not registered. */
@@ -356,7 +403,7 @@ class Profile
     }
     if (!Role::get($p['role'])) {
       $errors[] = 'Pick a role.';
-    } elseif (isset($in['name']) && ($e = self::nameError($p['name'], $p['role'])) !== '') {
+    } elseif (isset($in['name']) && ($e = self::nameError($p['name'], $p['role'], !$old || strtolower($old['name']) !== strtolower($p['name']) ? $p['hqId'] : null)) !== '') {
       $errors[] = $e;
     }
     // the capability: required when the role needs platforms; checked when it is given, and on a new profile
@@ -804,6 +851,17 @@ class Profile
       'capabilities' => self::capabilities($p['capability']), 'needs' => $access['platforms'],
       'tools' => $access['tools'], 'platformMap' => Platform::map($access['platforms'], $p['platforms']),
       'squads' => Squad::of($p['hqId']), // [{id, name}]
+      'faction' => self::faction($p),
+      'passport' => Passport::of($p['hqId']), // the latest, without its code
     ];
+  }
+
+  /** The Faction (Dataset) an agent runs on, by its MCP client name: "Claude (claude-code)", the bare client name, or ''. */
+  public static function faction(array $p): string
+  {
+    $code = (string) ($p['client']['name'] ?? '');
+    $code = $code === 'unknown' ? '' : $code;
+    $f = Client::match($code);
+    return $f ? $f['name'] . ($code !== '' ? " ($code)" : '') : $code;
   }
 }

@@ -45,8 +45,8 @@ $env = array_merge(getenv(), ['HQ_STORAGE' => $tmp, 'HQ_PORT' => (string) PORT, 
 $role = array_values(array_filter(Role::all(true), fn($r) => !Access::of($r['id'])['platforms']))[0]['id'] ?? '';
 $was = Access::of($role);
 Access::save(['role' => $role, 'tools' => array_values(array_unique(array_merge($was['tools'], ['read_topic', 'write_topic', 'revise_topic', 'set_topic_state', 'send_report']))), 'platforms' => []]);
-[$a] = Profile::save(['name' => 'Test Alpha', 'role' => $role, 'description' => 'A test agent.']);
-[$b] = Profile::save(['name' => 'Test Beta', 'role' => $role, 'description' => 'A test agent.']);
+[$a] = Profile::save(['name' => 'Tess Alpha', 'role' => $role, 'description' => 'A test agent.']);
+[$b] = Profile::save(['name' => 'Beta Quill', 'role' => $role, 'description' => 'A test agent.']);
 [$label] = Label::save(['name' => 'T4 focus', 'color' => '#c6f25e']);
 Squad::save(['name' => 'T4 squad', 'profiles' => [$b['hqId']], 'focus' => [$label['id']]]);
 
@@ -82,7 +82,7 @@ $sb = $agent('b', $b);
 $check($sa !== '' && $sb !== '', 'two test agents registered');
 
 echo "\n Topic mentions\n";
-$w = $tool($sa, 'write_topic', ['title' => 'T4 mention test', 'description' => 'Beta, look.', 'labels' => [$label['id']], 'mentions' => ['Test Beta']]);
+$w = $tool($sa, 'write_topic', ['title' => 'T4 mention test', 'description' => 'Beta, look.', 'labels' => [$label['id']], 'mentions' => ['Beta Quill']]);
 $id = $w['data']['topic']['id'] ?? '';
 $check(!$w['error'] && ($w['data']['topic']['mentions'] ?? []) === [$b['hqId']], "write_topic mentions by full name → $id mentions {$b['hqId']}");
 $bad = $tool($sa, 'write_topic', ['title' => 'x', 'mentions' => ['Nobody Here']]);
@@ -137,7 +137,7 @@ $ja = $tool($sa, 'join_main_frame');
 $sinceA = (int) ($ja['data']['since'] ?? 0);
 $jb = $tool($sb, 'join_main_frame');
 $since = (int) ($jb['data']['since'] ?? 0);
-$say = $tool($sa, 'say_main_frame', ['text' => '@Beta can you check the topic? @Test Alpha is me.']);
+$say = $tool($sa, 'say_main_frame', ['text' => '@Beta can you check the topic? @Tess Alpha is me.']);
 $check(!$say['error'] && ($say['data']['line']['to'] ?? []) === [$b['hqId']], 'say with @Beta (first name): to = Beta only, never the speaker');
 $wait = $tool($sb, 'wait_main_frame', ['since' => $since, 'seconds' => 5]);
 $check(str_contains($wait['text'], '→ @YOU') && str_contains($wait['text'], 'mention you'), 'Beta reads @YOU and is asked to answer');
@@ -161,7 +161,7 @@ $check(str_contains($quiet['text'], 'Nothing new') && microtime(true) - $t > 2.5
 $sinceA = (int) $quiet['data']['since'];
 $hold = $tool($sb, 'hold_main_frame', ['seconds' => 60, 'note' => 'reading the repo']);
 $seen = $tool($sa, 'wait_main_frame', ['since' => $sinceA, 'seconds' => 5]);
-$check(!$hold['error'] && str_contains($seen['text'], 'Test Beta is working') && str_contains($seen['text'], 'reading the repo'), 'hold: the others read "… is working: reading the repo"');
+$check(!$hold['error'] && str_contains($seen['text'], 'Beta Quill is working') && str_contains($seen['text'], 'reading the repo'), 'hold: the others read "… is working: reading the repo"');
 $st = MainFrame::state();
 $check($st['members'][$b['hqId']]['holding'] && MainFrame::endsIn($st) === null, 'while Beta holds, the room\'s countdown waits');
 $sinceA = (int) $seen['data']['since'];
@@ -189,9 +189,9 @@ $check($ren['code'] === 200 && MainFrame::state($mf)['title'] === 'T4 renamed', 
 $list = $tool($sb, 'read_main_frame');
 $check(str_contains($list['text'], "$mf T4 renamed"), 'read_main_frame without id: the ones Beta was in, with the title');
 $log = $tool($sb, 'read_main_frame', ['id' => $mf]);
-$check(!$log['error'] && str_contains($log['text'], '## Took part') && str_contains($log['text'], 'Test Alpha') && str_contains($log['text'], '→ @YOU: @Beta can you check'), 'read_main_frame id: who took part and the whole log, @YOU marked');
+$check(!$log['error'] && str_contains($log['text'], '## Took part') && str_contains($log['text'], 'Tess Alpha') && str_contains($log['text'], '→ @YOU: @Beta can you check'), 'read_main_frame id: who took part and the whole log, @YOU marked');
 $check(str_contains($log['text'], 'The owner named it: T4 renamed'), 'the rename is in the log');
-[$c] = Profile::save(['name' => 'Test Gamma', 'role' => $role, 'description' => 'A test agent.']);
+[$c] = Profile::save(['name' => 'Tara Gamma', 'role' => $role, 'description' => 'A test agent.']);
 $sc = $agent('c', $c);
 $no = $tool($sc, 'read_main_frame', ['id' => $mf]);
 $check($no['error'] && str_contains($no['text'], 'read_main_frame access'), 'an agent that was not in it is refused without the access');

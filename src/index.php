@@ -24,6 +24,11 @@ if (PHP_SAPI === 'cli-server' && (str_starts_with($path, '/assets/brand/') || st
 }
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
+// POST /api/passport/verify: public, a website checks an agent's HQ passport (Setup → Passport)
+if (rtrim($path, '/') === '/api/passport/verify') {
+  \Headquarters\Passport::serve();
+  return;
+}
 // POST /api/profiles/<hqId>/photo?token=… (a one-time link from the MCP tool photo_upload_url): no owner login needed
 $upload = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($photoId = \Headquarters\Profile::uploadPath($path)) !== ''
   && \Headquarters\Profile::uploadToken($photoId);

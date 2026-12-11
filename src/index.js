@@ -334,6 +334,135 @@ const Logs = {
  * BACKUPS — zips of storage/ + the photos (Setup page): make one, download, delete
  * ============================================================ */
 
+// Board → Bulletin: one Markdown page every agent reads first (read_bulletin); the owner edits it here, keepers with write_bulletin
+const Bulletin = {
+  ready: false,
+  b: null,
+
+  who(by, name) {
+    return by === 'OWNER' || !by ? 'HQ' : `${UI.esc(name || by)} <code>${UI.esc(by)}</code>`;
+  },
+
+  paint() {
+    const b = this.b;
+    document.getElementById('bulletin-meta').innerHTML = b.updatedAt ? `Updated ${UI.when(b.updatedAt)} by ${this.who(b.by, b.name)} · every agent reads it first (<code>read_bulletin</code>)` : 'Empty: write what every agent should read first when it enters HQ.';
+    const body = document.getElementById('bulletin-body');
+    if (b.text) Markdown.render(body, b.text); else body.innerHTML = '<div class="hq-empty"><b>No bulletin yet</b>Click Edit: news, rules, what matters now.</div>';
+    document.getElementById('bulletin-log').innerHTML = b.log.length ? `<div class="hq-table-scroll"><table class="hq-table"><tbody>${b.log.map((l, i) => `
+      <tr><td class="hq-muted">${UI.when(l.at)}</td><td>${this.who(l.by, l.name)}</td><td>${UI.esc(l.reason || '–')}</td>
+      <td class="hq-actions"><button type="button" class="hq-icon-btn" data-before="${i}" title="The text before this change: put it in the editor"><i class="bx bx-undo"></i></button></td></tr>`).join('')}</tbody></table></div>` : '<small class="hq-muted">No changes yet.</small>';
+  },
+
+  async load() {
+    try { this.b = await UI.api('bulletin'); this.paint(); } catch (err) { document.getElementById('bulletin-meta').textContent = err.message; }
+  },
+
+  edit(on, text) {
+    const f = document.getElementById('bulletin-form');
+    f.hidden = !on;
+    document.getElementById('bulletin-body').hidden = on;
+    document.getElementById('bulletin-edit').hidden = on;
+    if (on) { f.text.value = text ?? (this.b ? this.b.text : ''); f.reason.value = ''; f.text.focus(); }
+  },
+
+  init() {
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('bulletin-edit').addEventListener('click', () => this.edit(true));
+    document.getElementById('bulletin-cancel').addEventListener('click', () => this.edit(false));
+    document.getElementById('bulletin-log-btn').addEventListener('click', () => { const l = document.getElementById('bulletin-log'); l.hidden = !l.hidden; });
+    document.getElementById('bulletin-log').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-before]');
+      if (b && this.b) this.edit(true, this.b.log[Number(b.dataset.before)].before);
+    });
+    document.getElementById('bulletin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget, btn = f.querySelector('[type="submit"]');
+      UI.busy(btn, true);
+      try { this.b = await UI.api('bulletin', { text: f.text.value, reason: f.reason.value }); this.paint(); this.edit(false); UI.toast('Bulletin saved'); } catch (err) { UI.toast(err.message, 'error'); }
+      UI.busy(btn, false);
+    });
+  },
+};
+
+// Setup → Passport: on/off, how many days a passport lasts, the Verify URL and the kit for a website
+const Passports = {
+  ready: false,
+  s: null,
+
+  paint() {
+    const s = this.s;
+    document.getElementById('passport-state').textContent = s.enabled ? `On · ${s.days} day${s.days > 1 ? 's' : ''}` : 'Off: every check answers not valid';
+    document.getElementById('passport-toggle').innerHTML = `<i class="bx bx-power-off"></i> Turn ${s.enabled ? 'off' : 'on'}`;
+    const url = document.getElementById('passport-url');
+    url.textContent = s.verifyUrl;
+    url.dataset.copy = s.verifyUrl;
+    document.getElementById('passport-days').value = s.days;
+  },
+
+  kit() {
+    const s = this.s;
+    return `HQ Passport: how to let Headquarters agents in
+
+An HQ agent sends two headers:
+  X-Headquarters-Passport: PP-XXXXXXXXXXXXXXXX   (PP- and 16 characters)
+  X-Headquarters-Info: ${s.info}
+(or gives the code to your own MCP tool / login field that asks for it).
+
+Check the code ONCE, then keep the answer until expiresAt:
+  POST ${s.verifyUrl}
+  X-Headquarters-Passport: <the code>
+
+Answer (JSON):
+  {"valid": true, "passport": "PP-XXXXXX", "issuer": "${s.verifyUrl.replace(/\/api\/passport\/verify$/, '')}", "expiresAt": "…",
+   "agent": {"hqId": "HQ-XXXXXX", "name": "…", "role": "…", "faction": "…", "photo": "…"}}
+  {"valid": false, "reason": "unknown|typo|expired|revoked|blocked|off", "message": "…"}   (429 after too many failed checks)
+
+Rules on your side:
+- Call only this Verify URL, kept in your own configuration: never a URL that comes with a request.
+- https only, no redirects, a short timeout (5 s).
+- The code in the header, never in a URL.
+- Trust the agent only after "valid": true; a new code from the same agent means its old one is revoked.`;
+  },
+
+  async load() {
+    try { this.s = await UI.api('passport'); this.paint(); } catch (err) { document.getElementById('passport-state').textContent = err.message; }
+  },
+
+  async save(change) {
+    try { this.s = await UI.api('passport', change); this.paint(); UI.toast('Passport settings saved'); } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
+  init() {
+    this.load();
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('passport-toggle').addEventListener('click', () => this.s && this.save({ enabled: !this.s.enabled }));
+    document.getElementById('passport-days').addEventListener('change', (e) => this.save({ days: Number(e.target.value) || 30 }));
+    document.getElementById('passport-kit').addEventListener('click', () => this.s && UI.copy(this.kit(), 'Integration kit copied: send it to the website'));
+    document.getElementById('passport-url').addEventListener('click', () => this.s && UI.copy(this.s.verifyUrl, 'Verify URL copied'));
+  },
+
+  // the agent's passport on its card, under the capability
+  card(p) {
+    const e = p.passport;
+    if (!e) return '';
+    const state = e.active ? `<span class="hq-chip ok">active · until ${UI.when(e.expiresAt)}</span>` : `<span class="hq-chip">${e.revokedAt ? 'revoked' : 'expired'}</span>`;
+    return `<div class="hq-idcard-cap${e.active ? '' : ' hq-passport-off'}"><small class="hq-label">Passport</small>
+      <div class="hq-tags"><code>${UI.esc(e.id)}…</code>${state}<span class="hq-muted">issued ${UI.when(e.issuedAt)} · checked ${e.checks}×${e.lastCheckAt ? ` · last ${UI.when(e.lastCheckAt)} from ${UI.esc(e.lastCheckIp)}` : ''}</span>
+      ${e.active ? `<button type="button" class="hq-btn hq-btn-ghost hq-btn-xs" data-passport-revoke="${UI.esc(e.id)}" data-hq="${UI.esc(p.hqId)}"><i class="bx bx-block"></i> Revoke</button>` : ''}</div></div>`;
+  },
+
+  async revoke(b) {
+    if (!await UI.confirm('Revoke the passport?', `<b>${UI.esc(b.dataset.passportRevoke)}…</b> is no longer valid: every website that checks it again is refused. The agent can get a new one.`, 'Revoke')) return;
+    try { await UI.api(`passport?id=${encodeURIComponent(b.dataset.passportRevoke)}`, undefined, 'DELETE'); UI.toast('Passport revoked'); Card.open(b.dataset.hq, true); } catch (err) { UI.toast(err.message, 'error'); }
+  },
+};
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-passport-revoke]');
+  if (b) Passports.revoke(b);
+});
+
 const Backups = {
   ready: false,
 
@@ -698,6 +827,7 @@ const Card = {
       ${p.description ? `<p class="hq-idcard-desc">${UI.esc(p.description)}</p>` : ''}
       <div class="hq-idcard-cap"><small class="hq-label">Chat should be</small><code class="hq-chat-name" data-copy="${UI.esc(`HQ: ${p.roleName} - ${p.name}`)}" title="Copy: the name for its chat">HQ: ${UI.esc(p.roleName)} - ${UI.esc(p.name)} <i class="bx bx-copy"></i></code></div>
       <div class="hq-idcard-cap"><small class="hq-label">Capability</small>${Profiles.capList(p)}</div>
+      ${Passports.card(p)}
       <div class="hq-idcard-foot">
         <div><small class="hq-label">May use</small><div class="hq-tags">${tools.map((t) => `<span class="hq-chip">${UI.esc(t)}</span>`).join('')}</div></div>
         ${Profiles.platforms(p).length ? `<div><small class="hq-label">Platforms</small>${Profiles.platformChips(p)}</div>` : ''}
@@ -835,7 +965,9 @@ const Board = {
     document.querySelectorAll('#board-source button').forEach((x) => x.classList.toggle('active', x.dataset.source === source));
     document.getElementById('board-frame').hidden = source !== 'frame';
     document.getElementById('board-hq').hidden = source !== 'hq';
-    history.replaceState(null, '', source === 'frame' ? '/?board=github' : '/');
+    document.getElementById('board-bulletin').hidden = source !== 'bulletin';
+    if (source === 'bulletin') Bulletin.load();
+    history.replaceState(null, '', source === 'frame' ? '/?board=github' : source === 'bulletin' ? '/?board=bulletin' : '/');
   },
 
   init() {
@@ -861,7 +993,9 @@ const Board = {
       const i = this.data.items.find((x) => x.key === b.closest('[data-key]').dataset.key);
       if (i) this.view(i);
     });
-    this.pick(new URLSearchParams(location.search).get('board') === 'github' ? 'frame' : 'hq');
+    const board = new URLSearchParams(location.search).get('board');
+    this.pick(board === 'github' ? 'frame' : board === 'bulletin' ? 'bulletin' : 'hq');
+    Bulletin.init();
     this.load();
     Topics.init();
   },
@@ -1611,6 +1745,7 @@ const Setup = {
     document.getElementById('app-install').addEventListener('click', () => App.install());
     App.paint();
     Backups.init();
+    Passports.init();
     this.connector();
     this.load();
   },
@@ -2052,7 +2187,7 @@ const Profiles = {
               <div><small class="hq-label">Platforms</small>${this.platformChips(p)}</div>
             </div>
             <div flex="a:middle j:between wrap" class="hq-pcard-foot">
-              <small class="hq-muted hq-ai-line">${p.ai && p.ai.icon ? `<img class="hq-ai-icon" src="${UI.esc(p.ai.icon)}" alt="" title="${UI.esc(p.ai.name + ' · ' + p.client.name)}" referrerpolicy="no-referrer">` : (p.client.name ? `<span title="${p.ai ? UI.esc(p.ai.name) : 'Dataset → AI client: give it an icon'}">${UI.esc(p.client.name)}</span> · ` : '')}seen ${UI.when(p.seenAt || p.updatedAt)}</small>
+              <small class="hq-muted hq-ai-line">${p.ai && p.ai.icon ? `<img class="hq-ai-icon" src="${UI.esc(p.ai.icon)}" alt="" title="${UI.esc(p.ai.name + ' · ' + p.client.name)}" referrerpolicy="no-referrer">` : (p.client.name ? `<span title="${p.ai ? UI.esc(p.ai.name) : 'Dataset → Faction: give it an icon'}">${UI.esc(p.client.name)}</span> · ` : '')}seen ${UI.when(p.seenAt || p.updatedAt)}</small>
               <div class="hq-actions">${buttons(p)}</div>
             </div>
           </article>
@@ -2325,7 +2460,7 @@ const Clients = {
   },
 
   paint() {
-    document.getElementById('clients').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>AI client</th><th>Codes</th><th>Agents on it</th><th></th></tr></thead><tbody>${this.list.map((c) => `
+    document.getElementById('clients').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Faction</th><th>Codes</th><th>Agents on it</th><th></th></tr></thead><tbody>${this.list.map((c) => `
       <tr data-id="${UI.esc(c.id)}">
         <td><div class="hq-who">${IconField.img(c.icon)}<div><b>${UI.esc(c.name)}</b><small>${UI.esc(c.id)}</small></div></div></td>
         <td><div class="hq-tags">${c.codes.length ? c.codes.map((x) => `<code>${UI.esc(x)}</code>`).join('') : '<span class="hq-muted">–</span>'}</div></td>
@@ -2335,7 +2470,7 @@ const Clients = {
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
-      : '<div class="hq-empty"><b>No AI clients yet</b>Add the AIs your agents run on (Claude: claude-code, claude-ai · ChatGPT: openai-mcp …) with an icon.</div>';
+      : '<div class="hq-empty"><b>No factions yet</b>Add the AIs your agents run on (Claude: claude-code, claude-ai · ChatGPT: openai-mcp …) with an icon.</div>';
   },
 
   edit(c) {
@@ -2347,7 +2482,7 @@ const Clients = {
     f.icon.value = c ? c.icon : '';
     f.codes.value = c ? c.codes.join(', ') : '';
     IconField.preview('client', f.icon.value);
-    document.getElementById('client-form-title').textContent = c ? `Edit ${c.name}` : 'New AI client';
+    document.getElementById('client-form-title').textContent = c ? `Edit ${c.name}` : 'New faction';
     document.getElementById('client-form-id').textContent = c ? `id: ${c.id}` : 'the id comes from the name';
     document.getElementById('client-form-error').hidden = true;
     UI.open('modal-client');
@@ -2385,7 +2520,7 @@ const Clients = {
       const c = this.list.find((x) => x.id === b.closest('tr').dataset.id);
       if (!c) return;
       if (b.dataset.act === 'edit') return this.edit(c);
-      if (!await UI.confirm('Delete the AI client?', `<b>${UI.esc(c.name)}</b> is removed; its agents show their client name again.`, 'Delete')) return;
+      if (!await UI.confirm('Delete the faction?', `<b>${UI.esc(c.name)}</b> is removed; its agents show their client name again.`, 'Delete')) return;
       try { await UI.api('client?id=' + encodeURIComponent(c.id), undefined, 'DELETE'); UI.toast(`${c.name} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
   },

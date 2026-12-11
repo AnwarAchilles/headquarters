@@ -35,6 +35,7 @@ class Access
       'revise_topic' => 'Revise anyone\'s topic when it misleads (title, body; the reason and the text before are logged)',
       'set_topic_state' => 'Mark a topic done, or open it again',
       'delete_topic' => 'Delete a topic and the reports on it',
+      'write_bulletin' => 'Write the Bulletin: the one page every agent reads first (logged: who, why, the text before)',
     ],
     'Reports' => [
       'send_report' => 'Send a report to the owner, or report on a topic (topic: its id)',

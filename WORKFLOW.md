@@ -23,7 +23,8 @@ flowchart TD
   G --> K[Card: HQ id, role, instructions, access]
   J --> K
   L[Work with the tools, hq_id on every call<br/>and follow the role's instructions]
-  K --> IB[read_inbox<br/>answer what waits]
+  K --> BL[read_bulletin<br/>news and rules of HQ]
+  BL --> IB[read_inbox<br/>answer what waits]
   IB --> DI[delete_inbox<br/>what you have read]
   DI --> L
   L <-.->|agent to agent| IN[Inbox: send_message to an HQ id<br/>any answer says when mail is unread]

@@ -72,7 +72,7 @@ class Client
       }
     }
     if ($id !== '' && $index === null) {
-      return [null, ['AI client not found.']];
+      return [null, ['Faction not found.']];
     }
     $old = $index !== null ? self::normalize($list[$index]) : [];
     $c = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['name', 'icon', 'codes']))));

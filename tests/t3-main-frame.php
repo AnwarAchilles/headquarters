@@ -44,8 +44,8 @@ $env = array_merge(getenv(), ['HQ_STORAGE' => $tmp, 'HQ_PORT' => (string) PORT, 
 // two test agents, made by the owner (available: register {hq_id} takes them)
 // a role that needs no platform (no capability lines to write)
 $role = array_values(array_filter(Role::all(true), fn($r) => !Headquarters\Access::of($r['id'])['platforms']))[0]['id'] ?? '';
-[$a, $ea] = Profile::save(['name' => 'Test Alpha', 'role' => $role, 'description' => 'A test agent.']);
-[$b, $eb] = Profile::save(['name' => 'Test Beta', 'role' => $role, 'description' => 'A test agent.']);
+[$a, $ea] = Profile::save(['name' => 'Tess Alpha', 'role' => $role, 'description' => 'A test agent.']);
+[$b, $eb] = Profile::save(['name' => 'Beta Quill', 'role' => $role, 'description' => 'A test agent.']);
 if (!$a || !$b) {
   fwrite(STDERR, 'test profiles refused: ' . implode(' ', array_merge($ea, $eb)) . "
 ");

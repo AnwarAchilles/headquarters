@@ -683,3 +683,18 @@ button.hq-top-btn i { font-size: 17px; }
 
 /* Logs: one card, three tabs */
 .hq-logs-meta { display: block; padding: 0 18px 10px; }
+
+/* Passport: the Setup card's settings row, the agent's card line (an old one dimmed) */
+.hq-passport-set { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 12px; }
+.hq-passport-set label { display: grid; gap: 4px; }
+.hq-passport-set code { cursor: pointer; }
+.hq-passport-set .hq-input { width: 110px; }
+.hq-passport-off { opacity: .55; }
+
+/* Board → Bulletin: one big Markdown card, editor in place, its log below */
+.hq-bulletin { display: grid; gap: 14px; }
+.hq-bulletin-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.hq-bulletin-body { min-height: 120px; }
+#bulletin-form { display: grid; gap: 10px; }
+#bulletin-form .hq-row .hq-input { flex: 1; }
+.hq-bulletin-text { font-family: ui-monospace, Consolas, monospace; font-size: 13px; min-height: 360px; }
