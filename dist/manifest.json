@@ -9,7 +9,7 @@
   "background_color": "#050607",
   "theme_color": "#050607",
   "icons": [
-    { "src": "/assets/brand/headquarters.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/assets/brand/headquarters.webp", "sizes": "2000x2000", "type": "image/webp", "purpose": "any" }
+    { "src": "/assets/brand/headquarters.svg?v=2", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/assets/brand/headquarters.webp?v=2", "sizes": "2000x2000", "type": "image/webp", "purpose": "any" }
   ]
 }
