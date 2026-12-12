@@ -61,13 +61,19 @@ class Access
       'write_workflow' => 'Add a workflow or edit one (roles, steps: a tool or Work, required or optional)',
       'delete_workflow' => 'Delete a workflow (its roles go back to the default flow)',
     ],
+    'Desk' => [
+      'desk_list_others' => 'List another agent\'s desk: desk_list with desk (its HQ id)',
+      'desk_read_others' => 'Read a file of another agent\'s desk: desk_read with desk',
+      'desk_write_others' => 'Write a file on another agent\'s desk: desk_write with desk (logged with its name)',
+      'desk_delete_others' => 'Delete from another agent\'s desk: desk_delete with desk (logged with its name)',
+    ],
     'Docs' => [
       'read_docs' => 'Read the documents of HQ: Documentation, Workflow, README, Changelog, Journey',
     ],
   ];
 
   /** Every grantable tool => what it does. */
-  public const TOOLS = self::GROUPS['Profiles'] + self::GROUPS['Board'] + self::GROUPS['Reports'] + self::GROUPS['Watch HQ'] + self::GROUPS['Dataset'] + self::GROUPS['Docs'];
+  public const TOOLS = self::GROUPS['Profiles'] + self::GROUPS['Board'] + self::GROUPS['Reports'] + self::GROUPS['Watch HQ'] + self::GROUPS['Dataset'] + self::GROUPS['Desk'] + self::GROUPS['Docs'];
 
   private static function file(): string
   {
@@ -84,7 +90,8 @@ class Access
   {
     $list = fn($key) => array_values(array_unique(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), (array) ($a[$key] ?? [])), 'strlen')));
     $old = ['read_report' => ['read_topic', 'read_github'], 'read_board' => ['read_topic', 'read_github'], 'write_board' => 'write_topic', 'delete_card' => 'delete_topic', 'write_post' => 'write_topic',
-      'revise_post' => 'revise_topic', 'set_post_state' => 'set_topic_state', 'delete_post' => 'delete_topic']; // renamed tools keep their grant
+      'revise_post' => 'revise_topic', 'set_post_state' => 'set_topic_state', 'delete_post' => 'delete_topic',
+      'other_desks' => ['desk_list_others', 'desk_read_others', 'desk_write_others', 'desk_delete_others']]; // renamed tools keep their grant
     $tools = array_values(array_unique(array_intersect(array_merge([], ...array_map(fn($t) => (array) ($old[$t = str_replace('-', '_', $t)] ?? $t), $list('tools'))), array_keys(self::TOOLS))));
     return [
       'role' => $role,

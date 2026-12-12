@@ -687,6 +687,27 @@
   </div>
 </div>
 
+<!-- modal: the desk of one agent (Profile page): its static web files (storage/desk/<HQ id>), a page shown sandboxed -->
+<div class="hq-modal" id="modal-desk">
+  <div class="hq-modal-box hq-modal-wide hq-desk-box">
+    <div class="hq-modal-head">
+      <div>
+        <h4 id="desk-title">Desk</h4>
+        <small class="hq-muted" id="desk-meta"></small>
+      </div>
+      <div class="hq-row">
+        <a class="hq-btn hq-btn-ghost hq-btn-sm" id="desk-tab" target="_blank" rel="noopener" hidden><i class="bx bx-link-external"></i> New tab</a>
+        <button type="button" class="hq-icon-btn" id="desk-reload" title="Reload"><i class="bx bx-refresh"></i></button>
+        <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+      </div>
+    </div>
+    <div class="hq-modal-body hq-desk">
+      <div class="hq-desk-files" id="desk-files"><div class="hq-empty">Loading…</div></div>
+      <div class="hq-desk-view" id="desk-view"><div class="hq-empty">Pick a file. A page (.html) runs sandboxed: no HQ cookie, no HQ API.</div></div>
+    </div>
+  </div>
+</div>
+
 <!-- modal: read a report (its description rendered as Markdown) -->
 <div class="hq-modal" id="modal-report-view">
   <div class="hq-modal-box hq-modal-xwide">

@@ -46,6 +46,12 @@ if (!$upload && !\Headquarters\Auth::allowed()) {
   return;
 }
 
+// /desk/<HQ id>/<path>: an agent's desk (static web files), sandboxed (core/Desk.php); like the dashboard, this machine only
+if ($desk = \Headquarters\Desk::route($path)) {
+  \Headquarters\Desk::serve($desk[0], $desk[1]);
+  return;
+}
+
 if (str_starts_with($path, '/api/') || str_starts_with(ltrim($_SERVER['QUERY_STRING'] ?? '', '/'), 'api/')) {
   require __DIR__ . '/api.php';
   return;

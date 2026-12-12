@@ -2159,6 +2159,7 @@ const Profiles = {
     const buttons = (p) => `
           <button type="button" class="hq-icon-btn" data-act="card" title="View card"><i class="bx bx-id-card"></i></button>
           <button type="button" class="hq-icon-btn hq-badge-btn" data-act="inbox" title="Inbox: ${p.inbox.to} received (${p.inbox.unread} unread), ${p.inbox.from} sent${p.inbox.hq ? `, ${p.inbox.hq} new to HQ` : ''}"><i class="bx bx-envelope"></i>${p.inbox.hq ? `<b>${p.inbox.hq}</b>` : ''}</button>
+          <button type="button" class="hq-icon-btn" data-act="desk" title="Desk: its workspace (static web files)"><i class="bx bx-desktop"></i></button>
           <button type="button" class="hq-icon-btn${p.hasNote ? ' on' : ''}" data-act="note" title="${p.hasNote ? 'Note: the owner wrote one' : 'Note: none yet'} (keys, instructions; only you write it)"><i class="bx ${p.hasNote ? 'bxs-note' : 'bx-note'}"></i></button>
           <button type="button" class="hq-icon-btn${p.handover ? ' on' : ''}" data-act="handover" title="${p.handover ? 'Hand-over: waiting for a new chat (the message again)' : 'Hand-over: let its chat go, give the work to a new chat'}"><i class="bx bx-transfer-alt"></i></button>
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
@@ -2343,6 +2344,7 @@ const Profiles = {
     if (act === 'card') return this.card(p);
     if (act === 'inbox') { Inbox.bind(); return Inbox.of(p); }
     if (act === 'note') return Note.open(p);
+    if (act === 'desk') return Desk.open(p);
     if (act === 'handover') return this.handover(p);
     if (act === 'wake') return this.wake(p, button);
     if (act === 'edit') return this.edit(p);
@@ -3225,6 +3227,133 @@ const Inbox = {
  * NOTE — the owner's note of one agent (Markdown: keys, credentials, instructions). Only the owner writes it, here;
  * HQ hands it to that agent in its own card. No MCP tool reads or writes it.
  * ============================================================ */
+
+// The desk of one agent (Profile → the desk button): its static web files (storage/desk/<HQ id>); a page is shown in a
+// sandboxed iframe (and served with a CSP sandbox): it runs its JS, but gets no origin, so no HQ cookie and no HQ API.
+const Desk = {
+  ready: false,
+  closed: new Set(), // the folders folded shut (kept while the page is open)
+
+  url(path) {
+    return `/desk/${encodeURIComponent(this.agent.hqId)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+  },
+
+  async open(p) {
+    this.bind();
+    this.agent = p;
+    document.getElementById('desk-title').textContent = `Desk · ${p.name} (${p.hqId})`;
+    document.getElementById('desk-view').innerHTML = '<div class="hq-empty">Pick a file. A page (.html) runs sandboxed: no HQ cookie, no HQ API.</div>';
+    document.getElementById('desk-tab').hidden = true;
+    UI.open('modal-desk');
+    await this.load();
+  },
+
+  async load() {
+    const box = document.getElementById('desk-files');
+    let d;
+    try { d = await UI.api('desk?id=' + encodeURIComponent(this.agent.hqId)); } catch (err) { box.innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
+    this.files = d.files;
+    document.getElementById('desk-meta').textContent = `${d.count}/${d.maxFiles} files · ${Math.round(d.bytes / 1024)}/${Math.round(d.maxBytes / 1024)} KB`;
+    // grouped by folder: a folder line, then its files by name only
+    let folder = null;
+    box.innerHTML = d.files.length ? d.files.map((f) => {
+      const cut = f.path.lastIndexOf('/');
+      const dir = cut < 0 ? '' : f.path.slice(0, cut);
+      const shut = this.closed.has(dir);
+      const head = dir !== folder ? `<button type="button" class="hq-desk-dir" data-desk="fold" data-dir="${UI.esc(dir)}"><i class="bx bx-chevron-${shut ? 'right' : 'down'}"></i><i class="bx ${shut ? 'bx-folder' : 'bx-folder-open'}"></i> ${UI.esc(dir || '/')}</button>` : '';
+      folder = dir;
+      return `${head}
+      <div class="hq-desk-file${f.path === this.shown ? ' on' : ''}" data-path="${UI.esc(f.path)}"${shut ? ' hidden' : ''}>
+        <button type="button" class="hq-desk-name" data-desk="show" title="${UI.esc(f.path)} · ${UI.esc(f.modified)}"><i class="bx ${/\.html?$/.test(f.path) ? 'bx-window' : 'bx-file'}"></i> ${UI.esc(f.path.slice(cut + 1))}</button>
+        <small class="hq-muted">${(f.size / 1024).toFixed(1)} KB</small>
+        <a class="hq-icon-btn" href="${UI.esc(this.url(f.path))}" target="_blank" rel="noopener" title="Open in a new tab"><i class="bx bx-link-external"></i></a>
+        <button type="button" class="hq-icon-btn danger" data-desk="delete" title="Delete"><i class="bx bx-trash"></i></button>
+      </div>`;
+    }).join('') : '<div class="hq-empty">An empty desk: the agent writes here with desk_write.</div>';
+  },
+
+  // highlight.js from jsDelivr, fetched once per page (the first code file shown), then kept; no editor, colours only
+  HL: 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/',
+  highlighter() {
+    if (this.hl) return this.hl;
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = this.HL + 'styles/github-dark.min.css';
+    document.head.appendChild(l);
+    this.hl = new Promise((ok) => {
+      const s = document.createElement('script');
+      s.src = this.HL + 'highlight.min.js';
+      s.onload = () => ok(window.hljs || null);
+      s.onerror = () => { this.hl = null; ok(null); }; // no CDN: the plain text
+      document.head.appendChild(s);
+    });
+    return this.hl;
+  },
+
+  lang(path) {
+    const ext = (path.split('.').pop() || '').toLowerCase();
+    return { html: 'xml', htm: 'xml', svg: 'xml', xml: 'xml', css: 'css', js: 'javascript', mjs: 'javascript', json: 'json', md: 'markdown', csv: 'plaintext', txt: 'plaintext' }[ext] || 'plaintext';
+  },
+
+  // a page: Preview (sandboxed) | Code; any other file: its code, coloured by highlight.js
+  async show(path, as) {
+    this.shown = path;
+    document.querySelectorAll('#desk-files .hq-desk-file').forEach((el) => el.classList.toggle('on', el.dataset.path === path));
+    const view = document.getElementById('desk-view');
+    const tab = document.getElementById('desk-tab');
+    tab.href = this.url(path);
+    tab.hidden = false;
+    const page = /\.html?$/i.test(path);
+    as = as || (page ? 'preview' : 'code');
+    const bar = page ? `<div class="hq-desk-bar">${['preview', 'code'].map((k) => `<button type="button" class="hq-desk-as${k === as ? ' on' : ''}" data-as="${k}">${k === 'preview' ? '<i class="bx bx-show"></i> Preview' : '<i class="bx bx-code-alt"></i> Code'}</button>`).join('')}</div>` : '';
+    if (as === 'preview') {
+      view.innerHTML = `${bar}<iframe class="hq-desk-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" referrerpolicy="no-referrer" src="${UI.esc(this.url(path))}"></iframe>`;
+      return;
+    }
+    view.innerHTML = `${bar}<pre class="hq-desk-code"><code class="hljs">Loading…</code></pre>`;
+    try {
+      const [text, hljs] = await Promise.all([fetch(this.url(path), { credentials: 'same-origin' }).then((r) => r.text()), this.highlighter()]);
+      if (this.shown !== path) return;
+      const lang = this.lang(path);
+      view.querySelector('.hq-desk-code code').innerHTML = hljs && lang !== 'plaintext' && text.length < 400000 ? hljs.highlight(text, { language: lang, ignoreIllegals: true }).value : UI.esc(text);
+    } catch (err) { view.querySelector('.hq-desk-code code').textContent = err.message; }
+  },
+
+  async remove(path) {
+    if (!await UI.confirm('Delete from the desk?', `<code>${UI.esc(path)}</code> of <b>${UI.esc(this.agent.name)}</b> is deleted for good.`, 'Delete')) return;
+    try {
+      await UI.api(`desk?id=${encodeURIComponent(this.agent.hqId)}&path=${encodeURIComponent(path)}`, undefined, 'DELETE');
+      if (this.shown === path) { this.shown = ''; document.getElementById('desk-view').innerHTML = '<div class="hq-empty">Deleted.</div>'; document.getElementById('desk-tab').hidden = true; }
+      await this.load();
+    } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
+  bind() {
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('desk-reload').addEventListener('click', async () => { await this.load(); if (this.shown && this.files.some((f) => f.path === this.shown)) this.show(this.shown); });
+    document.getElementById('desk-view').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-as]');
+      if (b && this.shown) this.show(this.shown, b.dataset.as);
+    });
+    document.getElementById('desk-files').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-desk]');
+      if (!b) return;
+      if (b.dataset.desk === 'fold') {
+        const dir = b.dataset.dir;
+        const shut = !this.closed.has(dir);
+        shut ? this.closed.add(dir) : this.closed.delete(dir);
+        b.querySelector('.bx').className = `bx bx-chevron-${shut ? 'right' : 'down'}`;
+        b.querySelectorAll('.bx')[1].className = `bx ${shut ? 'bx-folder' : 'bx-folder-open'}`;
+        document.querySelectorAll('#desk-files .hq-desk-file').forEach((el) => { if (el.dataset.path.slice(0, el.dataset.path.lastIndexOf('/') + 1) === (dir ? dir + '/' : '')) el.hidden = shut; });
+        return;
+      }
+      const path = b.closest('[data-path]').dataset.path;
+      if (b.dataset.desk === 'show') this.show(path);
+      if (b.dataset.desk === 'delete') this.remove(path);
+    });
+  },
+};
 
 const Note = {
   ready: false,

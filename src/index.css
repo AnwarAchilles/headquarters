@@ -698,3 +698,32 @@ button.hq-top-btn i { font-size: 17px; }
 #bulletin-form { display: grid; gap: 10px; }
 #bulletin-form .hq-row .hq-input { flex: 1; }
 .hq-bulletin-text { font-family: ui-monospace, Consolas, monospace; font-size: 13px; min-height: 360px; }
+/* Desk: an agent's static web files; a page shown sandboxed */
+.hq-desk-box { width: min(1200px, 100%); }
+.hq-desk { display: grid; grid-template-columns: 280px 1fr; gap: 12px; min-height: 60vh; }
+.hq-desk-files { display: flex; flex-direction: column; gap: 2px; overflow: auto; max-height: 70vh; }
+.hq-desk-file { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; }
+.hq-desk-file.on, .hq-desk-file:hover { background: rgba(255, 255, 255, .05); }
+.hq-desk-name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: inherit; font: inherit; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 0; }
+.hq-desk-file.on .hq-desk-name { color: #c6f25e; }
+.hq-desk-view { display: flex; flex-direction: column; min-width: 0; border: 1px solid rgba(255, 255, 255, .08); border-radius: 10px; overflow: hidden; background: #0b0c0d; }
+.hq-desk-view > .hq-empty { margin: auto; }
+.hq-desk-frame { flex: 1; width: 100%; min-height: 60vh; border: 0; background: #fff; }
+.hq-desk-dir { display: flex; align-items: center; gap: 6px; padding: 10px 6px 2px; font-size: 11px; color: #8a8f98; text-transform: none; }
+.hq-desk-dir:first-child { padding-top: 2px; }
+.hq-desk-file { padding-left: 14px; }
+.hq-desk-bar { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.hq-desk-as { background: none; border: 0; color: #8a8f98; font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.hq-desk-as.on, .hq-desk-as:hover { background: rgba(255, 255, 255, .06); color: #c6f25e; }
+.hq-desk-code { flex: 1; margin: 0; padding: 12px; overflow: auto; max-height: 70vh; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 760px) { .hq-desk { grid-template-columns: 1fr; } }
+/* Desk: a tighter list, folders that fold, CodeMirror inside the page's border-box rule */
+.hq-desk-files { gap: 0; }
+.hq-desk-dir { width: 100%; background: none; border: 0; font: inherit; font-size: 11.5px; color: #8a8f98; cursor: pointer; padding: 8px 4px 2px; border-radius: 6px; text-align: left; gap: 4px; }
+.hq-desk-dir:hover { color: #e6e6e6; }
+.hq-desk-file { gap: 2px; padding: 0 4px 0 22px; border-radius: 6px; }
+.hq-desk-file[hidden] { display: none; }
+.hq-desk-name { padding: 5px 0; font-size: 12.5px; }
+.hq-desk-file .hq-icon-btn { width: 24px; height: 24px; font-size: 14px; border-radius: 6px; }
+.hq-desk-file small { font-size: 11px; white-space: nowrap; }
+.hq-desk-code code.hljs { display: block; padding: 0; background: transparent; font: inherit; white-space: pre-wrap; }

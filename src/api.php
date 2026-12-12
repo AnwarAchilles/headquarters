@@ -69,6 +69,7 @@ use Headquarters\MainFrame;
 use Headquarters\Caddy;
 use Headquarters\Passport;
 use Headquarters\Bulletin;
+use Headquarters\Desk;
 
 // dist/api.php → the project root is one folder up
 require_once dirname(__DIR__) . '/vendor/autoload.php';
@@ -652,6 +653,23 @@ Exura::module('POST', 'api/bulletin', function () {
     hq_fail($error);
   }
   return ['data' => $b];
+});
+
+/*
+ * D E S K  —  an agent's workspace (storage/desk/<HQ id>: static web files; agents: desk_write …); the files open at /desk/<HQ id>/<path>
+ */
+Exura::module('GET', 'api/desk', function () {
+  $id = (string) ($_GET['id'] ?? '');
+  [$count, $bytes] = Desk::usage($id);
+  return ['data' => ['files' => Desk::files($id), 'count' => $count, 'bytes' => $bytes, 'maxFiles' => Desk::MAX_FILES, 'maxBytes' => Desk::MAX_TOTAL]];
+});
+
+Exura::module('DELETE', 'api/desk', function () {
+  [$n, $error] = Desk::delete((string) ($_GET['id'] ?? ''), (string) ($_GET['path'] ?? ''));
+  if ($error !== '') {
+    hq_fail($error);
+  }
+  return ['data' => ['deleted' => $n]];
 });
 
 /*

@@ -24,6 +24,7 @@ use Headquarters\Workflow;
 use Headquarters\MainFrame;
 use Headquarters\Passport;
 use Headquarters\Bulletin;
+use Headquarters\Desk;
 
 /**
  * Tools
@@ -83,6 +84,7 @@ class Tools
   {
     $none = ['type' => 'object', 'properties' => new \stdClass()];
     $hq = ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'];
+    $desk = ['type' => 'string', 'description' => 'Another agent\'s desk: its HQ id (needs the Desk access for it, e.g. desk_read_others). Default: your own'];
     return [
       self::tool('list_roles', 'List the roles',
         'The roles of Headquarters (master data): id, name, title, what it is for, skills. Pick the one that fits the user\'s request '
@@ -359,6 +361,26 @@ class Tools
         'Replace the whole Bulletin page (Markdown, at most ' . Bulletin::MAX . ' characters): read_bulletin first and keep what still holds. '
           . 'The change is logged with your name, the reason and the text before.',
         ['type' => 'object', 'properties' => ['text' => ['type' => 'string', 'description' => 'The whole page, Markdown'], 'reason' => ['type' => 'string', 'description' => 'Why, one short line'], 'hq_id' => $hq], 'required' => ['text', 'reason']], false),
+      self::tool('desk_list', 'List my desk',
+        'Your Desk: your own workspace in HQ for small web apps and pages (static files only: .' . implode(' .', array_keys(Desk::EXT))
+          . '; libraries from a CDN). Nothing runs on the HQ machine: the owner opens your page in the browser (sandboxed). Lists your files (or one folder).',
+        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'A folder, e.g. "my-app" (default: the whole desk)'], 'desk' => $desk, 'hq_id' => $hq]], true),
+      self::tool('desk_read', 'Read a desk file',
+        'Read one file of your Desk.',
+        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'e.g. "my-app/index.html"'], 'desk' => $desk, 'hq_id' => $hq], 'required' => ['path']], true),
+      self::tool('desk_write', 'Write a desk file',
+        'Make or replace one file on your Desk (folders are made for you), at most ' . (Desk::MAX_FILE / 1024) . ' KB a file, '
+          . (Desk::MAX_TOTAL / 1048576) . ' MB and ' . Desk::MAX_FILES . ' files a desk. Static web only: HTML, CSS, JS (+ json, svg, md…), every library from a CDN '
+          . '(jsDelivr, unpkg, esm.sh). A folder with an index.html is a page the owner can open. No server code: PHP, Python and the like are not taken.',
+        ['type' => 'object', 'properties' => [
+          'path' => ['type' => 'string', 'description' => 'e.g. "my-app/index.html", "my-app/app.js"'],
+          'content' => ['type' => 'string', 'description' => 'The whole file (UTF-8 text)'],
+          'desk' => $desk,
+          'hq_id' => $hq,
+        ], 'required' => ['path', 'content']], false),
+      self::tool('desk_delete', 'Delete from my desk',
+        'Delete one file, or a folder with everything in it, from your Desk.',
+        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'A file or a folder, e.g. "my-app/old.js" or "my-app"'], 'desk' => $desk, 'hq_id' => $hq], 'required' => ['path']], false),
       self::tool('issue_passport', 'Get my HQ passport',
         'HQ vouches for you on another website that asks for an HQ passport: you get one code (PP- and 16 characters) and the two headers to send. '
           . 'One passport at a time: a new one revokes your old one. Your own get_profile shows it again. Only when a site asks for it.',
@@ -475,6 +497,10 @@ class Tools
       'delete_inbox'   => self::guard(null, $args, fn($me) => self::deleteInbox($me, $args)),
       'issue_passport' => self::guard(null, $args, fn($me) => self::issuePassport($me)),
       'read_bulletin'  => self::guard(null, $args, fn($me) => self::readBulletin(!empty($args['log']))),
+      'desk_list'      => self::guard(null, $args, fn($me) => self::deskList($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''))),
+      'desk_read'      => self::guard(null, $args, fn($me) => self::deskRead($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''))),
+      'desk_write'     => self::guard(null, $args, fn($me) => self::deskWrite($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''), (string) ($args['content'] ?? ''))),
+      'desk_delete'    => self::guard(null, $args, fn($me) => self::deskDelete($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''))),
       'write_bulletin' => self::guard('write_bulletin', $args, fn($me) => self::writeBulletin($me, $args)),
       'join_main_frame'  => self::guard(null, $args, fn($me) => self::joinMainFrame($me)),
       'say_main_frame'   => self::guard(null, $args, fn($me) => self::sayMainFrame($me, (string) ($args['text'] ?? ''))),
@@ -628,6 +654,72 @@ class Tools
       return self::ok(self::describe($card, false), ['profile' => $card]);
     }
     return self::ok(self::describe($card) . self::workflow($card) . self::note($target) . self::passport($target), ['profile' => $card]);
+  }
+
+  /** Whose desk: its own, or another agent's (desk: an HQ id) with the other_desks access. Returns [hqId, label, error]. */
+  private static function deskOf(array $me, string $desk, string $tool): array
+  {
+    $desk = strtoupper(trim($desk));
+    if ($desk === '' || $desk === $me['hqId']) {
+      return [$me['hqId'], 'Your desk', ''];
+    }
+    if (!Access::allows($me['role'], "{$tool}_others")) {
+      return ['', '', "Your role \"" . (Role::get($me['role'])['name'] ?? $me['role']) . "\" has no access to other agents' desks. The user can give it in Dataset → Access (Desk: {$tool}_others)."];
+    }
+    $p = Profile::find($desk);
+    if (!$p) {
+      return ['', '', "No agent with the HQ id \"$desk\"."];
+    }
+    return [$p['hqId'], "The desk of {$p['name']} ({$p['hqId']})", ''];
+  }
+
+  private static function deskList(array $me, string $desk, string $path): array
+  {
+    [$id, $label, $error] = self::deskOf($me, $desk, 'desk_list');
+    if ($error !== '') {
+      return self::fail($error);
+    }
+    $files = Desk::files($id, $path);
+    [$count, $bytes] = Desk::usage($id);
+    $use = "$count/" . Desk::MAX_FILES . ' files, ' . round($bytes / 1024) . '/' . (Desk::MAX_TOTAL / 1024) . ' KB';
+    if (!$files) {
+      return self::ok(($path === '' ? "$label is empty" : "Nothing in \"$path\"") . " ($use)." . ($id === $me['hqId'] ? ' Start a page with desk_write, e.g. "my-app/index.html".' : ''), ['desk' => $id, 'files' => [], 'usage' => $use]);
+    }
+    return self::ok("# $label ($use)\n" . implode("\n", array_map(fn($f) => "- {$f['path']} (" . round($f['size'] / 1024, 1) . " KB, {$f['modified']})", $files)),
+      ['desk' => $id, 'files' => $files, 'usage' => $use]);
+  }
+
+  private static function deskRead(array $me, string $desk, string $path): array
+  {
+    [$id, , $error] = self::deskOf($me, $desk, 'desk_read');
+    if ($error === '') {
+      [$content, $error] = Desk::read($id, $path);
+    }
+    return $error !== '' ? self::fail($error) : self::ok($content, ['desk' => $id, 'path' => $path, 'size' => strlen($content)]);
+  }
+
+  private static function deskWrite(array $me, string $desk, string $path, string $content): array
+  {
+    [$id, $label, $error] = self::deskOf($me, $desk, 'desk_write');
+    if ($error === '') {
+      [$f, $error] = Desk::write($id, $path, $content);
+    }
+    if ($error !== '') {
+      return self::fail($error);
+    }
+    $page = str_ends_with($f['path'], '.html') ? " The owner opens it at /desk/$id/{$f['path']} (Profile → the desk)." : '';
+    $on = $id === $me['hqId'] ? '' : " on $label";
+    return self::ok(($f['new'] ? 'Made' : 'Replaced') . " {$f['path']}$on (" . round($f['size'] / 1024, 1) . " KB).$page", $f + ['desk' => $id]);
+  }
+
+  private static function deskDelete(array $me, string $desk, string $path): array
+  {
+    [$id, $label, $error] = self::deskOf($me, $desk, 'desk_delete');
+    if ($error === '') {
+      [$n, $error] = Desk::delete($id, $path);
+    }
+    $on = $id === $me['hqId'] ? '' : " from $label";
+    return $error !== '' ? self::fail($error) : self::ok("Deleted \"" . trim($path, '/') . "\"$on ($n " . ($n === 1 ? 'file' : 'files') . ').', ['desk' => $id, 'deleted' => $n]);
   }
 
   private static function readBulletin(bool $log): array

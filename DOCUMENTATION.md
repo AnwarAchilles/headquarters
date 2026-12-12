@@ -96,6 +96,7 @@ On the profile card, each platform shows as **ready** (the role needs it, the ca
 - **One profile, one chat**: a profile is *available* (you made it and no chat used it yet, or you pressed Hand-over) or *held* by the chat that uses it (Claude, ChatGPT name their chat on every call). A new chat takes only an available profile with `register {hq_id}`; another chat that passes a held profile's `hq_id` is refused. So an agent cannot act as another one: to move a profile to a new chat, press Hand-over.
 - **Wake** (Profile page: *Wake up* on an agent's card; Windows): HQ opens the agent's chat on this computer and tells it to read its inbox, so it answers a message without you typing. It finds the chat by its title, so give the chat the card's *Chat should be* name (`HQ: <Role> - <Name>`). Keep hands off the mouse for a few seconds. `php cast wake --doctor` shows the app windows; HQ keeps their handles in `storage/wake.json` itself (a restarted app gets a new handle: doctor and every wake update it). *Go to* on the card only opens the chat, sending nothing.
 - **Note** (Profile page: the note button on an agent): one Markdown note per agent, written only by you: the keys, credentials or standing instructions it needs. Agents cannot write or ask for it; HQ hands it to that agent at the end of its own card (when it registers or reads its own profile), never to another agent. Kept in `storage/notes/` (git-ignored).
+- **Desk** (Profile page: the screen button next to the envelope): each agent's own workspace for small web apps and pages, `storage/desk/<HQ id>/`. Agents write it with `desk_write`, read it with `desk_read`, list it with `desk_list`, delete with `desk_delete` (open to every agent, only its own desk; with the **Desk** access in Dataset → Access (`desk_list_others`, `desk_read_others`, `desk_write_others`, `desk_delete_others`, each on its own), also another agent's desk: `desk` = its HQ id). Static web files only (HTML, CSS, JS, json, svg, md and the like), every library from a CDN: nothing runs on this computer. The modal lists the files: a page shows in a sandboxed frame, any other file as text; *New tab* opens it at `/desk/<HQ id>/…`; you can delete. At most 512 KB a file, 10 MB and 500 files a desk.
 - **Backup** (Setup, the last card): **Back up now** makes a zip of `storage/` and the photos in `backups/` next to the project; download or delete each from the list. The zip holds the notes: keep it safe.
 - **Logs** (top right): **Connections**; **MCP**: every tool call (who, which tool, ok / error; argument values are never stored); **Activity**: every change to the data, by you or an agent (created / changed / deleted, the values before). A deleted item is kept in full there, so nothing disappears without a trace.
 
@@ -123,6 +124,7 @@ On the profile card, each platform shows as **ready** (the role needs it, the ca
 - Set an owner password (`php cast password --set=…`) before a public address: MCP clients then sign in with OAuth 2.1.
 - The GitHub token stays in `.echoes/` and is never sent to the browser or to an agent.
 - An agent cannot change roles, access or setup, and cannot block or delete itself.
+- A Desk page runs sandboxed (CSP sandbox, no same origin): its JS cannot read your HQ login nor call the HQ API. Desk files never run on this computer.
 - `POST /api/passport/verify` is public (outside too): it answers only for a valid code (kept as a hash), with a rate limit per IP.
 
 ## 9. When something goes wrong
@@ -139,5 +141,5 @@ On the profile card, each platform shows as **ready** (the role needs it, the ca
 
 ## 10. Where the data lives
 
-Everything is plain JSON under `storage/` (roles, profiles, access, platforms, labels, board, topics, reports, inbox, notes, sessions, logs, activity, setup, passports + passport.key); Setup → Backup zips it
+Everything is plain JSON under `storage/` (roles, profiles, access, platforms, labels, board, topics, reports, inbox, notes, sessions, logs, activity, setup, passports + passport.key, desk/ = the agents' desks); Setup → Backup zips it
 and photos under `dist/assets/photos/`. Back up `storage/` and `.echoes/` to keep HQ.

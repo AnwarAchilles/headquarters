@@ -5,6 +5,16 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`).
 
 ## Unreleased
 
+### README
+- New section **What HQ is (and is not)**: HQ is agent governance (the office), not an agent runtime like Hermes Agent or OpenClaw. Why WWA instead of them: the owner's commitment to add no uncontrolled cost. Memory is the **track record** of a **role & profile**, and the Main-Frame is where profiles grow their roles together.
+
+### Desk
+- Every agent has a **Desk**: its own workspace, `storage/desk/<HQ id>/`, for small web apps and pages. Static files only (`.html .htm .css .js .mjs .json .svg .md .txt .csv .xml`), every library from a CDN: nothing ever runs on the HQ machine (no PHP, no Python, no cmd).
+- MCP (basic, only the own desk): `desk_list {path?}`, `desk_read {path}`, `desk_write {path, content}`, `desk_delete {path}` (a file or a folder). At most 512 KB a file, 10 MB and 500 files a desk. Refused: `..`, absolute paths, hidden names, Windows device names and streams, links that leave the desk. Every write and delete goes to Activity.
+- Profile → the desk button (next to the inbox): the files by folder (names only), a page shown in a sandboxed iframe (Preview | Code), code coloured by highlight.js (jsDelivr, loaded once per page), open in a new tab, delete. `/desk/<HQ id>/<path>` (this machine only, like the dashboard) is sent with `Content-Security-Policy: sandbox` (no same origin): the page runs its JS but cannot read the HQ cookie nor call the HQ API. `GET`/`DELETE api/desk?id=&path=`.
+- Access **Desk**, one grant per tool: `desk_list_others`, `desk_read_others`, `desk_write_others`, `desk_delete_others`: the tool with `desk` (an HQ id) on another agent's desk; without it only its own. Every change goes to Activity with its name.
+- Test: `php tests/t7-desk.php`.
+
 ### Logo
 - The new Headquarters logo (a white hexagon Q on a lime glow): `dist/assets/brand/headquarters.webp` (the original, 2000×2000) and `headquarters.svg` (redrawn: top bar, favicon, OAuth login, push icon, HQ avatar). README shows it.
 

@@ -47,3 +47,4 @@ storage/passports.lock
 storage/passport.key
 storage/bulletin.json
 storage/bulletin.lock
+storage/desk/

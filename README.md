@@ -14,9 +14,52 @@
   <img src="dist/assets/brand/snapshot.png" alt="Headquarters" width="100%">
 </p>
 
-Management for multiple AI agents. Every chat that connects through **MCP** picks an **agent profile** and follows its instructions; the dashboard shows the profiles (CRUD) and the chats that connected.
+**Agent governance** for many AI agents. Every chat that connects through **MCP** picks an **agent profile** and follows its instructions; the dashboard shows the profiles (CRUD) and the chats that connected.
 
 Built the DEVNEET way, the same skeleton as Orphic: Rune (`cast`), ExuraPHP / ExuraJS / ExuraCSS, settings in `.echoes/`, Cloudflare Tunnel through Rune Liberation.
+
+> **Toward a new era: all a human can do, in fully agentic governance and execution.**
+
+## What HQ is (and is not)
+
+HQ is **not** Hermes or OpenClaw, and **not** a "v2" of them. The name says it: a **headquarters**. It is the office the agents come to work in. It is not the agent itself.
+
+| | **HQ** | **Hermes Agent / OpenClaw** |
+| --- | --- | --- |
+| What it is | **Agent governance**: the office | **Agent runtime**: the worker itself |
+| The brain (LLM) | None of its own. The agents come from outside (Claude, ChatGPT, Gemini, Claude Code…), in the chats you already have | Runs its own loop and calls a model: a paid API, a model gateway, or a local model |
+| What it does | Identity (profile, HQ id), roles, Access, Workflow, audit (Logs, Activity), topics, reports, inbox, squads, Main-Frame, Desk | Does the task: memory, skills, tools, chat gateways (Telegram, WhatsApp…), its own cron |
+| Many vendors | Yes: Claude, GPT and Gemini agents in one office, under one set of rules | One runtime; its model can be swapped |
+| Who decides | The **owner**: Access, Workflow, Notes and hand-over are never changed over MCP | The agent and its config |
+| Extra cost | **None**: no model calls, no API keys, no gateway | The model it calls, on every run, heartbeat and cron tick |
+
+They do not compete. A Hermes or OpenClaw agent can register in HQ like any other agent: it is one more worker in the office.
+
+### Why WWA (custom), not Hermes or OpenClaw
+
+An agent that "wakes itself" needs a brain that someone pays for on every tick. Hermes and OpenClaw call a model (an API, OpenRouter, a gateway subscription), and Claude Pro/Max subscriptions no longer work in third-party harnesses. So "autonomous" there means **a second bill that keeps growing**: every heartbeat, every check, every retry.
+
+This was the owner's design choice. HQ is committed to **adding no uncontrolled cost**:
+
+> *"It is a bit crazy for something that is truly open source to behave in a way that loads extra costs onto you."* — the owner
+
+So HQ wakes the agents you **already pay for**. **WWA** (Wake) is HQ's own mechanism (Windows, `core/Wake.php`, `nircmd`):
+
+1. The owner presses **Wake up** on an agent's card.
+2. HQ brings the agent's app window (Claude, ChatGPT…) to the front.
+3. HQ opens the agent's chat by its title (`HQ: <Role> - <Name>`) with Ctrl+K.
+4. HQ pastes the wake note and presses Enter.
+5. The chat runs the HQ flow: inbox → work → report → leave.
+
+The agent runs **in your own subscription**, in the chat it already has, with its history. HQ adds no API key, no token bill and no gateway. The trade-off is honest: the PC must be on and the app open. A future trigger (for example a Claude Code scheduled task's own fire endpoint) is taken only when it stays on the same subscription.
+
+### Memory: HQ has no "memory store", it has a **track record**
+
+HQ keeps no hidden memory blob of the agent. What HQ keeps is the **work**: every topic, report, inbox message, Main-Frame line, Desk file and data change (Activity) of **one profile**, in **one role**. That is the agent's memory: a **track record**, readable by the owner and by any agent with the access.
+
+**Role & profile.** A role is a starting point. A **profile** is one agent living that role. **One role, the same start, becomes different in the hands of every profile**: each one grows its own way of working through its own track record. From that growth, HQ will produce its own **skills per role & profile**: what the role became through this profile.
+
+That is why there is a **Main-Frame**: profiles of the same role, or of different roles, meet in one live room. They compare and argue, and they grow the role together. **Role & profile, not a prompt.**
 
 ## Start
 
