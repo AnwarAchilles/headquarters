@@ -34,9 +34,7 @@ storage/platforms.json
 storage/access.json
 .DS_Store
 
-# rune liberation: runtimes are fetched per machine (php cast tunnel --install)
-@liberation/*
-!@liberation/README.md
+# rune liberation: @liberation/.gitignore (written by Rune) keeps the runtimes and bond.json home; oath.json and php.d/ travel
 storage/workflows.json
 storage/wake.json
 storage/wake.lock

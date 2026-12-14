@@ -1,0 +1,7 @@
+# written by Rune: the oath and php.d/ travel; the runtimes and bond.json stay on this machine
+*
+!.gitignore
+!README.md
+!oath.json
+!php.d/
+!php.d/**

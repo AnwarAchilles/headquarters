@@ -42,11 +42,11 @@ putenv('HQ_PORT=' . PORT);
 $env = array_merge(getenv(), ['HQ_STORAGE' => $tmp, 'HQ_PORT' => (string) PORT, 'HQ_URL' => $url]);
 
 // a role without platforms, given the topic tools (in the copy only)
-$role = array_values(array_filter(Role::all(true), fn($r) => !Access::of($r['id'])['platforms']))[0]['id'] ?? '';
+$role = array_values(array_filter(Role::all(true), fn($r) => !Access::of($r['id'])['platforms'] && empty($r['single'])))[0]['id'] ?? '';
 $was = Access::of($role);
 Access::save(['role' => $role, 'tools' => array_values(array_unique(array_merge($was['tools'], ['read_topic', 'write_topic', 'revise_topic', 'set_topic_state', 'send_report']))), 'platforms' => []]);
 [$a] = Profile::save(['name' => 'Tess Alpha', 'role' => $role, 'description' => 'A test agent.']);
-[$b] = Profile::save(['name' => 'Beta Quill', 'role' => $role, 'description' => 'A test agent.']);
+[$b] = Profile::save(['name' => 'Beta Pebble', 'role' => $role, 'description' => 'A test agent.']);
 [$label] = Label::save(['name' => 'T4 focus', 'color' => '#c6f25e']);
 Squad::save(['name' => 'T4 squad', 'profiles' => [$b['hqId']], 'focus' => [$label['id']]]);
 
@@ -82,7 +82,7 @@ $sb = $agent('b', $b);
 $check($sa !== '' && $sb !== '', 'two test agents registered');
 
 echo "\n Topic mentions\n";
-$w = $tool($sa, 'write_topic', ['title' => 'T4 mention test', 'description' => 'Beta, look.', 'labels' => [$label['id']], 'mentions' => ['Beta Quill']]);
+$w = $tool($sa, 'write_topic', ['title' => 'T4 mention test', 'description' => 'Beta, look.', 'labels' => [$label['id']], 'mentions' => ['Beta Pebble']]);
 $id = $w['data']['topic']['id'] ?? '';
 $check(!$w['error'] && ($w['data']['topic']['mentions'] ?? []) === [$b['hqId']], "write_topic mentions by full name → $id mentions {$b['hqId']}");
 $bad = $tool($sa, 'write_topic', ['title' => 'x', 'mentions' => ['Nobody Here']]);
@@ -161,7 +161,7 @@ $check(str_contains($quiet['text'], 'Nothing new') && microtime(true) - $t > 2.5
 $sinceA = (int) $quiet['data']['since'];
 $hold = $tool($sb, 'hold_main_frame', ['seconds' => 60, 'note' => 'reading the repo']);
 $seen = $tool($sa, 'wait_main_frame', ['since' => $sinceA, 'seconds' => 5]);
-$check(!$hold['error'] && str_contains($seen['text'], 'Beta Quill is working') && str_contains($seen['text'], 'reading the repo'), 'hold: the others read "… is working: reading the repo"');
+$check(!$hold['error'] && str_contains($seen['text'], 'Beta Pebble is working') && str_contains($seen['text'], 'reading the repo'), 'hold: the others read "… is working: reading the repo"');
 $st = MainFrame::state();
 $check($st['members'][$b['hqId']]['holding'] && MainFrame::endsIn($st) === null, 'while Beta holds, the room\'s countdown waits');
 $sinceA = (int) $seen['data']['since'];

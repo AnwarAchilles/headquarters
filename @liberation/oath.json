@@ -1,0 +1,14 @@
+{
+    "caddy": {
+        "version": "2.11.9",
+        "url": {
+            "windows": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_windows_amd64.zip"
+        }
+    },
+    "cloudflared": {
+        "version": "latest",
+        "url": {
+            "windows": "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+        }
+    }
+}

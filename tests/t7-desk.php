@@ -35,7 +35,7 @@ putenv("HQ_STORAGE=$tmp");
 putenv('HQ_PORT=' . PORT);
 $env = array_merge(getenv(), ['HQ_STORAGE' => $tmp, 'HQ_PORT' => (string) PORT, 'HQ_URL' => $url]);
 
-$role = array_values(array_filter(Role::all(true), fn($r) => !Access::of($r['id'])['platforms']))[0]['id'] ?? '';
+$role = array_values(array_filter(Role::all(true), fn($r) => !Access::of($r['id'])['platforms'] && empty($r['single'])))[0]['id'] ?? '';
 [$a] = Profile::save(['name' => 'Tess Alpha', 'role' => $role, 'description' => 'A test agent.']);
 
 $stack = t_stack(PORT, [BASE], $env);

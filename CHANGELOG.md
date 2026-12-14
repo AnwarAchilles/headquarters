@@ -5,6 +5,11 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`).
 
 ## Unreleased
 
+### Rune 1.22.140
+- Rune 1.21.142 → **1.22.140** (*The Liberation of Forte*). PHP 8.2+ (HQ already asks for it). Minister: not used by HQ. Specter: `cast start` keeps using it for its windows.
+- Liberation: `@liberation/liberation.json` became `oath.json` (caddy 2.11.9, cloudflared latest: travels in git) and `bond.json` (this machine only). The root `.gitignore` no longer hides `@liberation/`: Rune's own `@liberation/.gitignore` keeps the runtimes and `bond.json` home. A new machine: `php cast sentinel --runtime-oath` (or `setup` / `start` fetch them as before). HQ reads neither file (`Liberation::find` looks in the folders).
+- Tests: the test role skips a single role (Arbiter is single now), and "Beta Quill" became "Beta Pebble" (Quill is taken). t1–t8 pass on Rune 1.22.140.
+
 ### Role: single
 - A role has **single** (true / false, default false): true = one active profile at a time holds it, an appointment such as Arbiter. A second one is refused on register, on edit, on moving a profile into it and on unblocking; the owner moves it by blocking the holder (or giving it another role) first. A role several active profiles hold cannot be made single. `list_roles` says a single role is held (by whom) or open. Owner only: the Dataset form (checkbox Single, a *single* chip in the list); `write_role` cannot change it.
 - Test: `php tests/t8-single.php`.

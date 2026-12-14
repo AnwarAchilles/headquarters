@@ -6,8 +6,9 @@ namespace Headquarters;
  * Liberation
  *
  * Portable tools kept next to the runite in @liberation/<name>@<version>/ by Rune's
- * Liberation mode (`php cast sentinel --runtime-url=...`, recorded in liberation.json).
- * Headquarters only finds their executables here; Rune downloads and unpacks them.
+ * Liberation mode (`php cast sentinel --runtime-url=...`). Since Rune 1.22.140 the record is split:
+ * oath.json (what HQ asks for, in git) and bond.json (what this machine holds, never in git; @liberation/.gitignore).
+ * A new machine: `php cast sentinel --runtime-oath`. HQ reads neither file: it only finds the executables in the folders.
  *
  *   cloudflared  Cloudflare Tunnel (php cast tunnel --install) — optional, only for a public URL
  */
