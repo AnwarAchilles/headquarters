@@ -410,6 +410,10 @@ class Profile
     if ((!$old || array_key_exists('capability', $in)) && ($e = self::capabilityError($p['capability'], $p['role'])) !== '') {
       $errors[] = $e;
     }
+    // a single role (an appointment): one active profile at a time
+    if ($p['active'] && ($role = Role::get($p['role'])) && $role['single'] && ($held = array_values(array_filter(self::holding($role['id']), fn($x) => $x['hqId'] !== $p['hqId'])))) {
+      $errors[] = "The role {$role['name']} is single: one active profile at a time, and {$held[0]['name']} ({$held[0]['hqId']}) holds it. Only the owner moves it: block that profile or give it another role first.";
+    }
     if (isset($in['photo']) && trim((string) $in['photo']) !== '' && $p['photo'] === '') {
       $errors[] = 'The photo must be an http(s) link to an image.';
     }
@@ -420,6 +424,13 @@ class Profile
     self::write($p);
     Activity::add($old ? 'changed' : 'created', 'profile', $p['hqId'], $p['name'], $old ?? [], $p);
     return [$p, []];
+  }
+
+  /** The active profiles that hold a role (by its id or slug). */
+  public static function holding(string $role): array
+  {
+    $key = Role::get($role)['id'] ?? $role;
+    return array_values(array_filter(self::all(), fn($x) => $x['active'] && (Role::get($x['role'])['id'] ?? $x['role']) === $key));
   }
 
   /**

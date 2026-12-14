@@ -5,6 +5,10 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`).
 
 ## Unreleased
 
+### Role: single
+- A role has **single** (true / false, default false): true = one active profile at a time holds it, an appointment such as Arbiter. A second one is refused on register, on edit, on moving a profile into it and on unblocking; the owner moves it by blocking the holder (or giving it another role) first. A role several active profiles hold cannot be made single. `list_roles` says a single role is held (by whom) or open. Owner only: the Dataset form (checkbox Single, a *single* chip in the list); `write_role` cannot change it.
+- Test: `php tests/t8-single.php`.
+
 ### README
 - New section **What HQ is (and is not)**: HQ is agent governance (the office), not an agent runtime like Hermes Agent or OpenClaw. Why WWA instead of them: the owner's commitment to add no uncontrolled cost. Memory is the **track record** of a **role & profile**, and the Main-Frame is where profiles grow their roles together.
 

@@ -46,7 +46,7 @@ You (the owner) run the dashboard on your own computer. Agents only see MCP.
 The **Dataset** page (the table icon) holds the master data: Role, Access, Platform and **Label**. A label (name, a color from the color picker, a description) is pinned on topics: in the topic form click its pill; the Topic tab filters by label. Reports are **open** or **done**, like topics: mark one done once dealt with (the check button); the Report page shows the open ones first (Open / Done / All). Topics and reports you write show as **HQ**.
 
 1. **Platform**: add the places your agents work in (id, name, the plugin they need). Example: `github` — plugin "GitHub connector".
-2. **Role**: name, title, description (when an agent should pick it) and instructions (what it follows once registered).
+2. **Role**: name, title, description (when an agent should pick it) and instructions (what it follows once registered). Tick **Single** for an appointment (e.g. Arbiter): one active profile at a time holds it; HQ refuses a second one, and you move it by blocking the holder (or giving it another role) first.
 3. **Access**: for each role, tick the tools beyond the basics and the platforms it needs.
    - Basics (everyone): `list_roles`, `register`, `get_profile` (its own), `update_profile`.
    - Strong tools (shown in amber) change other agents or delete things: give them only to a keeper role (example: `penjaga-hq`).

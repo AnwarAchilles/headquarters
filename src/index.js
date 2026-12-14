@@ -2994,7 +2994,7 @@ const Roles = {
         <td><b>${UI.esc(p.name)}</b><small><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code></small></td>
         <td>${UI.esc(p.role || '–')}<small>${UI.esc(p.description)}</small></td>
         <td><div class="hq-tags">${p.skills.map((s) => `<span class="hq-chip">${UI.esc(s)}</span>`).join('') || '<span class="hq-muted">–</span>'}</div></td>
-        <td>${p.active ? '<span class="hq-chip ok">active</span>' : '<span class="hq-chip draft">inactive</span>'}</td>
+        <td>${p.active ? '<span class="hq-chip ok">active</span>' : '<span class="hq-chip draft">inactive</span>'}${p.single ? ' <span class="hq-chip" title="One active profile at a time">single</span>' : ''}</td>
         <td>${UI.when(p.updatedAt)}</td>
         <td class="hq-actions">
           <button type="button" class="hq-icon-btn" data-act="toggle" title="${p.active ? 'Deactivate' : 'Activate'}"><i class="bx ${p.active ? 'bx-pause-circle' : 'bx-play-circle'}"></i></button>
@@ -3014,6 +3014,7 @@ const Roles = {
     ['name', 'role', 'description', 'instructions'].forEach((k) => { f[k].value = p ? (p[k] || '') : ''; });
     f.skills.value = p ? p.skills.join(', ') : '';
     f.active.checked = p ? !!p.active : true;
+    f.single.checked = p ? !!p.single : false;
     document.getElementById('role-form-title').textContent = p ? `Edit ${p.name}` : 'New Role';
     document.getElementById('role-form-id').textContent = p ? `id: ${p.id}` : 'HQ makes the id (RL-…)';
     document.getElementById('role-form-error').hidden = true;
@@ -3030,7 +3031,7 @@ const Roles = {
     try {
       const p = await UI.api('role', {
         id: f.id.value, name: f.name.value, role: f.role.value, description: f.description.value,
-        instructions: f.instructions.value, skills: f.skills.value, active: f.active.checked,
+        instructions: f.instructions.value, skills: f.skills.value, active: f.active.checked, single: f.single.checked,
       });
       UI.close('modal-role');
       UI.toast(`${p.name} saved`);

@@ -597,7 +597,12 @@ class Tools
     }
     $lines = array_map(function ($r) {
       $a = Access::of($r['id']);
-      return "- {$r['id']}: {$r['name']}" . ($r['role'] ? " — {$r['role']}" : '')
+      $single = '';
+      if (!empty(Role::get($r['id'])['single'])) {
+        $held = Profile::holding($r['id']);
+        $single = "\n  single: one active profile at a time, appointed by the owner" . ($held ? " (held by {$held[0]['name']} ({$held[0]['hqId']}): not open)" : ' (open now)');
+      }
+      return "- {$r['id']}: {$r['name']}" . ($r['role'] ? " — {$r['role']}" : '') . $single
         . ($r['description'] ? "\n  {$r['description']}" : '') . ($r['skills'] ? "\n  skills: " . implode(', ', $r['skills']) : '')
         . "\n  access: " . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only')
         . ($a['platforms'] ? "\n  needs platforms (you bring your own plugin / connector; HQ gives no access):" . implode('', array_map(function ($id) {
@@ -986,7 +991,11 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     }
     if ($tool === 'block_profile') {
       $blocked = !array_key_exists('blocked', $args) || filter_var($args['blocked'], FILTER_VALIDATE_BOOLEAN);
-      [$p] = Profile::save(['id' => $p['id'], 'active' => !$blocked]);
+      [$saved, $errors] = Profile::save(['id' => $p['id'], 'active' => !$blocked]);
+      if ($errors) {
+        return self::fail(implode(' ', $errors));
+      }
+      $p = $saved;
       return self::ok("{$p['hqId']} ({$p['name']}) is " . ($blocked ? 'blocked' : 'allowed again') . '.', ['profile' => Profile::card($p)]);
     }
     $in = array_intersect_key($args, array_flip(['name', 'capability', 'description']));

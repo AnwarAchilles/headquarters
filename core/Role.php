@@ -15,6 +15,7 @@ namespace Headquarters;
  *   instructions  what an agent with this role follows (persona, rules, output style)
  *   skills        tags ["riset", "excel"]
  *   active        false = agents cannot register with it (kept in the dashboard)
+ *   single        true = one active profile at a time holds it (an appointment, e.g. Arbiter); false = any number
  *   createdAt / updatedAt   ISO 8601
  */
 class Role
@@ -183,6 +184,7 @@ class Role
       'instructions' => $text('instructions'),
       'skills' => array_slice($skills, 0, 20),
       'active' => filter_var($p['active'] ?? true, FILTER_VALIDATE_BOOLEAN),
+      'single' => filter_var($p['single'] ?? false, FILTER_VALIDATE_BOOLEAN),
       'createdAt' => (string) ($p['createdAt'] ?? ''),
       'updatedAt' => (string) ($p['updatedAt'] ?? ''),
     ];
@@ -204,6 +206,9 @@ class Role
     }
     if ($p['instructions'] === '') {
       $errors[] = 'Instructions are required: they are what an agent with this role follows.';
+    }
+    if ($p['single'] && $old && count($held = Profile::holding($old['id'])) > 1) {
+      $errors[] = 'Single: only one active profile may hold this role, and ' . count($held) . ' do now (' . implode(', ', array_map(fn($x) => "{$x['name']} ({$x['hqId']})", $held)) . '). Block the others or give them another role first.';
     }
     if ($errors) {
       return [$p, $errors];
