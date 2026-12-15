@@ -10,7 +10,7 @@ namespace Headquarters;
  * (an old "scopes" list is read as platforms).
  * A role without an entry gets nothing beyond the basics.
  *
- * The basics, open to every agent: list_roles, register, get_profile (its own card), update_profile (its own).
+ * The basics, open to every agent: list_roles, register, login, get_profile (its own card), update_profile (its own).
  * Granted per role: the tools in TOOLS, shown in GROUPS on the Dataset page. The keeper tools (edit/block/delete another
  * agent, write the HQ board, read the logs…) are for a role that looks after HQ. Dataset: the roles, platforms, labels and workflows,
  * for a role the owner trusts with them. Never over MCP, owner only: the Access itself, setup, notes and the GitHub token,
@@ -54,8 +54,8 @@ class Access
       'read_dataset' => 'Read the Dataset: the roles in full (with their instructions), the platforms, the labels, the workflows',
       'write_role' => 'Add a role or edit one (name, title, description, instructions, skills, active); never its Access',
       'delete_role' => 'Delete a role (not its own, not one an agent still has)',
-      'write_platform' => 'Add a platform or edit one (name, description, plugin, active)',
-      'delete_platform' => 'Delete a platform',
+      'write_plugin' => 'Add a plugin or edit one (name, description, how to get it, active)',
+      'delete_plugin' => 'Delete a plugin',
       'write_label' => 'Add a label or edit one (name, color, description)',
       'delete_label' => 'Delete a label',
       'write_workflow' => 'Add a workflow or edit one (roles, steps: a tool or Work, required or optional)',
@@ -91,12 +91,13 @@ class Access
     $list = fn($key) => array_values(array_unique(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), (array) ($a[$key] ?? [])), 'strlen')));
     $old = ['read_report' => ['read_topic', 'read_github'], 'read_board' => ['read_topic', 'read_github'], 'write_board' => 'write_topic', 'delete_card' => 'delete_topic', 'write_post' => 'write_topic',
       'revise_post' => 'revise_topic', 'set_post_state' => 'set_topic_state', 'delete_post' => 'delete_topic',
+      'write_platform' => 'write_plugin', 'delete_platform' => 'delete_plugin',
       'other_desks' => ['desk_list_others', 'desk_read_others', 'desk_write_others', 'desk_delete_others']]; // renamed tools keep their grant
     $tools = array_values(array_unique(array_intersect(array_merge([], ...array_map(fn($t) => (array) ($old[$t = str_replace('-', '_', $t)] ?? $t), $list('tools'))), array_keys(self::TOOLS))));
     return [
       'role' => $role,
       'tools' => $tools,
-      'platforms' => $list(isset($a['platforms']) ? 'platforms' : 'scopes'),
+      'platforms' => Role::get($role)['plugins'] ?? [], // the plugins live on the Role now (read here for the callers)
       'note' => Headquarters::cut(trim((string) ($a['note'] ?? '')), 300),
       'updatedAt' => (string) ($a['updatedAt'] ?? ''),
     ];
@@ -126,22 +127,27 @@ class Access
     return in_array($tool, self::of($role)['tools'], true);
   }
 
-  /** Create or update the entry of a role {role, tools, platforms, note}. Returns [access, errors]. */
+  /** The plugins an older Access kept for a role ("platforms", once "scopes"): the Role reads them until it is saved. */
+  public static function legacyPlugins(string $id, string $slug = ''): array
+  {
+    $data = self::read();
+    $a = $data[$id] ?? ($slug !== '' ? ($data[$slug] ?? []) : []);
+    return (array) ($a['platforms'] ?? $a['scopes'] ?? []);
+  }
+
+  /** Create or update the entry of a role {role, tools, note} (its plugins are on the Role). Returns [access, errors]. */
   public static function save(array $in): array
   {
     $role = Role::key((string) ($in['role'] ?? ''));
     if (!Role::get($role)) {
       return [null, ['Pick a role.']];
     }
-    [, $unknown] = Platform::pick((array) ($in['platforms'] ?? []));
-    if ($unknown) {
-      return [null, ['Unknown platform: ' . implode(', ', $unknown) . '.']];
-    }
     $data = self::read();
     $was = isset($data[$role]) ? self::normalize($role, $data[$role]) : null;
     $a = self::normalize($role, $in);
     $a['updatedAt'] = date('c');
-    $data[$role] = ['tools' => $a['tools'], 'platforms' => $a['platforms'], 'note' => $a['note'], 'updatedAt' => $a['updatedAt']];
+    // an old "platforms" list stays (the Role reads it until the role is saved with its plugins)
+    $data[$role] = ['tools' => $a['tools'], 'note' => $a['note'], 'updatedAt' => $a['updatedAt']] + array_intersect_key($data[$role] ?? [], ['platforms' => 1, 'scopes' => 1]);
     Headquarters::put(self::file(), json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
     Activity::add($was ? 'changed' : 'created', 'access', $role, Role::get($role)['name'] ?? $role, $was ?? [], $a);
     return [$a, []];

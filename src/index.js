@@ -12,7 +12,7 @@
  *   Setup     the GitHub Account (api/account) + CRUD of the repos by link (api/repo; the Account's repos to pick: api/setup/github) + the MCP address
  *   Profiles  the agents that entered HQ (MCP register): cards, allow / shut out, forget (api/profiles, api/profile)
  *   Roles     the Dataset page: CRUD of the roles agents register with (api/roles, api/role)
- *   Accesses  Dataset page: what each role may use, tools + the platforms it needs (api/access) · Platforms: Role page, the plugin map (api/platforms, api/platform)
+ *   Accesses  Dataset page: what each role may use, its HQ tools (api/access) · Plugins (once Platforms; api/platforms, api/platform): the plugin map, a role uses some (Role.plugins)
  * Routing: the path picks the section (/ = board, /main-frame, /reports, /profiles, /roles, /setup, /logs; the ⓘ menu: /docs, /workflow, /readme, /changelog, /journey), Exura.router.
  * ============================================================ */
 
@@ -830,7 +830,7 @@ const Card = {
       ${Passports.card(p)}
       <div class="hq-idcard-foot">
         <div><small class="hq-label">May use</small><div class="hq-tags">${tools.map((t) => `<span class="hq-chip">${UI.esc(t)}</span>`).join('')}</div></div>
-        ${Profiles.platforms(p).length ? `<div><small class="hq-label">Platforms</small>${Profiles.platformChips(p)}</div>` : ''}
+        ${Profiles.platforms(p).length ? `<div><small class="hq-label">Plugins</small>${Profiles.platformChips(p)}</div>` : ''}
         <small class="hq-muted">In HQ since ${UI.when(p.createdAt)} · last seen ${UI.when(p.seenAt)}${p.client && p.client.name ? ' · ' + UI.esc(p.client.name) : ''}</small>
       </div>`;
     // Go to (opens its chat on this computer) and Wake (opens it and sends the note): small, above the card
@@ -2135,7 +2135,7 @@ const Profiles = {
   },
 
   status(p) {
-    if (p.handover) return '<span class="hq-chip warn" title="Hand-over: waiting for a new chat (register with its HQ id)">hand-over</span>';
+    if (p.handover) return '<span class="hq-chip warn" title="Hand-over: waiting for a new chat (login with its HQ id)">hand-over</span>';
     return !p.active ? '<span class="hq-chip bad">blocked</span>'
       : (!p.sessions.length ? '<span class="hq-chip warn">waiting for an agent</span>'
         : ({ online: '<span class="hq-chip ok" title="It called a tool in the last 5 minutes">online</span>', idle: '<span class="hq-chip draft" title="Quiet: no tool call in the last 5 minutes">idle</span>' }[p.status] || '<span class="hq-chip" title="No session left">offline</span>'));
@@ -2188,7 +2188,7 @@ const Profiles = {
             <div class="hq-pcard-meta">
               ${(p.squads || []).length ? `<div><small class="hq-label">Squad</small><div class="hq-tags">${p.squads.map((s) => `<a class="hq-chip hq-squad-tag" href="/squads#${UI.esc(s.id)}" title="Squad ${UI.esc(s.id)}"><i class="bx bx-group"></i> ${UI.esc(s.name)}</a>`).join('')}</div></div>` : ''}
               <div><small class="hq-label">Access</small><div class="hq-tags"><span class="hq-chip" title="${UI.esc(['list_roles', 'register', 'get_profile', 'update_profile', ...p.tools].join(', '))}">${p.tools.length ? `basics + ${p.tools.length} tool${p.tools.length > 1 ? 's' : ''}` : 'basics only'}</span></div></div>
-              <div><small class="hq-label">Platforms</small>${this.platformChips(p)}</div>
+              <div><small class="hq-label">Plugins</small>${this.platformChips(p)}</div>
             </div>
             <div flex="a:middle j:between wrap" class="hq-pcard-foot">
               <small class="hq-muted hq-ai-line">${p.ai && p.ai.icon ? `<img class="hq-ai-icon" src="${UI.esc(p.ai.icon)}" alt="" title="${UI.esc(p.ai.name + ' · ' + p.client.name)}" referrerpolicy="no-referrer">` : (p.client.name ? `<span title="${p.ai ? UI.esc(p.ai.name) : 'Dataset → Faction: give it an icon'}">${UI.esc(p.client.name)}</span> · ` : '')}seen ${UI.when(p.seenAt || p.updatedAt)}</small>
@@ -2272,8 +2272,8 @@ const Profiles = {
     const f = document.getElementById('profile-form').elements;
     const needs = (this.needs || {})[f.role.value] || [];
     const name = (id) => (this.platformNames || {})[id] || id;
-    document.getElementById('profile-needs').innerHTML = !f.role.value ? 'Pick a role: its platforms show here.'
-      : (needs.length ? `This role needs: ${needs.map((id) => PlatformBadge.html(id, name(id))).join(' ')}` : 'This role needs no platform.');
+    document.getElementById('profile-needs').innerHTML = !f.role.value ? 'Pick a role: its plugins show here.'
+      : (needs.length ? `Its operator directs it to use: ${needs.map((id) => PlatformBadge.html(id, name(id))).join(' ')}` : 'This role uses no plugin.');
     if (!f.capability.value.trim() && needs.length) f.capability.value = needs.map((id) => `${id}:area - what it can / cannot do`).join('\n');
   },
 
@@ -2287,7 +2287,7 @@ const Profiles = {
     const f = form.elements;
     let roles = [], platforms = [], access = {};
     try { [roles, platforms, access] = await Promise.all([UI.api('roles'), UI.api('platforms'), UI.api('access')]); } catch (err) { UI.toast(err.message, 'error'); return; }
-    this.needs = Object.fromEntries(access.list.map((a) => [a.role, a.platforms]));
+    this.needs = Object.fromEntries(roles.map((r) => [r.id, r.plugins || []]));
     this.platformNames = Object.fromEntries(platforms.map((s) => [s.id, s.name]));
     PlatformBadge.set(platforms);
     f.role.innerHTML = '<option value="">Pick a role…</option>' + roles.map((r) => `<option value="${UI.esc(r.id)}">${UI.esc(r.name)}${r.role ? ' — ' + UI.esc(r.role) : ''}${r.active ? '' : ' (inactive)'}</option>`).join('');
@@ -2546,7 +2546,7 @@ const Platforms = {
 
   paint() {
     const who = (list, empty) => list.length ? `<div class="hq-tags">${list.map((x) => `<span class="hq-chip">${UI.esc(x.name)}</span>`).join('')}</div>` : `<span class="hq-muted">${empty}</span>`;
-    document.getElementById('platforms').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Platform</th><th>Plugin</th><th>Agents with it</th><th>Roles that need it</th><th>Status</th><th></th></tr></thead><tbody>${this.list.map((s) => `
+    document.getElementById('platforms').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Plugin</th><th>Get it</th><th>Agents with it</th><th>Roles that use it</th><th>Status</th><th></th></tr></thead><tbody>${this.list.map((s) => `
       <tr data-id="${UI.esc(s.id)}">
         <td><div class="hq-who">${IconField.img(s.icon)}<div><b>${UI.esc(s.name)}</b><small>${UI.esc(s.description || s.id)}</small></div></div></td>
         <td>${s.plugin ? UI.esc(s.plugin) : '<span class="hq-muted">–</span>'}</td>
@@ -2558,7 +2558,7 @@ const Platforms = {
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
-      : '<div class="hq-empty"><b>No platforms yet</b>Add where work happens: GitHub, Gmail, … Agents say which ones they have a plugin for.</div>';
+      : '<div class="hq-empty"><b>No plugins yet</b>Add what agents work with: GitHub, Gmail, … Agents say which ones they have.</div>';
   },
 
   edit(s) {
@@ -2572,7 +2572,7 @@ const Platforms = {
     IconField.preview('platform', f.icon.value);
     f.description.value = s ? s.description : '';
     f.active.checked = s ? s.active : true;
-    document.getElementById('platform-form-title').textContent = s ? `Edit ${s.name}` : 'New Platform';
+    document.getElementById('platform-form-title').textContent = s ? `Edit ${s.name}` : 'New Plugin';
     document.getElementById('platform-form-id').textContent = s ? `id: ${s.id}` : 'the id comes from the name';
     document.getElementById('platform-form-error').hidden = true;
     UI.open('modal-platform');
@@ -2608,7 +2608,7 @@ const Platforms = {
       const s = this.list.find((x) => x.id === b.closest('tr').dataset.id);
       if (!s) return;
       if (b.dataset.act === 'edit') return this.edit(s);
-      if (!await UI.confirm('Delete the platform?', `<b>${UI.esc(s.name)}</b> is removed from the list (roles and agents that had it keep the id until they are edited).`, 'Delete')) return;
+      if (!await UI.confirm('Delete the plugin?', `<b>${UI.esc(s.name)}</b> is removed from the list (roles and agents that had it keep the id until they are edited).`, 'Delete')) return;
       try { await UI.api('platform?id=' + encodeURIComponent(s.id), undefined, 'DELETE'); UI.toast(`${s.name} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
     this.load();
@@ -2717,7 +2717,7 @@ const Labels = {
 
 
 /* ============================================================
- * ACCESSES — what each role may use: tools + the platforms it needs (GET/POST/DELETE api/access)
+ * ACCESSES — what each role may use: its HQ tools (GET/POST/DELETE api/access); its plugins are on the Role
  * ============================================================ */
 
 const Accesses = {
@@ -2740,23 +2740,22 @@ const Accesses = {
   },
 
   paint() {
-    document.getElementById('access').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Role</th><th>Tools</th><th>Needs platforms</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((a) => `
+    document.getElementById('access').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Role</th><th>Tools</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((a) => `
       <tr data-id="${UI.esc(a.role)}">
         <td><b>${UI.esc(a.roleName)}</b>${a.roleExists ? '' : '<small>role deleted</small>'}<small>${UI.esc(a.note)}</small></td>
         <td><div class="hq-tags">${a.tools.map((t) => `<span class="hq-chip${this.STRONG.includes(t) ? ' warn' : ''}">${UI.esc(t)}</span>`).join('') || '<span class="hq-muted">basics only</span>'}</div></td>
-        <td><div class="hq-tags">${a.platforms.map((s) => PlatformBadge.html(s)).join('') || '<span class="hq-muted">–</span>'}</div></td>
         <td>${UI.when(a.updatedAt)}</td>
         <td class="hq-actions">
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
-      : '<div class="hq-empty"><b>No access yet</b>Every agent gets only the basics (list_roles, register, its own profile). Click New Access to give a role more.</div>';
+      : '<div class="hq-empty"><b>No access yet</b>Every agent gets only the basics (list_roles, register, login, its own profile). Click New Access to give a role more.</div>';
   },
 
   async edit(a) {
-    let roles = [], platforms = [];
-    try { [roles, platforms] = await Promise.all([UI.api('roles'), UI.api('platforms')]); } catch (err) { UI.toast(err.message, 'error'); return; }
+    let roles = [];
+    try { roles = await UI.api('roles'); } catch (err) { UI.toast(err.message, 'error'); return; }
     const form = document.getElementById('access-form');
     form.reset();
     const f = form.elements;
@@ -2786,8 +2785,6 @@ const Accesses = {
         sync(g);
       });
     });
-    document.getElementById('access-platforms').innerHTML = platforms.map((s) => box('platforms', s.id, s.name, s.plugin ? 'plugin: ' + s.plugin : s.description, a && a.platforms.includes(s.id))).join('')
-      || '<span class="hq-muted">No platforms yet: add them below (Platform).</span>';
     document.getElementById('access-form-title').textContent = a ? `Access of ${a.roleName}` : 'New Access';
     document.getElementById('access-form-error').hidden = true;
     UI.open('modal-access');
@@ -2802,7 +2799,7 @@ const Accesses = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      await UI.api('access', { role: form.elements.role.value || form.dataset.role, tools: picked('tools'), platforms: picked('platforms'), note: form.elements.note.value });
+      await UI.api('access', { role: form.elements.role.value || form.dataset.role, tools: picked('tools'), note: form.elements.note.value });
       UI.close('modal-access');
       UI.toast('Access saved');
       await this.load();
@@ -2996,7 +2993,7 @@ const Roles = {
       <tr data-id="${UI.esc(p.id)}">
         <td><b>${UI.esc(p.name)}</b><small><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code></small></td>
         <td>${UI.esc(p.role || '–')}<small>${UI.esc(p.description)}</small></td>
-        <td><div class="hq-tags">${p.skills.map((s) => `<span class="hq-chip">${UI.esc(s)}</span>`).join('') || '<span class="hq-muted">–</span>'}</div></td>
+        <td><div class="hq-tags">${p.skills.map((s) => `<span class="hq-chip">${UI.esc(s)}</span>`).join('') || '<span class="hq-muted">–</span>'}</div>${(p.plugins || []).length ? `<div class="hq-tags">${p.plugins.map((s) => PlatformBadge.html(s)).join('')}</div>` : ''}</td>
         <td>${p.active ? '<span class="hq-chip ok">active</span>' : '<span class="hq-chip draft">inactive</span>'}${p.single ? ' <span class="hq-chip" title="One active profile at a time">single</span>' : ''}</td>
         <td>${UI.when(p.updatedAt)}</td>
         <td class="hq-actions">
@@ -3009,7 +3006,9 @@ const Roles = {
         : '<div class="hq-empty"><b>No roles yet</b>Click New Role. Agents pick from this list when they enter HQ (list_roles → register).</div>');
   },
 
-  edit(p) {
+  async edit(p) {
+    let plugins = [];
+    try { plugins = await UI.api('platforms'); } catch (err) { UI.toast(err.message, 'error'); }
     const form = document.getElementById('role-form');
     form.reset();
     const f = form.elements;
@@ -3018,6 +3017,8 @@ const Roles = {
     f.skills.value = p ? p.skills.join(', ') : '';
     f.active.checked = p ? !!p.active : true;
     f.single.checked = p ? !!p.single : false;
+    document.getElementById('role-plugins').innerHTML = plugins.map((s) => `<label class="hq-check"><input type="checkbox" name="plugins" value="${UI.esc(s.id)}" ${p && (p.plugins || []).includes(s.id) ? 'checked' : ''}> <span><b>${UI.esc(s.name)}</b> <span class="hq-muted">${UI.esc(s.description || '')}</span></span></label>`).join('')
+      || '<span class="hq-muted">No plugins yet: add them below (Plugin).</span>';
     document.getElementById('role-form-title').textContent = p ? `Edit ${p.name}` : 'New Role';
     document.getElementById('role-form-id').textContent = p ? `id: ${p.id}` : 'HQ makes the id (RL-…)';
     document.getElementById('role-form-error').hidden = true;
@@ -3034,7 +3035,7 @@ const Roles = {
     try {
       const p = await UI.api('role', {
         id: f.id.value, name: f.name.value, role: f.role.value, description: f.description.value,
-        instructions: f.instructions.value, skills: f.skills.value, active: f.active.checked, single: f.single.checked,
+        instructions: f.instructions.value, skills: f.skills.value, active: f.active.checked, single: f.single.checked, plugins: [...document.querySelectorAll('#role-plugins input[name="plugins"]:checked')].map((x) => x.value),
       });
       UI.close('modal-role');
       UI.toast(`${p.name} saved`);

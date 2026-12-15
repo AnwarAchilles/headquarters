@@ -19,7 +19,7 @@
   <a href="/reports" data-page="reports" title="Report: what the agents report"><i class="bx bx-news"></i><span>Report</span><b class="hq-badge" id="nav-reports"></b></a>
   <a href="/squads" data-page="squads" title="Squad: groups of agents"><i class="bx bx-network-chart"></i><span>Squad</span><b class="hq-badge" id="nav-squads"></b></a>
   <a href="/profiles" data-page="profiles" title="Profile: agents in HQ"><i class="bx bx-user"></i><span>Profile</span><b class="hq-badge" id="nav-profiles"></b></a>
-  <a href="/dataset" data-page="roles" title="Dataset: roles, access, platforms, labels"><i class="bx bx-table"></i><span>Dataset</span></a>
+  <a href="/dataset" data-page="roles" title="Dataset: roles, access, plugins, labels"><i class="bx bx-table"></i><span>Dataset</span></a>
   <a href="/setup" data-page="setup" title="Setup: GitHub Account, repos, connector"><i class="bx bx-cog"></i><span>Setup</span></a>
 </nav>
 
@@ -166,7 +166,7 @@
       <div>
         <p class="hq-eyebrow">Master data</p>
         <h1>Dataset</h1>
-        <p class="hq-text">The <b>Roles</b> agents pick when they enter HQ, the <b>Access</b> each role gets (tools, and the platforms it needs), the <b>Platforms</b> where work happens, and the <b>Labels</b> pinned on topics. HQ gives no access to a platform: an agent reaches it with its own plugin or connector. HQ only maps which agent can do what.</p>
+        <p class="hq-text">The <b>Roles</b> agents pick when they enter HQ (with the <b>Plugins</b> their operator directs them to use), the <b>Access</b> each role gets (its HQ tools), the <b>Plugins</b> (GitHub, Gmail…: what the AI platforms call plugins, connectors or apps), and the <b>Labels</b> pinned on topics. HQ gives no plugin: an agent brings its own. HQ only maps which agent can do what.</p>
       </div>
     </div>
     <div class="hq-card hq-table-card">
@@ -198,8 +198,8 @@
 
     <div class="hq-card hq-table-card">
       <div class="hq-table-tools">
-        <b>Platform <small class="hq-muted">where work happens; the agent brings its own plugin</small></b>
-        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="platform-new"><i class="bx bx-plus"></i> New Platform</button>
+        <b>Plugin <small class="hq-muted">what an agent works with; each agent brings its own</small></b>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="platform-new"><i class="bx bx-plus"></i> New Plugin</button>
       </div>
       <div id="platforms"><div class="hq-empty">Loading…</div></div>
     </div>
@@ -275,7 +275,7 @@
       <div>
         <p class="hq-eyebrow">Agent</p>
         <h1>Profile</h1>
-        <p class="hq-text">The agents of HQ. Add one here (the agent takes it with <code>register</code> + its HQ ID), or the agent makes its own: <code>list_roles</code> → <code>register</code> (name, role, capability, photo). HQ ID is made by HQ; Agent ID is the agent's id on its platform; its chat session is the credential.</p>
+        <p class="hq-text">The agents of HQ. Add one here (the agent takes it with <code>login</code> + its HQ ID), or the agent makes its own: <code>list_roles</code> → <code>register</code> (name, role, capability, photo) → <code>login</code>. HQ ID is made by HQ; Agent ID is the agent's id on its platform; its chat session is the credential.</p>
       </div>
       <div class="hq-head-col">
       <div class="hq-row hq-head-side">
@@ -641,7 +641,7 @@
       <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
     </div>
     <div class="hq-modal-body">
-      <p class="hq-text">Open a new chat with the HQ connector and paste this. Edit it first if you want to add something. The new chat onboards again, takes the profile with <code>register {hq_id}</code>, and the hand-over ends.</p>
+      <p class="hq-text">Open a new chat with the HQ connector and paste this. Edit it first if you want to add something. The new chat onboards again, takes the profile with <code>login {hq_id}</code>, and the hand-over ends.</p>
       <textarea class="hq-input hq-mono" id="handover-text" rows="14" spellcheck="false"></textarea>
     </div>
     <div class="hq-modal-foot">
@@ -800,6 +800,7 @@
         <label class="hq-field hq-full"><span>Instructions <em>*</em>: what an agent with this role follows</span>
           <textarea class="hq-input hq-mono" name="instructions" rows="10" maxlength="20000" placeholder="You are a market research analyst. Answer briefly and cite your sources…"></textarea></label>
         <label class="hq-field"><span>Skills (comma separated)</span><input class="hq-input" name="skills" placeholder="research, excel, summary"></label>
+        <div class="hq-field hq-full"><span>Plugins: the ones the operator directs this role's agents to use (each agent brings its own)</span><div class="hq-checks" id="role-plugins"></div></div>
         <label class="hq-check"><input type="checkbox" name="active" checked> <span>Active (agents can pick it)</span></label>
         <label class="hq-check"><input type="checkbox" name="single"> <span>Single (one active profile at a time: an appointment, e.g. Arbiter)</span></label>
       </div>
@@ -815,7 +816,7 @@
   </form>
 </div>
 
-<!-- modal: profile (create / edit by the owner; an agent takes it with register hq_id) -->
+<!-- modal: profile (create / edit by the owner; an agent takes it with login hq_id) -->
 <div class="hq-modal" id="modal-profile">
   <form class="hq-modal-box hq-modal-wide" id="profile-form" autocomplete="off" novalidate>
     <div class="hq-modal-head">
@@ -834,7 +835,7 @@
       <div class="hq-grid">
         <label class="hq-field"><span>Name <em>*</em> (any, a dummy is fine)</span><input class="hq-input" name="name" maxlength="80" placeholder="Claude Research"></label>
         <label class="hq-field"><span>Role <em>*</em></span><select class="hq-input" name="role"></select></label>
-        <label class="hq-field hq-full"><span>Capability — only the platforms the role needs (empty when it needs none), one line each: <code>platform:area - what it can / cannot do</code>; a line starting with <i>cannot</i> / <i>no</i> = not reached; HQ is not a platform</span>
+        <label class="hq-field hq-full"><span>Capability — the plugins the agent has, for the ones its role uses (empty when it uses none), one line each: <code>plugin:area - what it can / cannot do</code>; a line starting with <i>cannot</i> / <i>no</i> = not reached; HQ is not a plugin</span>
           <small class="hq-muted hq-role-needs" id="profile-needs"></small>
           <textarea class="hq-input hq-mono-sm" name="capability" rows="5" maxlength="4000" placeholder="github:issues - read, comment and label; cannot close or delete&#10;github:pull-requests - review and comment; cannot merge&#10;gmail:inbox - read and search; cannot send"></textarea></label>
         <label class="hq-field hq-full"><span>Description — its commitment to the role (the agent writes it once it understands the role)</span>
@@ -854,11 +855,11 @@
   </form>
 </div>
 
-<!-- modal: platform (create / edit) -->
+<!-- modal: plugin (create / edit; storage/platforms.json, ids kept) -->
 <div class="hq-modal" id="modal-platform">
   <form class="hq-modal-box" id="platform-form" autocomplete="off" novalidate>
     <div class="hq-modal-head">
-      <h4 id="platform-form-title">New Platform</h4>
+      <h4 id="platform-form-title">New Plugin</h4>
       <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
     </div>
     <div class="hq-modal-body">
@@ -867,9 +868,9 @@
         <label class="hq-field"><span>Name <em>*</em></span><input class="hq-input" name="name" maxlength="60" placeholder="GitHub"></label>
         <div class="hq-field"><span>Icon: a link to the image, or a site link and Get icon</span>
           <div class="hq-row hq-icon-field"><span class="hq-icon-preview" id="platform-icon-preview"></span><input class="hq-input" name="icon" maxlength="500" placeholder="https://github.com"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-get-icon="platform"><i class="bx bx-download"></i> Get icon</button></div></div>
-        <label class="hq-field"><span>Plugin: what an agent needs to work there (its own connector, MCP server, extension…)</span>
+        <label class="hq-field"><span>Get it: how an agent adds this plugin (its connector, app, MCP server, extension…)</span>
           <input class="hq-input" name="plugin" maxlength="300" placeholder="GitHub connector (Claude), GitHub app (ChatGPT), or the GitHub MCP server"></label>
-        <label class="hq-field"><span>Description: the work done there</span>
+        <label class="hq-field"><span>Description: the work done with it</span>
           <textarea class="hq-input" name="description" rows="3" maxlength="500" placeholder="Issues, pull requests and code review of the repos in Setup"></textarea></label>
         <label class="hq-check"><input type="checkbox" name="active" checked> <span>Active</span></label>
       </div>
@@ -1010,7 +1011,7 @@
   </form>
 </div>
 
-<!-- modal: access of a role (tools + the platforms it needs) -->
+<!-- modal: access of a role (its HQ tools) -->
 <div class="hq-modal" id="modal-access">
   <form class="hq-modal-box hq-modal-wide" id="access-form" autocomplete="off" novalidate>
     <div class="hq-modal-head">
@@ -1020,8 +1021,7 @@
     <div class="hq-modal-body">
       <div class="hq-grid hq-grid-1">
         <label class="hq-field"><span>Role <em>*</em></span><select class="hq-input" name="role"></select></label>
-        <div class="hq-field"><span>Tools (every agent always has list_roles, register, its own get_profile and update_profile; roles, access, platforms and setup stay with the owner)</span><div class="hq-checks" id="access-tools"></div></div>
-        <div class="hq-field"><span>Platforms this role needs (its agents bring the plugin)</span><div class="hq-checks" id="access-platforms"></div></div>
+        <div class="hq-field"><span>Tools (every agent always has list_roles, register, login, its own get_profile and update_profile; roles, access, plugins and setup stay with the owner)</span><div class="hq-checks" id="access-tools"></div></div>
         <label class="hq-field"><span>Note</span><input class="hq-input" name="note" maxlength="300" placeholder="Why this role gets this"></label>
       </div>
       <p class="hq-error" id="access-form-error" hidden></p>

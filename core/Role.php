@@ -16,6 +16,7 @@ namespace Headquarters;
  *   skills        tags ["riset", "excel"]
  *   active        false = agents cannot register with it (kept in the dashboard)
  *   single        true = one active profile at a time holds it (an appointment, e.g. Arbiter); false = any number
+ *   plugins       the plugins (Plugin ids, storage/platforms.json) its operator directs its agents to use; once on its Access
  *   createdAt / updatedAt   ISO 8601
  */
 class Role
@@ -185,6 +186,8 @@ class Role
       'skills' => array_slice($skills, 0, 20),
       'active' => filter_var($p['active'] ?? true, FILTER_VALIDATE_BOOLEAN),
       'single' => filter_var($p['single'] ?? false, FILTER_VALIDATE_BOOLEAN),
+      // the plugins it uses; an older role still has them on its Access (read from there until the role is saved)
+      'plugins' => array_values(array_unique(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), (array) ($p['plugins'] ?? Access::legacyPlugins((string) ($p['id'] ?? ''), (string) ($p['slug'] ?? '')))), 'strlen'))),
       'createdAt' => (string) ($p['createdAt'] ?? ''),
       'updatedAt' => (string) ($p['updatedAt'] ?? ''),
     ];
@@ -209,6 +212,10 @@ class Role
     }
     if ($p['single'] && $old && count($held = Profile::holding($old['id'])) > 1) {
       $errors[] = 'Single: only one active profile may hold this role, and ' . count($held) . ' do now (' . implode(', ', array_map(fn($x) => "{$x['name']} ({$x['hqId']})", $held)) . '). Block the others or give them another role first.';
+    }
+    [, $unknown] = Platform::pick($p['plugins']);
+    if ($unknown) {
+      $errors[] = 'Unknown plugin: ' . implode(', ', $unknown) . '.';
     }
     if ($errors) {
       return [$p, $errors];

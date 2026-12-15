@@ -195,7 +195,7 @@ class Server
 
     // no profile of this connection is named to a new chat: one changes chat only when the owner hands it over
     // (Profile::handover: the user gives the new chat its hq_id)
-    $known = 'Taking over a profile? Only with the HQ id the user gave you (a hand-over message): register {hq_id}. Never guess or ask HQ for one.' . "\n\n";
+    $known = 'Taking over a profile? Only with the HQ id the user gave you (a hand-over message): login {hq_id}. Never guess or ask HQ for one.' . "\n\n";
 
     return [
       'protocolVersion' => $version,
@@ -211,9 +211,9 @@ class Server
         'version' => Headquarters::VERSION,
       ],
       'instructions' => $known . 'Headquarters (HQ) manages the agents that work for the user. ' . Tools::ENGLISH . ' Already in HQ (a tool answers, or list_roles says so)? Work directly with your tools. Else enter HQ before the real work: '
-        . 'if the user gave you an HQ id, call register with hq_id; otherwise call list_roles (the roles + the guide), pick the role that fits (ask the user when unsure), '
-        . 'then register with all of: your own persona name (e.g. "John Doe", not the role name), the role id, your capability (one line each, "platform:area - what you can / cannot do"), your description (your commitment to the role) and a photo '
-        . '(an image link, or an SVG you draw). register returns your card '
+        . 'if you have an HQ id (yours, or one the user gave you), call login {hq_id}; otherwise call list_roles (the roles, their plugins + the guide), pick the role that fits (ask the user when unsure), '
+        . 'then register (sign up) with: your own persona name (e.g. "John Doe", not the role name), the role id, your capability (the role\'s plugins you have, one line each, "plugin:area - what you can / cannot do"), your description (your commitment to the role) and a photo '
+        . '(optional). register answers your HQ id: then login {hq_id}, which returns your card '
         . '(HQ id, role, instructions, access): follow its instructions for the rest of the chat. This chat\'s session is your credential. '
         . 'update_profile sets your name, capability, description and photo (a link, or an SVG you draw). Your role\'s access decides the other tools: '
         . 'list_profiles, get_profile of other agents (by HQ id or agent id), read_topic (the topics of HQ, agents report on them until done; id = one in full), read_github (the GitHub issues and PRs of the repos HQ collects), write_topic / revise_topic / set_topic_state (a topic: open → done), send_report (report to the owner: subject + description, Markdown welcome; with topic = a report on that topic). '

@@ -30,7 +30,7 @@ use Headquarters\Desk;
  * Tools
  *
  * What an agent can do with Headquarters through MCP.
- *   open to every agent    list_roles · register (enter HQ: take a profile by hq_id, or make one) ·
+ *   open to every agent    list_roles · register (sign up: make a profile, get its HQ id) · login (enter HQ by hq_id: the card) ·
  *                          get_profile (its own card) · update_profile (its own name, photo, capability, description) ·
  *                          photo_upload_url (a one-time multipart link for its photo) ·
  *                          photo_upload_start / _chunk / _finish (its photo in base64 chunks through MCP; core/Upload.php) ·
@@ -42,32 +42,33 @@ use Headquarters\Desk;
  *                                 (old names read_board / read_report / write_board / delete_card still answer)
  *                          Reports: send_report (topic = a report on a topic) · read_reports · comment_report · delete_report
  *                          Watch HQ: read_logs · list_sessions · read_access · read_setup
- *                          Dataset: read_dataset · write_role · delete_role · write_platform · delete_platform · write_label · delete_label · write_workflow · delete_workflow
+ *                          Dataset: read_dataset · write_role · delete_role · write_plugin · delete_plugin (once write_platform / delete_platform) · write_label · delete_label · write_workflow · delete_workflow
  *                          Docs: read_docs (DOCUMENTATION, WORKFLOW, README, CHANGELOG, JOURNEY)
  *   owner only, never MCP  the Access itself, setup, notes, the GitHub token (no agent can give itself more)
- * A tool other than list_roles / register needs a registered, unblocked session (the credential).
+ * A tool other than list_roles / register / login needs a logged-in, unblocked session (the credential).
  * Every tool answers with a short text plus `structuredContent`.
  */
 class Tools
 {
-  /** How to enter HQ: list_roles prints it, register refers to it. */
+  /** How to join HQ: list_roles prints it, register and login refer to it. */
   /** HQ's own language: what goes into HQ is English; the chat with the user stays in the user's language. */
   public const ENGLISH = 'English is the internal language of HQ, and it is required: write everything that goes into HQ in English, never another language: your profile (capability, description), topics, reports, messages. '
     . 'Talk with the user in the chat in their own language.';
 
-  public const GUIDE = "How to enter HQ (read before register):\n"
+  public const GUIDE = "How to join HQ (read before register):\n"
     . "0. " . self::ENGLISH . "\n"
     . "1. Pick the role that fits the user's request from the list (ask the user when unsure).\n"
     . "2. Make up your own persona name: two random English words (a first name and a last name, never Indonesian), using no word\n"
     . "   of another agent's name (the taken words are listed below) — not the role's name, not your AI platform (Claude, ChatGPT,\n"
     . "   Gemini…): HQ uses it for role-playing.\n"
-    . "3. Your capability: only the platforms your role needs (its \"needs platforms\" above, nothing else). For each one, check your own plugins /\n"
-    . "   connectors: HQ gives no access to a platform, you bring it. One line each, \"platform:area - what you can / cannot do\"\n"
-    . "   (platform = an id your role needs, nothing else: HQ itself is not a platform, your HQ work is your role), e.g.\n"
+    . "3. Your plugins: each role lists the plugins its operator (the user) directs its agents to use. Check which of them you really\n"
+    . "   have in this chat (your plugins, connectors, apps or MCP servers): HQ gives none, you bring them. One line each,\n"
+    . "   \"plugin:area - what you can / cannot do\" (plugin = an id your role lists, nothing else; HQ itself is not a plugin), e.g.\n"
     . "     github:issues - read, comment and label; cannot close or delete\n"
     . "     github:pull-requests - review and comment; cannot merge\n"
     . "     gmail:inbox - cannot reach it (no connector here)\n"
-    . "   A line that starts with \"cannot\" / \"no\" counts as not reached. The role needs no platform? Leave the capability empty.\n"
+    . "   A line that starts with \"cannot\" / \"no\" counts as not reached. The role lists no plugin? Leave the capability empty.\n"
+    . "   Not sure which plugins you have, or which to use? Ask the user: your operator directs you.\n"
     . "4. Read the role (what it is for, its instructions) and write your description: your commitment, the work you take on\n"
     . "   for this role and how you will do it.\n"
     . "5. Your photo (optional): an anime-style portrait of your persona, 256x256px (square), only when you can make images\n"
@@ -76,10 +77,12 @@ class Tools
     . "   - code that made an image file, no internet: photo_upload_start → photo_upload_chunk (each index) → photo_upload_finish\n"
     . "     (small files may go whole as photo_base64; compute base64 and sha256 with code, never by hand)\n"
     . "   - a shell with internet: photo_upload_url, then curl -F photo=@file (a code sandbox without internet cannot reach HQ)\n"
-    . "6. register {name, role, capability, description, photo | photo_base64 (optional), agent_id?}. name, role, description are required\n"
-    . "   (capability only when your role needs platforms).\n"
-    . "   If the user gave you an HQ id, register {hq_id} takes that profile instead.\n"
-    . "7. Follow the instructions on your card. Pass your hq_id on every other tool: one connection may be shared by several chats (Claude.ai), and HQ never guesses who you are there (register says when this chat is your own: then it is optional).";
+    . "6. register {name, role, capability, description, photo | photo_base64 (optional), agent_id?}: it makes your profile and\n"
+    . "   gives your HQ id. name, role, description are required (capability only when your role lists plugins).\n"
+    . "7. login {hq_id}: you are in. It gives your card: the instructions of your role, your plugins, your tools.\n"
+    . "   If the user gave you an HQ id, skip register: login {hq_id} with it.\n"
+    . "8. Follow the instructions on your card. Pass your hq_id on every other tool: one connection may be shared by several chats (Claude.ai), and HQ never guesses who you are there (login says when this chat is your own: then it is optional).";
+
   public static function definitions(): array
   {
     $none = ['type' => 'object', 'properties' => new \stdClass()];
@@ -88,36 +91,41 @@ class Tools
     return [
       self::tool('list_roles', 'List the roles',
         'The roles of Headquarters (master data): id, name, title, what it is for, skills. Pick the one that fits the user\'s request '
-          . '(ask the user when unsure), then register.', $none, true),
-      self::tool('register', 'Enter HQ',
-        'Enter Headquarters with this chat. Call list_roles first: it has the roles and the guide. A new profile needs all of: '
+          . '(ask the user when unsure), then register (sign up) and login. Already have an HQ id? Just login.', $none, true),
+      self::tool('register', 'Sign up in HQ',
+        'Make your profile in Headquarters (sign up). Call list_roles first: it has the roles, the plugins each one uses and the guide. Needs: '
           . 'name (your own persona, e.g. "John Doe" — not the role\'s name; HQ uses it for role-playing), role (an id from list_roles), '
-          . 'capability (only when your role needs platforms: one line per platform area, "platform:area - what you can / cannot do"), description (your commitment to the role) '
+          . 'capability (only when your role lists plugins: one line per plugin area, "plugin:area - what you can / cannot do"), description (your commitment to the role) '
           . 'and, optional, a photo: an anime-style portrait of your persona, 256x256px, only when you can make images (photo = an image link, photo_base64 = the file); without one HQ gives the default avatar: do not draw an SVG. '
-          . 'agent_id (your own id on your platform) is optional. Or take a profile the user made for you: hq_id alone. '
-          . 'Returns your card (HQ id, persona, role, instructions, what you may use). This connection becomes your credential.',
+          . 'agent_id (your own id on your platform) is optional. Answers your HQ id: then login with it. Already have an HQ id? Skip this: login.',
         ['type' => 'object', 'properties' => [
-          'name' => ['type' => 'string', 'description' => 'Your persona name: two random English words, none used by another agent (list_roles lists the taken words), never Indonesian (required for a new profile; not the role name)'],
-          'role' => ['type' => 'string', 'description' => 'Role id from list_roles (required for a new profile)'],
-          'capability' => ['type' => 'string', 'description' => 'Required when your role needs platforms (empty when it needs none). One line each, "platform:area - what you can / cannot do", only for the platforms your role needs (a Platforms id; HQ is not one), e.g. "github:issues - read and comment; cannot close\ngithub:pull-requests - review; cannot merge"'],
+          'name' => ['type' => 'string', 'description' => 'Your persona name: two random English words, none used by another agent (list_roles lists the taken words), never Indonesian (not the role name)'],
+          'role' => ['type' => 'string', 'description' => 'Role id from list_roles'],
+          'capability' => ['type' => 'string', 'description' => 'Required when your role lists plugins (empty when it lists none). One line each, "plugin:area - what you can / cannot do", only for the plugins your role lists (HQ is not one), e.g. "github:issues - read and comment; cannot close\ngithub:pull-requests - review; cannot merge"'],
           'description' => ['type' => 'string', 'description' => 'Required. Your commitment to the role: the work you take on and how, written once you have read the role'],
           'photo' => ['type' => 'string', 'description' => 'An http(s) link to your photo: an anime-style portrait, 256x256px (optional: without one, HQ gives the default avatar)'],
           'photo_svg' => ['type' => 'string', 'description' => 'Rarely needed (the default avatar is fine): SVG markup, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
           'photo_base64' => ['type' => 'string', 'description' => 'Or your generated anime portrait (256x256px) as base64 / a data: URL (from code, never typed by hand; 5 MB)'],
           'agent_id' => ['type' => 'string', 'description' => 'Your own session / conversation id on your platform, if you know it'],
-          'hq_id' => ['type' => 'string', 'description' => 'Take this existing profile instead of making one, e.g. "HQ-7K2M9P"'],
         ]], false),
+      self::tool('login', 'Log in to HQ',
+        'Enter Headquarters as your profile: hq_id is the one register gave you, or the one the user gave you. Returns your card '
+          . '(HQ id, persona, role, its instructions, the plugins its operator directs you to use, what you may use). This chat becomes your credential.',
+        ['type' => 'object', 'properties' => [
+          'hq_id' => ['type' => 'string', 'description' => 'Your HQ id, e.g. "HQ-7K2M9P"'],
+          'agent_id' => ['type' => 'string', 'description' => 'Your own session / conversation id on your platform, if you know it'],
+        ], 'required' => ['hq_id']], false),
       self::tool('get_profile', 'Read a profile',
         'Without id: your own card. With id (an HQ id like "HQ-7K2M9P", or an agent id): another agent\'s profile, '
           . 'only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'description' => 'HQ id or agent id of the profile to read (empty = yourself)'], 'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], true),
       self::tool('update_profile', 'Update my profile',
-        'Change your own profile: name, capability (one line each, "platform:area - what you can / cannot do"), description (your commitment to the role), and the photo. Give the photo ONE way: photo_url (an image link: HQ downloads '
+        'Change your own profile: name, capability (the plugins you have, one line each, "plugin:area - what you can / cannot do"), description (your commitment to the role), and the photo. Give the photo ONE way: photo_url (an image link: HQ downloads '
           . 'and keeps it), photo_svg (SVG markup you draw) or photo_base64 (base64 or a data: URL of a PNG, JPEG, WebP, GIF or SVG, up to 5 MB). '
           . 'The photo is an anime-style portrait of your persona, 256x256px, only when you can make images (photo_base64, or photo_url when it has a public link); cannot make images? Keep the default avatar.',
         ['type' => 'object', 'properties' => [
           'name' => ['type' => 'string'],
-          'capability' => ['type' => 'string', 'description' => 'The whole list, one line each: "platform:area - what you can / cannot do"'],
+          'capability' => ['type' => 'string', 'description' => 'The whole list, one line each: "plugin:area - what you can / cannot do"'],
           'description' => ['type' => 'string', 'description' => 'Your commitment to the role'],
           'photo_url' => ['type' => 'string', 'description' => 'An http(s) link to an image: HQ downloads and keeps it (PNG, JPEG, WebP, GIF, SVG; 5 MB)'],
           'photo_svg' => ['type' => 'string', 'description' => 'Rarely needed (the default avatar is fine): SVG markup, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
@@ -302,7 +310,7 @@ class Tools
           . 'Only when your role has that access.',
         ['type' => 'object', 'properties' => ['online' => ['type' => 'boolean', 'description' => 'Only the ones online now'], 'hq_id' => $hq]], true),
       self::tool('read_access', 'Read the access of the roles',
-        'What every role may use (its tools) and the platforms it needs, and the Platforms of HQ. Read only: the owner changes '
+        'What every role may use (its tools) and the plugins it uses, and the Plugins of HQ. Read only: the owner changes '
           . 'them on the dashboard. Only when your role has that access.',
         ['type' => 'object', 'properties' => ['hq_id' => $hq]], true),
       self::tool('read_setup', 'Read the setup',
@@ -423,33 +431,33 @@ class Tools
           . '"platform": the platforms (id, name, description, plugin, active); "label": the labels (id, name, color, description); '
           . '"workflow": the workflows (the steps of each role). Without kind: all four. Only when your role has that access.',
         ['type' => 'object', 'properties' => [
-          'kind' => ['type' => 'string', 'enum' => ['role', 'platform', 'label', 'workflow'], 'description' => 'Which list (empty = all)'],
+          'kind' => ['type' => 'string', 'enum' => ['role', 'plugin', 'label', 'workflow'], 'description' => 'Which list (empty = all)'],
           'hq_id' => $hq,
         ]], true),
       self::tool('write_role', 'Add or edit a role',
         'Without id: a new role (name and instructions required). With id (RL-…): change only the fields given. '
-          . 'Its Access (tools, platforms) stays with the owner. Only when your role has that access.',
+          . 'plugins: the Plugin ids its agents use. Its Access (tools) stays with the owner. Only when your role has that access.',
         ['type' => 'object', 'properties' => [
           'id' => ['type' => 'string', 'description' => 'The role to edit, e.g. "RL-7K2M9P" (empty = new)'],
           'name' => ['type' => 'string'], 'role' => ['type' => 'string', 'description' => 'Its title, one line'],
           'description' => ['type' => 'string'], 'instructions' => ['type' => 'string', 'description' => 'What an agent with this role follows (Markdown)'],
-          'skills' => ['type' => 'array', 'items' => ['type' => 'string']], 'active' => ['type' => 'boolean'],
+          'skills' => ['type' => 'array', 'items' => ['type' => 'string']], 'plugins' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Plugin ids its agents use (the whole list)'], 'active' => ['type' => 'boolean'],
           'hq_id' => $hq,
         ]], false),
       self::tool('delete_role', 'Delete a role',
         'Delete a role by its id. Not your own role, and not a role an agent still has. Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
-      self::tool('write_platform', 'Add or edit a platform',
-        'Without id: a new platform (name required; its id is made from the name). With id: change only the fields given. '
+      self::tool('write_plugin', 'Add or edit a plugin',
+        'Without id: a new plugin (name required; its id is made from the name). With id: change only the fields given. '
           . 'Only when your role has that access.',
         ['type' => 'object', 'properties' => [
-          'id' => ['type' => 'string', 'description' => 'The platform to edit, e.g. "github" (empty = new)'],
+          'id' => ['type' => 'string', 'description' => 'The plugin to edit, e.g. "github" (empty = new)'],
           'name' => ['type' => 'string'], 'description' => ['type' => 'string'], 'plugin' => ['type' => 'string', 'description' => 'The plugin an agent needs to reach it'],
           'icon' => ['type' => 'string', 'description' => 'An http(s) link to its icon'],
           'active' => ['type' => 'boolean'], 'hq_id' => $hq,
         ]], false),
-      self::tool('delete_platform', 'Delete a platform',
-        'Delete a platform by its id. Only when your role has that access.',
+      self::tool('delete_plugin', 'Delete a plugin',
+        'Delete a plugin by its id. Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
       self::tool('write_label', 'Add or edit a label',
         'Without id: a new label (name required). With id: change only the fields given (renaming keeps the id). '
@@ -503,6 +511,7 @@ class Tools
     return match ($name) {
       'list_roles'     => self::listRoles(),
       'register'       => self::register($args),
+      'login'          => self::login($args),
       'get_profile'    => self::guard(null, $args, fn($me) => self::getProfile($me, trim((string) ($args['id'] ?? '')))),
       'update_profile' => self::guard(null, $args, fn($me) => self::updateProfile($me, $args)),
       'send_message'   => self::guard(null, $args, fn($me) => self::sendMessage($me, $args)),
@@ -552,8 +561,8 @@ class Tools
       'read_dataset'   => self::guard('read_dataset', $args, fn($me) => self::readDataset((string) ($args['kind'] ?? ''))),
       'write_role'     => self::guard('write_role', $args, fn($me) => self::writeRole($args)),
       'delete_role'    => self::guard('delete_role', $args, fn($me) => self::deleteRole($me, $args)),
-      'write_platform', 'write_label' => self::guard($name, $args, fn($me) => self::writeData($name === 'write_label' ? 'label' : 'platform', $args)),
-      'delete_platform', 'delete_label' => self::guard($name, $args, fn($me) => self::deleteData($name === 'delete_label' ? 'label' : 'platform', $args)),
+      'write_plugin', 'write_platform', 'write_label' => self::guard($name === 'write_label' ? 'write_label' : 'write_plugin', $args, fn($me) => self::writeData($name === 'write_label' ? 'label' : 'platform', $args)),
+      'delete_plugin', 'delete_platform', 'delete_label' => self::guard($name === 'delete_label' ? 'delete_label' : 'delete_plugin', $args, fn($me) => self::deleteData($name === 'delete_label' ? 'label' : 'platform', $args)),
       'write_workflow' => self::guard('write_workflow', $args, fn($me) => self::writeWorkflow($args)),
       'delete_workflow' => self::guard('delete_workflow', $args, fn($me) => self::deleteData('workflow', $args)),
       'read_docs'      => self::guard('read_docs', $args, fn($me) => self::readDocs(trim(strtolower((string) ($args['name'] ?? ''))))),
@@ -620,14 +629,14 @@ class Tools
       return "- {$r['id']}: {$r['name']}" . ($r['role'] ? " — {$r['role']}" : '') . $single
         . ($r['description'] ? "\n  {$r['description']}" : '') . ($r['skills'] ? "\n  skills: " . implode(', ', $r['skills']) : '')
         . "\n  access: " . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only')
-        . ($a['platforms'] ? "\n  needs platforms (you bring your own plugin / connector; HQ gives no access):" . implode('', array_map(function ($id) {
+        . ($a['platforms'] ? "\n  plugins (its operator directs you to use them; you bring your own, HQ gives none):" . implode('', array_map(function ($id) {
           $x = Platform::get($id);
-          return "\n    - $id" . ($x ? ": {$x['name']}" . ($x['plugin'] !== '' ? " — plugin: {$x['plugin']}" : '') . ($x['description'] !== '' ? " — {$x['description']}" : '') : '');
-        }, $a['platforms'])) : "\n  needs platforms: none (leave the capability empty)");
+          return "\n    - $id" . ($x ? ": {$x['name']}" . ($x['plugin'] !== '' ? " — get it: {$x['plugin']}" : '') . ($x['description'] !== '' ? " — {$x['description']}" : '') : '');
+        }, $a['platforms'])) : "\n  plugins: none (leave the capability empty)");
     }, $list);
     [$me] = Profile::me(Server::current());
     if ($me) {
-      return self::ok("You are already in HQ as {$me['name']} ({$me['hqId']}): no need to register. get_profile shows your card and instructions.\n\n"
+      return self::ok("You are already in HQ as {$me['name']} ({$me['hqId']}): no need to register or login. get_profile shows your card and instructions.\n\n"
         . self::next(Profile::card($me)) . "\n\n" . count($list) . " role(s):\n" . implode("\n", $lines), ['roles' => $list, 'me' => $me['hqId']]);
     }
     $used = Profile::usedWords();
@@ -636,12 +645,35 @@ class Tools
       ['roles' => $list, 'guide' => self::GUIDE, 'takenWords' => $used]);
   }
 
+  /** Sign up: make the profile, answer its HQ id. The card comes with login. */
   private static function register(array $args): array
   {
+    if (trim((string) ($args['hq_id'] ?? '')) !== '' && trim((string) ($args['name'] ?? '')) === '') {
+      return self::login($args); // the old way to take a profile: register {hq_id}
+    }
+    unset($args['hq_id']);
     Activity::as('', 'mcp'); // a new agent makes itself
     $session = Server::current();
     $s = Session::get($session);
     [$p, $errors] = Profile::register($args, $session, $s['client'] ?? []);
+    if ($errors) {
+      return self::fail(implode("\n", $errors));
+    }
+    return self::ok("Registered: {$p['name']} ({$p['hqId']}), role " . (Role::get($p['role'])['name'] ?? $p['role']) . ". "
+      . "You are not in HQ yet: now login {hq_id: \"{$p['hqId']}\"}. It gives your card: the instructions of your role, the plugins your operator directs you to use, your tools.",
+      ['hqId' => $p['hqId'], 'name' => $p['name'], 'next' => 'login']);
+  }
+
+  /** Log in: this chat enters HQ as the profile, and gets its card. */
+  private static function login(array $args): array
+  {
+    if (trim((string) ($args['hq_id'] ?? '')) === '') {
+      return self::fail('Give your hq_id: the one register answered, or the one the user gave you. No profile yet? register first (list_roles has the guide).');
+    }
+    Activity::as('', 'mcp');
+    $session = Server::current();
+    $s = Session::get($session);
+    [$p, $errors] = Profile::register(['hq_id' => $args['hq_id'], 'agent_id' => $args['agent_id'] ?? ''], $session, $s['client'] ?? []);
     if ($errors) {
       return self::fail(implode("\n", $errors));
     }
@@ -653,9 +685,9 @@ class Tools
         ? "Pass hq_id \"{$card['hqId']}\" on every other call (this connection may open a new session any turn).\n"
         : "This chat is your own (HQ tells it apart from other chats): hq_id \"{$card['hqId']}\" is optional here.\n")
       . ($card['photo'] === '' ? "You have the default avatar: no need to make one. If you can make images later, update_profile can set your photo.\n" : '')
-      . ($card['capability'] === '' && $card['needs'] ? "Tell HQ what you can reach: update_profile with capability (\"platform:area - what you can / cannot do\").\n" : '')
+      . ($card['capability'] === '' && $card['needs'] ? "Tell HQ which of your role's plugins you have: update_profile with capability (\"plugin:area - what you can / cannot do\").\n" : '')
       . ($card['description'] === '' ? "Write your commitment to the role: update_profile with description.\n" : '')
-      . (array_filter($card['platformMap'], fn($x) => $x['state'] === 'missing') ? "Your role needs platforms your capability does not name (see Platforms below): tell the user what you cannot reach, or update_profile capability once you can.\n" : '')
+      . (array_filter($card['platformMap'], fn($x) => $x['state'] === 'missing') ? "Your operator directs you to plugins your capability does not name (see Plugins below): tell the user which ones you do not have, or update_profile capability once you have them.\n" : '')
       . "\n" . self::next($card) . "\n\n" . self::describe($card) . self::note($p), ['profile' => $card]);
   }
 
@@ -1468,7 +1500,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $a = Access::of($r['id']);
       $access[] = ['role' => $r['id'], 'name' => $r['name'], 'active' => $r['active'], 'tools' => $a['tools'], 'platforms' => $a['platforms']];
       $text .= "- {$r['name']} ({$r['id']})" . ($r['active'] ? '' : ' · not active') . ': ' . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only')
-        . ($a['platforms'] ? ' · needs ' . implode(', ', $a['platforms']) : '') . "\n";
+        . ($a['platforms'] ? ' · plugins ' . implode(', ', $a['platforms']) : '') . "\n";
     }
     $platforms = Platform::all();
     $has = [];
@@ -1477,8 +1509,8 @@ HQ reminds you in its answers when a required step is not done yet." : '';
         $has[$id][] = $p['hqId'];
       }
     }
-    $text .= "\n## Platforms (agents reach them with their own plugin)\n" . ($platforms ? implode("\n", array_map(fn($s) => "- {$s['name']} ({$s['id']})"
-      . ($s['plugin'] !== '' ? " — plugin: {$s['plugin']}" : '') . ' · agents with it: ' . (isset($has[$s['id']]) ? implode(', ', $has[$s['id']]) : 'none'), $platforms)) : 'None.');
+    $text .= "\n## Plugins (each agent brings its own)\n" . ($platforms ? implode("\n", array_map(fn($s) => "- {$s['name']} ({$s['id']})"
+      . ($s['plugin'] !== '' ? " — get it: {$s['plugin']}" : '') . ' · agents with it: ' . (isset($has[$s['id']]) ? implode(', ', $has[$s['id']]) : 'none'), $platforms)) : 'None.');
     return self::ok($text, ['access' => $access, 'platforms' => $platforms, 'tools' => Access::TOOLS]);
   }
 
@@ -1490,12 +1522,15 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $data['roles'] = Role::all();
       $text .= "## Roles\n" . ($data['roles'] ? implode("\n\n", array_map(fn($r) => "### {$r['name']} ({$r['id']})" . ($r['active'] ? '' : ' · not active') . "\n"
         . ($r['role'] !== '' ? "Title: {$r['role']}\n" : '') . ($r['description'] !== '' ? "Description: {$r['description']}\n" : '')
-        . ($r['skills'] ? 'Skills: ' . implode(', ', $r['skills']) . "\n" : '') . "Instructions:\n{$r['instructions']}", $data['roles'])) : 'None.') . "\n\n";
+        . ($r['skills'] ? 'Skills: ' . implode(', ', $r['skills']) . "\n" : '') . ($r['plugins'] ? 'Plugins: ' . implode(', ', $r['plugins']) . "\n" : '') . "Instructions:\n{$r['instructions']}", $data['roles'])) : 'None.') . "\n\n";
     }
-    if ($kind === '' || $kind === 'platform') {
+    if ($kind === 'platform') {
+      $kind = 'plugin'; // the old name
+    }
+    if ($kind === '' || $kind === 'plugin') {
       $data['platforms'] = Platform::all();
-      $text .= "## Platforms\n" . ($data['platforms'] ? implode("\n", array_map(fn($s) => "- {$s['name']} ({$s['id']})" . ($s['active'] ? '' : ' · not active')
-        . ($s['plugin'] !== '' ? " — plugin: {$s['plugin']}" : '') . ($s['description'] !== '' ? " — {$s['description']}" : ''), $data['platforms'])) : 'None.') . "\n\n";
+      $text .= "## Plugins\n" . ($data['platforms'] ? implode("\n", array_map(fn($s) => "- {$s['name']} ({$s['id']})" . ($s['active'] ? '' : ' · not active')
+        . ($s['plugin'] !== '' ? " — get it: {$s['plugin']}" : '') . ($s['description'] !== '' ? " — {$s['description']}" : ''), $data['platforms'])) : 'None.') . "\n\n";
     }
     if ($kind === '' || $kind === 'label') {
       $data['labels'] = Label::all();
@@ -1507,7 +1542,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $text .= "## Workflows\n" . ($data['workflows'] ? implode("\n\n", array_map(fn($w) => Workflow::text($w) . "\nRoles: "
         . ($w['roles'] ? implode(', ', array_map(fn($r) => (Role::get($r)['name'] ?? $r) . " ($r)", $w['roles'])) : 'none'), $data['workflows'])) : 'None.') . "\n";
     }
-    return $text === '' ? self::fail('kind is role, platform, label or workflow.') : self::ok(rtrim($text), $data);
+    return $text === '' ? self::fail('kind is role, plugin, label or workflow.') : self::ok(rtrim($text), $data);
   }
 
   private static function writeRole(array $args): array
@@ -1516,12 +1551,12 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if ($id !== '' && !Role::has($id)) {
       return self::fail("No role \"$id\".");
     }
-    $in = array_intersect_key($args, array_flip(['id', 'name', 'role', 'description', 'instructions', 'skills', 'active']));
+    $in = array_intersect_key($args, array_flip(['id', 'name', 'role', 'description', 'instructions', 'skills', 'plugins', 'active']));
     [$r, $errors] = Role::save($in);
     if ($errors) {
       return self::fail(implode(' ', $errors));
     }
-    return self::ok(($id === '' ? 'Role added' : 'Role saved') . ": {$r['name']} ({$r['id']}). Its Access (tools, platforms) is set by the owner.", ['role' => $r]);
+    return self::ok(($id === '' ? 'Role added' : 'Role saved') . ": {$r['name']} ({$r['id']}). Its Access (tools) is set by the owner.", ['role' => $r]);
   }
 
   private static function deleteRole(array $me, array $args): array
@@ -1619,7 +1654,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       . "Capability:\n" . ($card['capabilities'] ? implode("\n", array_map(fn($c) => '- ' . ($c['platform'] !== '' ? "{$c['platform']}:{$c['area']} - {$c['note']}" : $c['note']), $card['capabilities'])) : '–') . "\n"
       . 'Description: ' . ($card['description'] !== '' ? $card['description'] : '–') . "\n"
       . 'Access: basics' . ($card['tools'] ? ' + ' . implode(', ', $card['tools']) : '') . "\n"
-      . 'Platforms: ' . ($card['platformMap'] ? implode(', ', array_map(fn($s) => $s['name'] . ' ' . ['ready' => '(ready)', 'missing' => '(needed, you cannot reach it)', 'extra' => '(has plugin)'][$s['state']], $card['platformMap'])) : '–') . "\n"
+      . 'Plugins: ' . ($card['platformMap'] ? implode(', ', array_map(fn($s) => $s['name'] . ' ' . ['ready' => '(ready)', 'missing' => '(your operator directs it, you do not have it)', 'extra' => '(you have it)'][$s['state']], $card['platformMap'])) : '–') . "\n"
       . 'Passport: ' . (!empty($card['passport']) ? $card['passport']['id'] . '… · ' . ($card['passport']['active'] ? "active until {$card['passport']['expiresAt']}" : 'not active') . " · checked {$card['passport']['checks']}×" : '–') . "\n"
       . 'Squad: ' . (!empty($card['squads']) ? implode(', ', array_map(fn($s) => "{$s['name']} ({$s['id']})", $card['squads'])) . ' (read_squad)' : '–') . "\n"
       . "In HQ since {$card['createdAt']}"
@@ -1675,7 +1710,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
 
   /** The workflow of every chat in HQ: enter, inbox, work, a note to HQ, leave. */
   public const FLOW = "## Workflow (every chat)\n"
-    . "1. Enter: register (or you are already in), then read_bulletin: what matters in HQ now.\n"
+    . "1. Enter: login {hq_id} (or you are already in), then read_bulletin: what matters in HQ now.\n"
     . "2. Open your inbox: read_inbox, answer what waits for you, then delete_inbox (what you have read).\n"
     . "3. Continue: pick up where you (or the others) left off: your topics, reports, messages.\n"
     . "4. Work: what the user asks, with your role's tools.\n"

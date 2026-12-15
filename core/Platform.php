@@ -5,9 +5,10 @@ namespace Headquarters;
 /**
  * Platform
  *
- * Master data (Dataset page): the outside platforms work may happen on, e.g. "github", "gmail". HQ gives no access to
- * them: an agent reaches a platform through its OWN plugin / connector. Platforms only map who can do what:
- *   - a role NEEDS platforms (Access: role → platforms)
+ * The Plugins (Dataset page; once named Platforms, the class and file keep the old name): what an agent works with, e.g.
+ * "github", "gmail": what the AI platforms call plugins, connectors or apps. HQ gives none: an agent brings its OWN.
+ * They only map who can do what:
+ *   - a role USES plugins (Role.plugins: the ones its operator directs its agents to use; once on its Access)
  *   - an agent HAS the plugins it declares (Profile.platforms, set by the agent at register / update_profile)
  *   - its card shows each platform as ready (needed + has), missing (needed, no plugin) or extra (has, not needed)
  * Stored in storage/platforms.json (the old storage/scopes.json is moved once):
@@ -125,9 +126,9 @@ class Platform
     $s = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['name', 'description', 'plugin', 'icon', 'active']))));
     $errors = [];
     if ($s['name'] === '' || $s['id'] === '') {
-      $errors[] = 'The platform name is required (letters or digits), e.g. GitHub.';
+      $errors[] = 'The plugin name is required (letters or digits), e.g. GitHub.';
     } elseif ($index === null && self::get($s['id'])) {
-      $errors[] = "The platform \"{$s['id']}\" is already there.";
+      $errors[] = "The plugin \"{$s['id']}\" is already there.";
     }
     if ($errors) {
       return [null, $errors];

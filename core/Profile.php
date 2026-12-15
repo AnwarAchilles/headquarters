@@ -225,7 +225,7 @@ class Profile
   }
 
   /**
-   * Free to take with register {hq_id}: a profile the owner made that no chat used yet, or one the owner handed over
+   * Free to take with login {hq_id}: a profile the owner made that no chat used yet, or one the owner handed over
    * (Profile::handover puts it back to that state). Any other profile is held: only its own chat uses it.
    */
   public static function available(array $p): bool
@@ -278,7 +278,7 @@ class Profile
     $hqId = trim($hqId);
     if ($hqId === '' && ($here = self::of($session)) && (self::shared($session) || count($here) > 1)) {
       return [null, 'Pass hq_id (your HQ id, on your card) on every call: ' . (self::shared($session) ? 'this connection is shared by several chats' : 'several agents use this connection')
-        . ', so HQ cannot tell who you are without it. Not in HQ yet? call list_roles, then register as a new agent (or register {hq_id} with the id the user gave you in a hand-over).'];
+        . ', so HQ cannot tell who you are without it. Not in HQ yet? login {hq_id} with your HQ id; no profile yet: list_roles, register, then login.'];
     }
     if ($hqId !== '') {
       $p = self::get($hqId);
@@ -286,7 +286,7 @@ class Profile
         return [null, "{$p['hqId']} ({$p['name']}) is held by another chat: one profile, one chat. Use your own profile; if the user wants this chat to take it over, they press Hand-over on its Profile card first."];
       }
       if (!$p || !in_array($session, $p['sessions'], true) || !self::holds($p, $session)) {
-        return [null, "$hqId has not entered HQ through this connection: call register with hq_id \"$hqId\" first."];
+        return [null, "$hqId has not entered HQ through this connection: login {hq_id: \"$hqId\"} first."];
       }
       return [self::claim($p), ''];
     }
@@ -298,7 +298,7 @@ class Profile
     if ($p) {
       return [self::claim($p), ''];
     }
-    return [null, 'This chat has not entered HQ yet: call list_roles (it explains how), then register. Taking over a profile? Only with the HQ id the user gave you (a hand-over): register {hq_id}.'];
+    return [null, 'This chat has not entered HQ yet: login {hq_id} with your HQ id. No profile yet: list_roles (it explains how), register, then login. Taking over a profile? Only with the HQ id the user gave you (a hand-over): login {hq_id}.'];
   }
 
   /** The picture of an agent without a photo (the dashboard shows it; MCP names it). */
@@ -445,7 +445,7 @@ class Profile
 
   /**
    * Hand-over (the owner, Profile page): the profile lets its chat go (Agent ID cleared, every session dropped: the old chat
-   * can no longer act as it) and waits for a new chat: register {hq_id} takes it and ends the hand-over. Returns the profile.
+   * can no longer act as it) and waits for a new chat: login {hq_id} takes it and ends the hand-over. Returns the profile.
    */
   public static function handover(string $id): ?array
   {
@@ -478,7 +478,7 @@ class Profile
     );
     return "You take over an agent of Headquarters (HQ), the owner's MCP server (" . Headquarters::url() . "/mcp).\n\n"
       . "1. Onboard again, from the start: call list_roles and read how HQ works.\n"
-      . "2. register {hq_id: \"{$p['hqId']}\"}: you become {$p['name']} (" . ($role['name'] ?? $p['role']) . "). Take this profile: never make a new one.\n"
+      . "2. login {hq_id: \"{$p['hqId']}\"}: you become {$p['name']} (" . ($role['name'] ?? $p['role']) . "). Take this profile: never make a new one.\n"
       . "3. Read your card (get_profile): play the persona, follow your role's instructions and your note.\n"
       . "4. read_inbox" . ($unread ? " ($unread unread)" : '') . ": what the other agents asked.\n"
       . "5. Then continue the work" . ($all ? ', starting from the last report of the previous chat (below)' : '') . ":\n"

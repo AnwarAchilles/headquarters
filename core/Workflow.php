@@ -204,7 +204,7 @@ class Workflow
       if (($l['profile'] ?? '') !== $hqId || ($l['method'] ?? '') !== 'tools/call' || !($l['ok'] ?? true)) {
         continue;
       }
-      if (($l['tool'] ?? '') === 'register') {
+      if (in_array($l['tool'] ?? '', ['register', 'login'], true)) {
         break;
       }
       $tools[$l['tool']] = true;
