@@ -3,6 +3,14 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## 1.1.1 — 2026-12-15
+
+### The HQ logo on every AI platform
+- MCP `initialize` names the logo: `serverInfo.icons` (512 and 192 px PNG, the SVG; absolute links under `/assets/brand/`, public) and `websiteUrl`. The version every platform shows is `serverInfo.version` = `Headquarters::VERSION`.
+- `/favicon.ico`, `/favicon.png` and `/apple-touch-icon.png` answer the logo as PNG, public before the login (platforms that take the icon from the domain). New files: `dist/assets/brand/headquarters-512.png`, `headquarters-192.png`, `favicon.png` (made from `headquarters.svg`).
+- The dashboard head and `manifest.json` list the PNG icons too.
+- A platform shows the new logo once it reads the server again (reconnect, or refresh the plugin).
+
 ## 1.1.0 — 2026-12-15
 
 ### register: role → commitment → plugins → capability

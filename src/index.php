@@ -18,6 +18,15 @@ if (rtrim($path, '/') === '/mcp') {
   $path = '/api/mcp';
 }
 
+// /favicon.ico, /favicon.png, /apple-touch-icon.png: the HQ logo, public (AI platforms show it for the plugin, by the domain)
+$favicon = ['/favicon.ico' => 'favicon.png', '/favicon.png' => 'favicon.png', '/apple-touch-icon.png' => 'headquarters-192.png'][$path] ?? '';
+if ($favicon !== '' && is_file(__DIR__ . '/assets/brand/' . $favicon)) {
+  header('Content-Type: image/png');
+  header('Cache-Control: public, max-age=86400');
+  readfile(__DIR__ . '/assets/brand/' . $favicon);
+  return;
+}
+
 // the logo, favicons and profile photos are public (login page, browsers, agents reading a card)
 if (PHP_SAPI === 'cli-server' && (str_starts_with($path, '/assets/brand/') || str_starts_with($path, '/assets/photos/')) && is_file(__DIR__ . $path)) {
   return false;

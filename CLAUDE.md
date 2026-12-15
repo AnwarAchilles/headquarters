@@ -25,6 +25,7 @@ storage/examples/     example roles (`php cast roles --examples`)
 ```
 
 ## Gotchas
+- Logo for AI platforms: Server::icons = serverInfo.icons (dist/assets/brand/headquarters-512.png, -192.png, .svg) + websiteUrl; src/index.php answers /favicon.ico, /favicon.png, /apple-touch-icon.png before Auth. The PNGs are made from headquarters.svg (no GD: headless Edge screenshot).
 - PWA: dist/manifest.json + dist/sw.js are static files in dist/ (not built from src); src/index.js App registers the worker and paints Setup → App. The worker caches nothing.
 - Cloudflare: cert.pem = one zone (shared with orphic). `setup` reads its zone (API, cached ~/.cloudflared/zones.json), parks other logins as cert-<zone>.pem, and is the only place that creates the tunnel + DNS record; `start` only runs them.
 - Crafter strips `<script>`, `</script>`, `<style>`, `<?php`, `<?=`, `?>` from shards: never write them in src (index.html is static, no PHP).

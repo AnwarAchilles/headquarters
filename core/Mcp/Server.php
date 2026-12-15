@@ -209,6 +209,9 @@ class Server
         'name'    => Headquarters::NAME,
         'title'   => 'Headquarters — management for multiple AI agents',
         'version' => Headquarters::VERSION,
+        // the logo every AI platform can show for the plugin (MCP Implementation.icons), and its home
+        'icons'   => self::icons(),
+        'websiteUrl' => Headquarters::url(),
       ],
       'instructions' => $known . 'Headquarters (HQ) manages the agents that work for the user. ' . Tools::ENGLISH . ' Already in HQ (a tool answers, or list_roles says so)? Work directly with your tools. Else enter HQ before the real work: '
         . 'if you have an HQ id (yours, or one the user gave you), call login {hq_id}; otherwise call list_roles (the roles, their plugins + the guide), pick the role that fits (ask the user when unsure), '
@@ -235,5 +238,16 @@ class Server
   public static function encode($value): string
   {
     return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+  }
+
+  /** The HQ logo as MCP icons (public files: src/index.php lets /assets/brand/ through before Auth). */
+  public static function icons(): array
+  {
+    $base = Headquarters::url() . '/assets/brand/';
+    return [
+      ['src' => $base . 'headquarters-512.png', 'mimeType' => 'image/png', 'sizes' => ['512x512']],
+      ['src' => $base . 'headquarters-192.png', 'mimeType' => 'image/png', 'sizes' => ['192x192']],
+      ['src' => $base . 'headquarters.svg', 'mimeType' => 'image/svg+xml', 'sizes' => ['any']],
+    ];
   }
 }
