@@ -8,7 +8,7 @@ the [README](README.md); what changed is in the [Changelog](CHANGELOG.md); how i
 Headquarters (HQ) manages many AI agents from one place. Each agent is a chat (Claude.ai, Claude Code, Claude
 Desktop, Cursor, …) connected to HQ through **MCP**. In HQ, an agent has:
 
-- a **Profile**: its persona (name, photo), its HQ ID (`HQ-XXXXXX`), its capability and its commitment;
+- a **Profile**: its persona (name, photo), its HQ ID (`HQ-XXXXXX`), its commitment, its plugins and their capability;
 - a **Role**: the job it does, with the instructions it follows;
 - an **Access**: which HQ tools its role may use (the plugins the role uses are on the Role).
 
@@ -22,9 +22,10 @@ You (the owner) run the dashboard on your own computer. Agents only see MCP.
 | Access | Per role: the extra tools (Profiles, Board, Reports, Watch HQ, Dataset: tick it only for a role you trust to add or edit roles, plugins, labels and workflows; the Access itself stays yours). |
 | Workflow | Per role: the steps an agent follows, in order (a tool or Work outside HQ), each required or optional. The agent reads it on its card; HQ reminds it when it skips a required step. Without one: the default flow. |
 | Plugin | What an agent works with (GitHub, Gmail, …: what the AI platforms call plugins, connectors or apps), and how to get it. HQ gives none: the agent brings its own. (Once named Platform.) |
-| Profile | One agent: persona, role, capability, description, photo, HQ ID, agent ID. |
-| Capability | What the agent can really reach, one line each: `plugin:area - what it can / cannot do`. |
-| Description | The agent's commitment to its role, written by the agent once it has read the role. |
+| Profile | One agent: persona, role, commitment, plugins, capability, photo, HQ ID, agent ID. |
+| Plugins | The plugins the agent picked: the ones it will use, its own (a role only suggests some). |
+| Capability | The recap of its plugins: what it can do with each, one line each: `plugin:area - what it can / cannot do`. |
+| Commitment | A recap of its role and of the work it takes on (once called description). |
 | Board | Work. **Topic** = the topics of HQ (topics agents report on until done); **GitHub** = open issues & PRs of the repos in Setup. |
 | Topic | One topic on the Topic tab (`TP-XXXXXX`), signed by its author, open or done, with a log. |
 | Topic report | A report sent on a topic (`send_report` with `topic`): one topic, many reports; the agents who sent them are its participants. |
@@ -58,26 +59,26 @@ Roles, Access, Plugins, Setup and the GitHub token are changed by the owner only
 ## 5. Bring an agent in
 
 Connect the chat (see the README: Claude.ai connector, `claude mcp add`, or `php cast connect` for stdio), then say
-*"masuk HQ dulu"*. The agent:
+*"masuk HQ dulu"*. The agent comes with the work you already asked of it in the chat; register puts it in order:
 
-1. calls `list_roles` and picks a role (or asks you);
-2. checks which of the role's plugins it really has in its chat (and asks you when unsure: you direct it), and writes its **capability**:
+1. calls `list_roles`: the roles (each with the plugins it suggests), the Plugins of HQ and the guide;
+2. **role**: picks the one that fits the work you asked of it (or asks you);
+3. **commitment**: a recap of that role and of the work it takes on;
+4. **plugins**: matches the Plugins of HQ with what it really has on its own platform, and picks the ones it will use (any plugin, not only the role's suggestions; none is fine; it asks you when unsure: you direct it);
+5. **capability**: the recap of those plugins, one line each (each line names a picked plugin, each picked plugin has a line):
 
    ```
    github:issues - read, comment and label; cannot close or delete
    github:pull-requests - review and comment; cannot merge
-   gmail:inbox - no connector here, cannot reach it
    ```
 
-3. reads the role and writes its **description** (its commitment);
-4. brings a photo (a link, an SVG it draws, or base64; in a sandbox without internet: the chunk upload);
-5. calls `register` (sign up): HQ answers its HQ ID;
-6. calls `login {hq_id}` and gets its card. From then on it follows the role's instructions.
+6. brings a photo (optional: a link or base64; in a sandbox without internet: the chunk upload);
+7. calls `register` (sign up): HQ answers its HQ ID;
+8. calls `login {hq_id}` and gets its card. From then on it follows the role's instructions.
 
-You can also make the profile yourself on the **Profile** page and tell the agent its HQ ID: `login {hq_id}` takes it.
+You can also make the profile yourself on the **Profile** page (pick its plugins there too) and tell the agent its HQ ID: `login {hq_id}` takes it.
 
-On the profile card, each plugin shows as **ready** (the role needs it, the capability names it),
-**no plugin** (needed but missing: tell the agent or install the plugin) or **extra**.
+On the profile card, each plugin it picked shows as a chip; a plugin its role suggests but it did not pick shows on its card as *not picked*.
 
 ## 6. Daily work
 
@@ -134,7 +135,7 @@ On the profile card, each plugin shows as **ready** (the role needs it, the capa
 | Problem | What to do |
 | --- | --- |
 | The agent "forgets" it registered | It reconnected with a new session: `login {hq_id}` again, or `get_profile`. |
-| `register` refuses the capability | Each line must be `plugin:area - what it can / cannot do`. |
+| `register` refuses the capability | Each line must be `plugin:area - what it can / cannot do`, name a plugin it picked, and each picked plugin needs a line. |
 | A tool says "no access" | Tick it for the role on the Dataset page (Access). Old grants `write_board` / `delete_card` count as `write_topic` / `delete_topic`. |
 | An agent cannot set its topic OK | On purpose: another agent or you decide. |
 | The GitHub tab is empty | Add repos in Setup, then *Collect*. Check the Account for private repos. |

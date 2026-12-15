@@ -835,11 +835,13 @@
       <div class="hq-grid">
         <label class="hq-field"><span>Name <em>*</em> (any, a dummy is fine)</span><input class="hq-input" name="name" maxlength="80" placeholder="Claude Research"></label>
         <label class="hq-field"><span>Role <em>*</em></span><select class="hq-input" name="role"></select></label>
-        <label class="hq-field hq-full"><span>Capability — the plugins the agent has, for the ones its role uses (empty when it uses none), one line each: <code>plugin:area - what it can / cannot do</code>; a line starting with <i>cannot</i> / <i>no</i> = not reached; HQ is not a plugin</span>
+        <label class="hq-field hq-full"><span>Commitment — a recap of its role and the work it takes on (the agent writes it when it registers)</span>
+          <textarea class="hq-input" name="commitment" rows="3" maxlength="4000" placeholder="As the keeper of HQ I check the logs and the board every day, report what is broken, and never block an agent without a reason."></textarea></label>
+        <div class="hq-field hq-full"><span>Plugins — the ones it uses (its own; the role only suggests some)</span>
           <small class="hq-muted hq-role-needs" id="profile-needs"></small>
-          <textarea class="hq-input hq-mono-sm" name="capability" rows="5" maxlength="4000" placeholder="github:issues - read, comment and label; cannot close or delete&#10;github:pull-requests - review and comment; cannot merge&#10;gmail:inbox - read and search; cannot send"></textarea></label>
-        <label class="hq-field hq-full"><span>Description — its commitment to the role (the agent writes it once it understands the role)</span>
-          <textarea class="hq-input" name="description" rows="3" maxlength="4000" placeholder="As the keeper of HQ I check the logs and the board every day, report what is broken, and never block an agent without a reason."></textarea></label>
+          <div class="hq-checks" id="profile-plugins"></div></div>
+        <label class="hq-field hq-full"><span>Capability — the recap of its plugins, one line each: <code>plugin:area - what it can / cannot do</code> (each line names a picked plugin; empty when it picks none)</span>
+          <textarea class="hq-input hq-mono-sm" name="capability" rows="5" maxlength="4000" placeholder="github:issues - read, comment and label; cannot close or delete&#10;github:pull-requests - review and comment; cannot merge"></textarea></label>
         <label class="hq-field"><span>Agent ID (its chat; clear it to let another chat take the profile)</span><input class="hq-input" name="agentId" maxlength="200" placeholder="set by the agent when it registers"></label>
         <label class="hq-check"><input type="checkbox" name="active" checked> <span>Allowed in HQ</span></label>
       </div>

@@ -10,11 +10,12 @@ namespace Headquarters;
  *   hqId        "HQ-7K2M9P", made by HQ, never changes (= id)
  *   name        any name the agent (or the owner) likes, a dummy is fine; not unique
  *   photo       an image URL: an outside link, or /assets/photos/<hqId>.<ext> after an upload (PNG, JPEG, WebP, GIF, SVG)
- *   capability  required: what the agent can reach on each platform, one line each, "platform:area - what it can / cannot do"
- *               (e.g. "github:issues - read and comment, cannot close"); the platforms named here are the ones it has (platforms)
- *   description its commitment to the role: the work it takes on, written by the agent once it understands the role
- *   role        a Role id (master data); its Access says which tools the agent may use and which platforms it needs
- *   platforms   derived from the capability lines: the known platforms it named (its plugins)
+ *   plugins     the Plugin ids the agent picked: the ones it will use (its own; a role only suggests some)
+ *   capability  the recap of those plugins: what it can do with each, one line each, "plugin:area - what it can / cannot do"
+ *               (e.g. "github:issues - read and comment, cannot close"); each line names a picked plugin, each picked plugin has a line
+ *   commitment  its commitment: a recap of its role and the work it takes on (once "description", still taken)
+ *   role        a Role id (master data); its Access says which tools the agent may use
+ *   platforms   the same list as plugins (older code reads it); a profile from before 1.1.0 gets its plugins from its capability lines once (Profile::named)
  *   agentId     the agent's own id on its platform (Claude, OpenAI, …): given by the agent, else its MCP session when it is its own (stdio, an Mcp-Session-Id; never a shared oauth-/anon- one)
  *   sessions    the MCP sessions that entered as this agent, newest first (max 10): the credentials
  *   client      {name, version} of the last registration
@@ -77,9 +78,11 @@ class Profile
       'name' => Headquarters::cut(trim((string) ($p['name'] ?? '')), 80),
       'photo' => self::photoUrl((string) ($p['photo'] ?? '')),
       'capability' => $capability = Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['capability'] ?? ''))), 4000),
-      'description' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['description'] ?? ''))), 4000),
+      'commitment' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['commitment'] ?? $p['description'] ?? ''))), 4000),
       'role' => Role::key((string) ($p['role'] ?? '')),
-      'platforms' => self::reaches($capability),
+      // picked by the agent; a profile from before 1.1.0: every known plugin its capability lines name (a cannot line too, so its capability stays valid)
+      'plugins' => $plugins = array_key_exists('plugins', $p) ? array_values(array_unique(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), (array) $p['plugins']), 'strlen'))) : self::named($capability),
+      'platforms' => $plugins,
       // a shared session (oauth-/anon-: every chat of one connector) is no agent id
       'agentId' => preg_match('~^(oauth|anon)-~', $a = Headquarters::cut(trim((string) ($p['agentId'] ?? '')), 200)) ? '' : $a,
       'sessions' => array_values(array_slice(array_filter(array_map('strval', (array) ($p['sessions'] ?? [])), 'strlen'), 0, self::SESSIONS)),
@@ -123,6 +126,12 @@ class Profile
     return (bool) preg_match("~^\s*(cannot|can't|can not|no\b|none\b|not\b|unavailable|tidak|belum)~iu", $note);
   }
 
+  /** Every known plugin a capability line names (cannot or not): the plugins of a profile from before 1.1.0. */
+  public static function named(string $capability): array
+  {
+    return array_values(array_unique(array_filter(array_column(self::capabilities($capability), 'platform'), fn($id) => $id !== '' && Platform::get($id))));
+  }
+
   /** The platforms the agent reaches: named in a capability line that does not say it cannot. */
   public static function reaches(string $capability): array
   {
@@ -136,37 +145,41 @@ class Profile
   }
 
   /**
-   * '' when the capability is right, else what is wrong (with the example). Each line names a platform of HQ (Platforms:
-   * HQ itself is not one). Required only when the role needs platforms; a role that needs none may leave it empty.
+   * '' when the capability is right, else what is wrong (with the example). The capability recaps the plugins the agent
+   * picked: each line names one of them, and each picked plugin has a line. No plugin picked: it stays empty.
    */
-  public static function capabilityError(string $text, string $role = ''): string
+  public static function capabilityError(string $text, array $plugins): string
   {
     $list = self::capabilities($text);
-    $needs = $role !== '' ? Access::of($role)['platforms'] : ['?'];
     if (!$list) {
-      return $needs
-        ? "The capability is required (your role needs " . implode(', ', $needs) . "): one line per platform area, \"platform:area - what you can / cannot do\", e.g.\n" . self::CAPABILITY_EXAMPLE
+      return $plugins
+        ? "The capability is required for the plugins you picked (" . implode(', ', $plugins) . "): one line per plugin area, \"plugin:area - what you can / cannot do\", e.g.\n" . self::CAPABILITY_EXAMPLE
         : '';
     }
     $bad = array_column(array_filter($list, fn($c) => $c['platform'] === ''), 'line');
     if ($bad) {
-      return "Each capability line is \"platform:area - what you can / cannot do\". Not in that format:\n- " . implode("\n- ", array_map(fn($l) => Headquarters::cut($l, 120), $bad))
+      return "Each capability line is \"plugin:area - what you can / cannot do\". Not in that format:\n- " . implode("\n- ", array_map(fn($l) => Headquarters::cut($l, 120), $bad))
         . "\nFor example:\n" . self::CAPABILITY_EXAMPLE;
     }
-    // with a role: only the platforms that role needs (an agent brings those, not every platform of HQ)
-    $ids = $role !== '' ? $needs : array_column(Platform::all(true), 'id');
-    $unknown = array_values(array_unique(array_filter(array_column($list, 'platform'), fn($x) => !in_array($x, $ids, true))));
-    if ($unknown && $role !== '') {
-      return 'Not a platform your role needs: ' . implode(', ', $unknown) . '. ' . ($needs
-        ? 'A capability line names only the platforms of your role (' . implode(', ', $needs) . '); HQ itself is not one: your work inside HQ is your role and its access.'
-        : 'Your role needs no platform: leave the capability empty.');
+    $named = array_values(array_unique(array_column($list, 'platform')));
+    if ($unknown = array_values(array_diff($named, $plugins))) {
+      return 'Not a plugin you picked: ' . implode(', ', $unknown) . '. ' . ($plugins
+        ? 'A capability line names only your plugins (' . implode(', ', $plugins) . '): pick it in plugins first, or drop the line. HQ itself is not a plugin.'
+        : 'You picked no plugin: pick them in plugins (the ids from list_roles), or leave the capability empty.');
     }
-    if ($unknown) {
-      return 'Not a platform of HQ: ' . implode(', ', $unknown) . '. A capability line names one of the Platforms (' . ($ids ? implode(', ', $ids) : 'none yet') . '); HQ itself is not one: your work inside HQ is your role and its access, not a capability.'
-        . ($needs ? '' : ' Your role needs no platform: you may leave the capability empty.');
+    if ($missing = array_values(array_diff($plugins, $named))) {
+      return 'No capability line for the plugin(s) you picked: ' . implode(', ', $missing) . '. Write at least one line each ("' . $missing[0] . ':area - what you can / cannot do"), or drop it from plugins.';
     }
     return '';
   }
+
+  /** The plugins an agent picks: known Plugin ids, once each. Returns [ids, unknown]. */
+  public static function pickPlugins($list): array
+  {
+    $list = is_string($list) ? preg_split('~[\s,]+~', $list) : (array) $list;
+    return Platform::pick(array_values(array_filter(array_map(fn($x) => Headquarters::slug((string) $x), $list), 'strlen')));
+  }
+
 
   /** Only http(s) links and our own /assets/photos/ files are kept as a photo. */
   private static function photoUrl(string $url): string
@@ -182,11 +195,21 @@ class Profile
     foreach (glob(self::dir() . '/*.json') ?: [] as $file) {
       $p = json_decode((string) file_get_contents($file), true);
       if (is_array($p) && isset($p['id']) && !array_key_exists('instructions', $p)) {
-        $list[] = self::normalize($p);
+        $list[] = self::migrate($p);
       }
     }
     usort($list, fn($a, $b) => strcmp($b['seenAt'] ?: $b['updatedAt'], $a['seenAt'] ?: $a['updatedAt']));
     return $list;
+  }
+
+  /** A stored profile, normalized; one from before 1.1.0 (description, plugins from the capability) is written back once as commitment + plugins. */
+  private static function migrate(array $raw): array
+  {
+    $p = self::normalize($raw);
+    if (!array_key_exists('commitment', $raw) || !array_key_exists('plugins', $raw)) {
+      self::write($p);
+    }
+    return $p;
   }
 
   /** By HQ id ("HQ-7K2M9P", any case). */
@@ -197,7 +220,7 @@ class Profile
       return null;
     }
     $p = json_decode((string) file_get_contents(self::file($id)), true);
-    return is_array($p) ? self::normalize($p) : null;
+    return is_array($p) ? self::migrate($p) : null;
   }
 
   /** By HQ id or by agent id (the platform's id, or one of its MCP sessions). */
@@ -380,7 +403,7 @@ class Profile
   }
 
   /**
-   * Add or edit a profile ({id?, name, role, capability, description?, photo?, agentId?, active?}): the owner on the dashboard,
+   * Add or edit a profile ({id?, name, role, plugins?, capability, commitment? (old: description), photo?, agentId?, active?}): the owner on the dashboard,
    * or the agent itself for its own profile. Returns [profile, errors].
    */
   public static function save(array $in): array
@@ -389,8 +412,16 @@ class Profile
     if (($in['id'] ?? '') !== '' && !$old) {
       return [null, ['Profile not found.']];
     }
-    $p = self::normalize(array_merge($old ?? ['hqId' => self::newId(), 'createdAt' => date('c')], array_intersect_key($in,
-      array_flip(['name', 'role', 'capability', 'description', 'photo', 'agentId', 'active']))));
+    if (array_key_exists('description', $in) && !array_key_exists('commitment', $in)) {
+      $in['commitment'] = $in['description']; // the old name
+    }
+    $unknown = [];
+    if (array_key_exists('plugins', $in)) {
+      [$in['plugins'], $unknown] = self::pickPlugins($in['plugins']);
+    }
+    $p = self::normalize(array_merge($old ?? ['hqId' => self::newId(), 'createdAt' => date('c'), 'plugins' => []], array_intersect_key($in,
+      array_flip(['name', 'role', 'plugins', 'capability', 'commitment', 'photo', 'agentId', 'active']))));
+    unset($p['description']);
     // the owner changes or clears an Agent ID that was a chat: that chat lets the profile go (another chat may take it by hq_id)
     if ($old && str_starts_with($old['agentId'], 'chat-') && $p['agentId'] !== $old['agentId']) {
       $p['sessions'] = array_values(array_diff($p['sessions'], [$old['agentId']]));
@@ -407,8 +438,11 @@ class Profile
     } elseif (isset($in['name']) && ($e = self::nameError($p['name'], $p['role'], !$old || strtolower($old['name']) !== strtolower($p['name']) ? $p['hqId'] : null)) !== '') {
       $errors[] = $e;
     }
-    // the capability: required when the role needs platforms; checked when it is given, and on a new profile
-    if ((!$old || array_key_exists('capability', $in)) && ($e = self::capabilityError($p['capability'], $p['role'])) !== '') {
+    if ($unknown) {
+      $errors[] = 'Not a plugin of HQ: ' . implode(', ', $unknown) . '. Pick from the Plugins (' . (implode(', ', array_column(Platform::all(true), 'id')) ?: 'none yet') . '); HQ itself is not one.';
+    }
+    // the capability recaps the picked plugins: checked on a new profile, and when either is given
+    if (!$unknown && (!$old || array_key_exists('capability', $in) || array_key_exists('plugins', $in)) && ($e = self::capabilityError($p['capability'], $p['plugins'])) !== '') {
       $errors[] = $e;
     }
     // a single role (an appointment): one active profile at a time
@@ -488,7 +522,7 @@ class Profile
   }
 
   /**
-   * Enter HQ with this session. $in: {hq_id} takes an existing profile, or {name, role, capability, description, photo | photo_svg | photo_base64,
+   * Enter HQ with this session. $in: {hq_id} takes an existing profile, or {name, role, plugins, capability, commitment, photo | photo_svg | photo_base64,
    * agent_id?} makes a new one (name = the agent's persona, not the role). Returns [profile, errors].
    */
   public static function register(array $in, string $session, array $client = []): array
@@ -525,17 +559,18 @@ class Profile
       if (trim((string) ($in['name'] ?? '')) === '') {
         $missing[] = 'name: your own persona name, e.g. "John Doe" (not the role\'s name)';
       }
-      if (trim((string) ($in['capability'] ?? '')) === '' && Access::of(Role::key((string) ($in['role'] ?? '')))['platforms']) {
-        $missing[] = 'capability: what you can reach on each platform your role needs, one line each: "platform:area - what you can / cannot do"';
+      $commitment = trim((string) ($in['commitment'] ?? $in['description'] ?? ''));
+      if ($commitment === '') {
+        $missing[] = 'commitment: a recap of your role and the work you take on (what the user asked of you, now in this role)';
       }
-      if (trim((string) ($in['description'] ?? '')) === '') {
-        $missing[] = 'description: your commitment to the role: the work you take on, once you understand what the role is responsible for';
+      if (trim((string) ($in['capability'] ?? '')) === '' && self::pickPlugins($in['plugins'] ?? [])[0]) {
+        $missing[] = 'capability: for each plugin you picked, what you can do with it, one line each: "plugin:area - what you can / cannot do"';
       }
       if ($missing) {
         return [null, array_merge(['A new profile needs (or pass hq_id to take a profile the user gave you):'], array_map(fn($m) => "- $m", $missing))];
       }
-      [$p, $errors] = self::save(['name' => $in['name'], 'role' => $in['role'], 'capability' => $in['capability'],
-        'description' => $in['description'], 'agentId' => $in['agent_id'] ?? '']);
+      [$p, $errors] = self::save(['name' => $in['name'], 'role' => $in['role'], 'plugins' => $in['plugins'] ?? [], 'capability' => (string) ($in['capability'] ?? ''),
+        'commitment' => $commitment, 'agentId' => $in['agent_id'] ?? '']);
       if ($errors) {
         return [null, $errors];
       }
@@ -861,7 +896,7 @@ class Profile
     return @unlink(self::file($p['id']));
   }
 
-  /** The card: the profile + its role (instructions) + what it may use (Access: tools) + its platform map (needed / has). */
+  /** The card: the profile + its role (instructions) + what it may use (Access: tools) + its plugin map (the role suggests / it picked). */
   public static function card(array $p): array
   {
     $role = Role::get($p['role']);

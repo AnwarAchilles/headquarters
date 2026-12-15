@@ -18,8 +18,8 @@ flowchart TD
   E --> F{Has an HQ id?<br/>its own, or from the user}
   F -->|yes| G[login hq_id]
   F -->|no| H[list_roles<br/>roles + access + plugins + guide]
-  H --> I[pick a role<br/>ask the user when unsure<br/>which plugins do I have?]
-  I --> J[register = sign up<br/>name · role · capability · description · photo]
+  H --> I[pick a role, recap it as commitment<br/>pick the plugins I really have<br/>ask the user when unsure]
+  I --> J[register = sign up<br/>name · role · commitment · plugins · capability · photo]
   J -->|answers the HQ id| G
   G --> K[Card: HQ id, role, instructions, plugins, access]
   L[Work with the tools, hq_id on every call<br/>and follow the role's instructions]
@@ -49,7 +49,7 @@ flowchart TD
   LG[login hq_id] --> T1{profile exists, not blocked,<br/>free for this chat?}
   T1 -->|yes| OK[bound to this session → card]
   T1 -->|no| ERR1[error: no profile / blocked / held by another chat]
-  R[register] --> N{name, role, description given<br/>capability when the role lists plugins?}
+  R[register] --> N{name, role, commitment given?<br/>plugins known, capability recaps them?}
   N -->|no| ERR2[error: what is missing]
   N -->|yes| N2{name ≠ the role's name<br/>role exists and active<br/>photo valid}
   N2 -->|no| ERR3[error]

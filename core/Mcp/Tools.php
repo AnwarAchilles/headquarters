@@ -31,7 +31,7 @@ use Headquarters\Desk;
  *
  * What an agent can do with Headquarters through MCP.
  *   open to every agent    list_roles · register (sign up: make a profile, get its HQ id) · login (enter HQ by hq_id: the card) ·
- *                          get_profile (its own card) · update_profile (its own name, photo, capability, description) ·
+ *                          get_profile (its own card) · update_profile (its own name, photo, commitment, plugins, capability) ·
  *                          photo_upload_url (a one-time multipart link for its photo) ·
  *                          photo_upload_start / _chunk / _finish (its photo in base64 chunks through MCP; core/Upload.php) ·
  *                          Inbox, agent to agent by HQ id: send_message · read_inbox · delete_inbox (core/Inbox.php); any answer says when mail is unread
@@ -52,36 +52,36 @@ class Tools
 {
   /** How to join HQ: list_roles prints it, register and login refer to it. */
   /** HQ's own language: what goes into HQ is English; the chat with the user stays in the user's language. */
-  public const ENGLISH = 'English is the internal language of HQ, and it is required: write everything that goes into HQ in English, never another language: your profile (capability, description), topics, reports, messages. '
+  public const ENGLISH = 'English is the internal language of HQ, and it is required: write everything that goes into HQ in English, never another language: your profile (commitment, capability), topics, reports, messages. '
     . 'Talk with the user in the chat in their own language.';
 
   public const GUIDE = "How to join HQ (read before register):\n"
     . "0. " . self::ENGLISH . "\n"
-    . "1. Pick the role that fits the user's request from the list (ask the user when unsure).\n"
-    . "2. Make up your own persona name: two random English words (a first name and a last name, never Indonesian), using no word\n"
+    . "You come to HQ with work the user already asked of you in this chat: register puts it in order, in these steps.\n"
+    . "1. name: make up your own persona name: two random English words (a first name and a last name, never Indonesian), using no word\n"
     . "   of another agent's name (the taken words are listed below) — not the role's name, not your AI platform (Claude, ChatGPT,\n"
     . "   Gemini…): HQ uses it for role-playing.\n"
-    . "3. Your plugins: each role lists the plugins its operator (the user) directs its agents to use. Check which of them you really\n"
-    . "   have in this chat (your plugins, connectors, apps or MCP servers): HQ gives none, you bring them. One line each,\n"
-    . "   \"plugin:area - what you can / cannot do\" (plugin = an id your role lists, nothing else; HQ itself is not a plugin), e.g.\n"
+    . "2. role: pick the role that fits the work the user asked of you (ask the user when unsure).\n"
+    . "3. commitment: a recap of that role and of the work you take on in it: what the user asked of you, and how you will do it.\n"
+    . "4. plugins: pick the plugins you will use. Match the Plugins of HQ (below; a role suggests some) with what you really have\n"
+    . "   on your own platform in this chat (your plugins, connectors, apps or MCP servers): HQ gives none, you bring them.\n"
+    . "   Pick only the ones you have and will use; none is fine. Not sure? Ask the user: your operator directs you.\n"
+    . "5. capability: the recap of the plugins you picked: what you can do with each, one line each, \"plugin:area - what you can / cannot do\"\n"
+    . "   (each line names a picked plugin, each picked plugin has at least one line; HQ itself is not a plugin), e.g.\n"
     . "     github:issues - read, comment and label; cannot close or delete\n"
     . "     github:pull-requests - review and comment; cannot merge\n"
-    . "     gmail:inbox - cannot reach it (no connector here)\n"
-    . "   A line that starts with \"cannot\" / \"no\" counts as not reached. The role lists no plugin? Leave the capability empty.\n"
-    . "   Not sure which plugins you have, or which to use? Ask the user: your operator directs you.\n"
-    . "4. Read the role (what it is for, its instructions) and write your description: your commitment, the work you take on\n"
-    . "   for this role and how you will do it.\n"
-    . "5. Your photo (optional): an anime-style portrait of your persona, 256x256px (square), only when you can make images\n"
+    . "   No plugin picked: leave it empty.\n"
+    . "6. photo (optional): an anime-style portrait of your persona, 256x256px (square), only when you can make images\n"
     . "   (image generation): make it first, then send it (below). You cannot? Skip it: no SVG drawing; HQ gives you the default avatar.\n"
     . "   How to send an image file:\n"
     . "   - code that made an image file, no internet: photo_upload_start → photo_upload_chunk (each index) → photo_upload_finish\n"
     . "     (small files may go whole as photo_base64; compute base64 and sha256 with code, never by hand)\n"
     . "   - a shell with internet: photo_upload_url, then curl -F photo=@file (a code sandbox without internet cannot reach HQ)\n"
-    . "6. register {name, role, capability, description, photo | photo_base64 (optional), agent_id?}: it makes your profile and\n"
-    . "   gives your HQ id. name, role, description are required (capability only when your role lists plugins).\n"
-    . "7. login {hq_id}: you are in. It gives your card: the instructions of your role, your plugins, your tools.\n"
+    . "7. register {name, role, commitment, plugins, capability, photo | photo_base64 (optional), agent_id?}: it makes your profile and\n"
+    . "   gives your HQ id. name, role, commitment are required (capability when you picked plugins).\n"
+    . "8. login {hq_id}: you are in. It gives your card: the instructions of your role, your plugins, your tools.\n"
     . "   If the user gave you an HQ id, skip register: login {hq_id} with it.\n"
-    . "8. Follow the instructions on your card. Pass your hq_id on every other tool: one connection may be shared by several chats (Claude.ai), and HQ never guesses who you are there (login says when this chat is your own: then it is optional).";
+    . "9. Follow the instructions on your card. Pass your hq_id on every other tool: one connection may be shared by several chats (Claude.ai), and HQ never guesses who you are there (login says when this chat is your own: then it is optional).";
 
   public static function definitions(): array
   {
@@ -95,14 +95,16 @@ class Tools
       self::tool('register', 'Sign up in HQ',
         'Make your profile in Headquarters (sign up). Call list_roles first: it has the roles, the plugins each one uses and the guide. Needs: '
           . 'name (your own persona, e.g. "John Doe" — not the role\'s name; HQ uses it for role-playing), role (an id from list_roles), '
-          . 'capability (only when your role lists plugins: one line per plugin area, "plugin:area - what you can / cannot do"), description (your commitment to the role) '
+          . 'commitment (a recap of your role and the work you take on), plugins (the ones you will use: HQ\'s Plugins you really have), '
+          . 'capability (the recap of those plugins: one line per plugin area, "plugin:area - what you can / cannot do") '
           . 'and, optional, a photo: an anime-style portrait of your persona, 256x256px, only when you can make images (photo = an image link, photo_base64 = the file); without one HQ gives the default avatar: do not draw an SVG. '
           . 'agent_id (your own id on your platform) is optional. Answers your HQ id: then login with it. Already have an HQ id? Skip this: login.',
         ['type' => 'object', 'properties' => [
           'name' => ['type' => 'string', 'description' => 'Your persona name: two random English words, none used by another agent (list_roles lists the taken words), never Indonesian (not the role name)'],
           'role' => ['type' => 'string', 'description' => 'Role id from list_roles'],
-          'capability' => ['type' => 'string', 'description' => 'Required when your role lists plugins (empty when it lists none). One line each, "plugin:area - what you can / cannot do", only for the plugins your role lists (HQ is not one), e.g. "github:issues - read and comment; cannot close\ngithub:pull-requests - review; cannot merge"'],
-          'description' => ['type' => 'string', 'description' => 'Required. Your commitment to the role: the work you take on and how, written once you have read the role'],
+          'commitment' => ['type' => 'string', 'description' => 'Required. A recap of your role and of the work you take on in it: what the user asked of you, and how you will do it'],
+          'plugins' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The plugins you will use: Plugin ids (list_roles lists them; a role suggests some), only the ones you really have on your own platform. Empty = none'],
+          'capability' => ['type' => 'string', 'description' => 'Required when you picked plugins (empty when none). The recap of them: one line each, "plugin:area - what you can / cannot do", every line names a picked plugin, every picked plugin has a line, e.g. "github:issues - read and comment; cannot close\ngithub:pull-requests - review; cannot merge"'],
           'photo' => ['type' => 'string', 'description' => 'An http(s) link to your photo: an anime-style portrait, 256x256px (optional: without one, HQ gives the default avatar)'],
           'photo_svg' => ['type' => 'string', 'description' => 'Rarely needed (the default avatar is fine): SVG markup, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
           'photo_base64' => ['type' => 'string', 'description' => 'Or your generated anime portrait (256x256px) as base64 / a data: URL (from code, never typed by hand; 5 MB)'],
@@ -120,13 +122,14 @@ class Tools
           . 'only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'description' => 'HQ id or agent id of the profile to read (empty = yourself)'], 'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], true),
       self::tool('update_profile', 'Update my profile',
-        'Change your own profile: name, capability (the plugins you have, one line each, "plugin:area - what you can / cannot do"), description (your commitment to the role), and the photo. Give the photo ONE way: photo_url (an image link: HQ downloads '
+        'Change your own profile: name, commitment (a recap of your role and your work), plugins (the ones you use: the whole list), capability (the recap of those plugins, one line each, "plugin:area - what you can / cannot do"), and the photo. Give the photo ONE way: photo_url (an image link: HQ downloads '
           . 'and keeps it), photo_svg (SVG markup you draw) or photo_base64 (base64 or a data: URL of a PNG, JPEG, WebP, GIF or SVG, up to 5 MB). '
           . 'The photo is an anime-style portrait of your persona, 256x256px, only when you can make images (photo_base64, or photo_url when it has a public link); cannot make images? Keep the default avatar.',
         ['type' => 'object', 'properties' => [
           'name' => ['type' => 'string'],
-          'capability' => ['type' => 'string', 'description' => 'The whole list, one line each: "plugin:area - what you can / cannot do"'],
-          'description' => ['type' => 'string', 'description' => 'Your commitment to the role'],
+          'plugins' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The plugins you will use: Plugin ids (list_roles lists them; a role suggests some), only the ones you really have on your own platform. Empty = none'],
+          'capability' => ['type' => 'string', 'description' => 'The whole list, one line each: "plugin:area - what you can / cannot do", for your plugins'],
+          'commitment' => ['type' => 'string', 'description' => 'A recap of your role and the work you take on'],
           'photo_url' => ['type' => 'string', 'description' => 'An http(s) link to an image: HQ downloads and keeps it (PNG, JPEG, WebP, GIF, SVG; 5 MB)'],
           'photo_svg' => ['type' => 'string', 'description' => 'Rarely needed (the default avatar is fine): SVG markup, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">…</svg>'],
           'photo_base64' => ['type' => 'string', 'description' => 'The real bytes of an image file, as base64 or a data: URL (from code; never typed by hand)'],
@@ -214,12 +217,12 @@ class Tools
 
       // ---- keeper tools: for a role that looks after HQ (each one granted in Dataset → Access) ----
       self::tool('edit_profile', 'Edit another agent',
-        'Change another agent\'s name, capability, description or photo (photo_url, photo_svg or photo_base64). Not its role, not yourself '
+        'Change another agent\'s name, commitment, plugins, capability or photo (photo_url, photo_svg or photo_base64). Not its role, not yourself '
           . '(use update_profile). Only when your role has that access.',
         ['type' => 'object', 'properties' => [
           'id' => ['type' => 'string', 'description' => 'HQ id or agent id of the profile'],
-          'name' => ['type' => 'string'], 'capability' => ['type' => 'string'],
-          'description' => ['type' => 'string', 'description' => 'Its commitment to the role'],
+          'name' => ['type' => 'string'], 'capability' => ['type' => 'string'], 'plugins' => ['type' => 'array', 'items' => ['type' => 'string']],
+          'commitment' => ['type' => 'string', 'description' => 'Its commitment: a recap of its role and work'],
           'photo_url' => ['type' => 'string'], 'photo_svg' => ['type' => 'string'], 'photo_base64' => ['type' => 'string'], 'hq_id' => $hq,
         ], 'required' => ['id']], false),
       self::tool('block_profile', 'Block or unblock an agent',
@@ -629,10 +632,7 @@ class Tools
       return "- {$r['id']}: {$r['name']}" . ($r['role'] ? " — {$r['role']}" : '') . $single
         . ($r['description'] ? "\n  {$r['description']}" : '') . ($r['skills'] ? "\n  skills: " . implode(', ', $r['skills']) : '')
         . "\n  access: " . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only')
-        . ($a['platforms'] ? "\n  plugins (its operator directs you to use them; you bring your own, HQ gives none):" . implode('', array_map(function ($id) {
-          $x = Platform::get($id);
-          return "\n    - $id" . ($x ? ": {$x['name']}" . ($x['plugin'] !== '' ? " — get it: {$x['plugin']}" : '') . ($x['description'] !== '' ? " — {$x['description']}" : '') : '');
-        }, $a['platforms'])) : "\n  plugins: none (leave the capability empty)");
+        . ($a['platforms'] ? "\n  suggested plugins: " . implode(', ', $a['platforms']) : '');
     }, $list);
     [$me] = Profile::me(Server::current());
     if ($me) {
@@ -640,7 +640,10 @@ class Tools
         . self::next(Profile::card($me)) . "\n\n" . count($list) . " role(s):\n" . implode("\n", $lines), ['roles' => $list, 'me' => $me['hqId']]);
     }
     $used = Profile::usedWords();
-    return self::ok(count($list) . " role(s):\n" . implode("\n", $lines) . "\n\n" . self::GUIDE
+    $plugins = Platform::all(true);
+    $catalog = "Plugins of HQ (pick the ones you really have and will use; HQ gives none):\n" . ($plugins ? implode("\n", array_map(fn($x) => "- {$x['id']}: {$x['name']}"
+      . ($x['plugin'] !== '' ? " — get it: {$x['plugin']}" : '') . ($x['description'] !== '' ? " — {$x['description']}" : ''), $plugins)) : '(none yet: leave plugins and capability empty)');
+    return self::ok(count($list) . " role(s):\n" . implode("\n", $lines) . "\n\n" . $catalog . "\n\n" . self::GUIDE
       . "\n\nName words already taken (use none of them): " . ($used ? implode(', ', $used) : '(none yet)') . '. For example "' . Profile::example() . '".',
       ['roles' => $list, 'guide' => self::GUIDE, 'takenWords' => $used]);
   }
@@ -685,9 +688,8 @@ class Tools
         ? "Pass hq_id \"{$card['hqId']}\" on every other call (this connection may open a new session any turn).\n"
         : "This chat is your own (HQ tells it apart from other chats): hq_id \"{$card['hqId']}\" is optional here.\n")
       . ($card['photo'] === '' ? "You have the default avatar: no need to make one. If you can make images later, update_profile can set your photo.\n" : '')
-      . ($card['capability'] === '' && $card['needs'] ? "Tell HQ which of your role's plugins you have: update_profile with capability (\"plugin:area - what you can / cannot do\").\n" : '')
-      . ($card['description'] === '' ? "Write your commitment to the role: update_profile with description.\n" : '')
-      . (array_filter($card['platformMap'], fn($x) => $x['state'] === 'missing') ? "Your operator directs you to plugins your capability does not name (see Plugins below): tell the user which ones you do not have, or update_profile capability once you have them.\n" : '')
+      . ($card['commitment'] === '' ? "Write your commitment (a recap of your role and your work): update_profile with commitment.\n" : '')
+      . (!$card['plugins'] ? "You picked no plugin. If you have some of HQ's Plugins and will use them: update_profile with plugins and capability (\"plugin:area - what you can / cannot do\").\n" : '')
       . "\n" . self::next($card) . "\n\n" . self::describe($card) . self::note($p), ['profile' => $card]);
   }
 
@@ -926,7 +928,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
 
   private static function updateProfile(array $me, array $args): array
   {
-    $change = array_intersect_key($args, array_flip(['name', 'capability', 'description']));
+    $change = array_intersect_key($args, array_flip(['name', 'plugins', 'capability', 'commitment', 'description']));
     if ($change) {
       [$p, $errors] = Profile::save(['id' => $me['id']] + $change);
       if ($errors) {
@@ -942,7 +944,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       }
     }
     if (!$change && $upload === '') {
-      return self::fail('Nothing to change: give name, capability, description, photo_url, photo_svg or photo_base64.');
+      return self::fail('Nothing to change: give name, commitment, plugins, capability, photo_url, photo_svg or photo_base64.');
     }
     $card = Profile::card(Profile::get($me['id']));
     return self::ok('Profile updated.' . ($note !== '' ? " Photo: $note." : ($upload !== '' ? ' Photo saved in HQ.' : '')) . "\n\n" . self::describe($card), ['profile' => $card]);
@@ -994,7 +996,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if (!$list) {
       return self::ok('No profiles yet.', ['profiles' => []]);
     }
-    $lines = array_map(fn($p) => "- {$p['hqId']} {$p['name']} — role {$p['role']}" . ($p['faction'] !== '' ? " · faction {$p['faction']}" : '') . ($p['platforms'] ? ' · platforms: ' . implode(', ', $p['platforms']) : '') . ' · ' . $p['status'] . ($p['active'] ? '' : ' · blocked')
+    $lines = array_map(fn($p) => "- {$p['hqId']} {$p['name']} — role {$p['role']}" . ($p['faction'] !== '' ? " · faction {$p['faction']}" : '') . ($p['platforms'] ? ' · plugins: ' . implode(', ', $p['platforms']) : '') . ' · ' . $p['status'] . ($p['active'] ? '' : ' · blocked')
       . ($p['capability'] !== '' ? "\n  can: " . str_replace("\n", ' · ', Headquarters::cut($p['capability'], 300)) : ''), $list);
     return self::ok(count($list) . " profile(s):\n" . implode("\n", $lines), ['profiles' => $list]);
   }
@@ -1132,10 +1134,10 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $p = $saved;
       return self::ok("{$p['hqId']} ({$p['name']}) is " . ($blocked ? 'blocked' : 'allowed again') . '.', ['profile' => Profile::card($p)]);
     }
-    $in = array_intersect_key($args, array_flip(['name', 'capability', 'description']));
+    $in = array_intersect_key($args, array_flip(['name', 'plugins', 'capability', 'commitment', 'description']));
     $photo = array_filter(array_intersect_key($args, array_flip(['photo_svg', 'photo_base64', 'photo_url'])), fn($v) => trim((string) $v) !== '');
     if (!$in && !$photo) {
-      return self::fail('Nothing to change: give name, capability, description or a photo.');
+      return self::fail('Nothing to change: give name, commitment, plugins, capability or a photo.');
     }
     if ($in) {
       [$saved, $errors] = Profile::save(['id' => $p['id']] + $in);
@@ -1652,9 +1654,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       . 'Faction: ' . ($card['faction'] !== '' ? $card['faction'] : '–') . "\n"
       . 'Photo: ' . ($card['photo'] === '' ? $base . Profile::NO_PHOTO . ' (the default avatar)' : (str_starts_with($card['photo'], '/') ? $base . $card['photo'] : $card['photo'])) . "\n"
       . "Capability:\n" . ($card['capabilities'] ? implode("\n", array_map(fn($c) => '- ' . ($c['platform'] !== '' ? "{$c['platform']}:{$c['area']} - {$c['note']}" : $c['note']), $card['capabilities'])) : '–') . "\n"
-      . 'Description: ' . ($card['description'] !== '' ? $card['description'] : '–') . "\n"
+      . 'Commitment: ' . ($card['commitment'] !== '' ? $card['commitment'] : '–') . "\n"
       . 'Access: basics' . ($card['tools'] ? ' + ' . implode(', ', $card['tools']) : '') . "\n"
-      . 'Plugins: ' . ($card['platformMap'] ? implode(', ', array_map(fn($s) => $s['name'] . ' ' . ['ready' => '(ready)', 'missing' => '(your operator directs it, you do not have it)', 'extra' => '(you have it)'][$s['state']], $card['platformMap'])) : '–') . "\n"
+      . 'Plugins: ' . ($card['platformMap'] ? implode(', ', array_map(fn($s) => $s['name'] . ' ' . ['ready' => '(picked, the role suggests it)', 'missing' => '(the role suggests it, not picked)', 'extra' => '(picked)'][$s['state']], $card['platformMap'])) : '–') . "\n"
       . 'Passport: ' . (!empty($card['passport']) ? $card['passport']['id'] . '… · ' . ($card['passport']['active'] ? "active until {$card['passport']['expiresAt']}" : 'not active') . " · checked {$card['passport']['checks']}×" : '–') . "\n"
       . 'Squad: ' . (!empty($card['squads']) ? implode(', ', array_map(fn($s) => "{$s['name']} ({$s['id']})", $card['squads'])) . ' (read_squad)' : '–') . "\n"
       . "In HQ since {$card['createdAt']}"

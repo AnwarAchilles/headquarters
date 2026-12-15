@@ -824,7 +824,7 @@ const Card = {
           <div class="hq-tags">${Profiles.status(p)}${p.agentId ? `<span class="hq-chip" title="Agent ID: ${UI.esc(p.agentId)}">${UI.esc(p.agentId.slice(0, 18))}${p.agentId.length > 18 ? '…' : ''}</span>` : ''}</div>
         </div>
       </div>
-      ${p.description ? `<p class="hq-idcard-desc">${UI.esc(p.description)}</p>` : ''}
+      ${p.commitment ? `<p class="hq-idcard-desc">${UI.esc(p.commitment)}</p>` : ''}
       <div class="hq-idcard-cap"><small class="hq-label">Chat should be</small><code class="hq-chat-name" data-copy="${UI.esc(`HQ: ${p.roleName} - ${p.name}`)}" title="Copy: the name for its chat">HQ: ${UI.esc(p.roleName)} - ${UI.esc(p.name)} <i class="bx bx-copy"></i></code></div>
       <div class="hq-idcard-cap"><small class="hq-label">Capability</small>${Profiles.capList(p)}</div>
       ${Passports.card(p)}
@@ -1454,7 +1454,7 @@ const Reports = {
       <code data-copy="${UI.esc(p.hqId)}" title="Copy the id">${UI.esc(p.hqId)}</code>
       <div class="hq-rview-role">${UI.esc(p.roleName)}${p.roleTitle ? `<small class="hq-muted">${UI.esc(p.roleTitle)}</small>` : ''}</div>
       <div class="hq-tags">${Profiles.status(p)}</div>
-      ${p.description || p.capability ? `<p class="hq-rview-cap" title="${UI.esc(p.description || p.capability)}">${UI.esc(p.description || p.capability)}</p>` : ''}
+      ${p.commitment || p.capability ? `<p class="hq-rview-cap" title="${UI.esc(p.commitment || p.capability)}">${UI.esc(p.commitment || p.capability)}</p>` : ''}
       <small class="hq-muted">${mine} report${mine === 1 ? '' : 's'} in HQ${p.client && p.client.name ? ' · ' + UI.esc(p.client.name) : ''}</small>
       <div class="hq-row hq-rview-acts">
         <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-card="${UI.esc(p.hqId)}"><i class="bx bx-id-card"></i> Profile card</button>
@@ -2122,16 +2122,16 @@ const Profiles = {
     return `<ul class="hq-caps">${shown.map((c) => `<li>${c.platform ? `<span class="hq-cap-key">${UI.esc(c.platform)}:${UI.esc(c.area)}</span> ` : ''}<span>${UI.esc(c.note)}</span></li>`).join('')}${max && list.length > max ? `<li class="hq-muted">+${list.length - max} more</li>` : ''}</ul>`;
   },
 
-  // the platforms the agent reaches (a role's platforms are a choice, not a must: one it does not reach is not shown)
+  // the plugins the agent picked (its own list, no longer read from the capability; a role's suggestion it did not pick is not shown)
   platforms(p) {
     return (p.platformMap || []).filter((s) => s.state !== 'missing');
   },
 
-  // those platforms as chips: ready (its role names it too), extra (only the agent)
+  // those plugins as chips: picked and suggested by its role, or picked only
   platformChips(p) {
     const map = this.platforms(p);
     if (!map.length) return '<span class="hq-muted">–</span>';
-    return `<div class="hq-tags">${map.map((s) => PlatformBadge.html(s, s.name + ': ' + (s.state === 'ready' ? 'Its role uses it, and it can reach it' : 'It can reach it'))).join('')}</div>`;
+    return `<div class="hq-tags">${map.map((s) => PlatformBadge.html(s, s.name + ': ' + (s.state === 'ready' ? 'Picked, and its role suggests it' : 'Picked'))).join('')}</div>`;
   },
 
   status(p) {
@@ -2152,7 +2152,7 @@ const Profiles = {
 
   paint() {
     const q = this.q.toLowerCase();
-    const rows = this.list.filter((p) => !q || [p.hqId, p.name, p.roleName, p.agentId, p.capability, p.description, p.client.name].join(' ').toLowerCase().includes(q));
+    const rows = this.list.filter((p) => !q || [p.hqId, p.name, p.roleName, p.agentId, p.capability, p.commitment, p.client.name].join(' ').toLowerCase().includes(q));
     document.getElementById('profile-count').textContent = `${rows.length} profile`;
     const hq = this.list.reduce((n, p) => n + (p.inbox.hq || 0), 0); // notes to HQ not read yet
     const badge = document.getElementById('profile-hq-unread');
@@ -2184,7 +2184,7 @@ const Profiles = {
               </div>
               ${this.status(p)}
             </div>
-            ${p.description ? `<p class="hq-pcard-desc">${UI.esc(p.description)}</p>` : ''}
+            ${p.commitment ? `<p class="hq-pcard-desc">${UI.esc(p.commitment)}</p>` : ''}
             <div class="hq-pcard-meta">
               ${(p.squads || []).length ? `<div><small class="hq-label">Squad</small><div class="hq-tags">${p.squads.map((s) => `<a class="hq-chip hq-squad-tag" href="/squads#${UI.esc(s.id)}" title="Squad ${UI.esc(s.id)}"><i class="bx bx-group"></i> ${UI.esc(s.name)}</a>`).join('')}</div></div>` : ''}
               <div><small class="hq-label">Access</small><div class="hq-tags"><span class="hq-chip" title="${UI.esc(['list_roles', 'register', 'get_profile', 'update_profile', ...p.tools].join(', '))}">${p.tools.length ? `basics + ${p.tools.length} tool${p.tools.length > 1 ? 's' : ''}` : 'basics only'}</span></div></div>
@@ -2267,14 +2267,22 @@ const Profiles = {
     return 'data:image/png;base64,' + v.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
   },
 
-  // the platforms the picked role needs, above the capability; an empty capability gets one line per platform to fill in
+  // the plugins: every Plugin of HQ as a box (the agent's own pick); the role's suggestions are marked above
   roleNeeds() {
     const f = document.getElementById('profile-form').elements;
     const needs = (this.needs || {})[f.role.value] || [];
     const name = (id) => (this.platformNames || {})[id] || id;
-    document.getElementById('profile-needs').innerHTML = !f.role.value ? 'Pick a role: its plugins show here.'
-      : (needs.length ? `Its operator directs it to use: ${needs.map((id) => PlatformBadge.html(id, name(id))).join(' ')}` : 'This role uses no plugin.');
-    if (!f.capability.value.trim() && needs.length) f.capability.value = needs.map((id) => `${id}:area - what it can / cannot do`).join('\n');
+    document.getElementById('profile-needs').innerHTML = !f.role.value ? 'Pick a role: the plugins it suggests show here.'
+      : (needs.length ? `Its role suggests: ${needs.map((id) => PlatformBadge.html(id, name(id))).join(' ')}` : 'Its role suggests no plugin.');
+  },
+
+  // the picked plugins → one capability line each that the capability does not name yet
+  pickPlugins() {
+    const f = document.getElementById('profile-form').elements;
+    const picked = [...document.querySelectorAll('#profile-plugins input:checked')].map((x) => x.value);
+    const named = f.capability.value.split('\n').map((l) => (l.match(/^\s*[-*•]?\s*([A-Za-z0-9][A-Za-z0-9 ._-]*?)\s*:/) || [])[1]).filter(Boolean).map((x) => x.toLowerCase());
+    const add = picked.filter((id) => !named.includes(id)).map((id) => `${id}:area - what it can / cannot do`);
+    if (add.length) f.capability.value = (f.capability.value.trim() ? f.capability.value.trim() + '\n' : '') + add.join('\n');
   },
 
   preview(src) {
@@ -2295,7 +2303,10 @@ const Profiles = {
     f.name.value = p ? p.name : '';
     f.role.value = p ? p.role : '';
     f.capability.value = p ? p.capability : '';
-    f.description.value = p ? p.description : '';
+    f.commitment.value = p ? (p.commitment || '') : '';
+    const mine = p ? (p.plugins || []) : [];
+    document.getElementById('profile-plugins').innerHTML = platforms.filter((s) => s.active || mine.includes(s.id)).map((s) => `<label class="hq-check"><input type="checkbox" value="${UI.esc(s.id)}" ${mine.includes(s.id) ? 'checked' : ''}> <span><b>${UI.esc(s.name)}</b> <span class="hq-muted">${UI.esc(s.id)}</span></span></label>`).join('')
+      || '<span class="hq-muted">No plugins yet (Dataset → Plugin).</span>';
     this.roleNeeds();
     f.photo.value = p && !p.photo.startsWith('/') ? p.photo : '';
     f.photo.dataset.was = f.photo.value;
@@ -2316,7 +2327,7 @@ const Profiles = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      const body = { id: f.id.value, name: f.name.value, role: f.role.value, capability: f.capability.value, description: f.description.value, agentId: f.agentId.value, active: f.active.checked };
+      const body = { id: f.id.value, name: f.name.value, role: f.role.value, plugins: [...document.querySelectorAll('#profile-plugins input:checked')].map((x) => x.value), capability: f.capability.value, commitment: f.commitment.value, agentId: f.agentId.value, active: f.active.checked };
       const photo = f.photo.value.trim();
       if (photo && photo !== f.photo.dataset.was) body.photoInput = photo;
       const file = f.photoFile.files && f.photoFile.files[0];
@@ -2374,6 +2385,7 @@ const Profiles = {
     const f = document.getElementById('profile-form').elements;
     f.photo.addEventListener('input', () => this.preview(this.photoSrc(f.photo.value.trim())));
     f.role.addEventListener('change', () => this.roleNeeds());
+    document.getElementById('profile-plugins').addEventListener('change', () => this.pickPlugins());
     f.photoFile.addEventListener('change', async () => { try { this.preview(await this.file(f.photoFile)); } catch (err) { UI.toast(err.message, 'error'); } });
     document.getElementById('profiles').addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');

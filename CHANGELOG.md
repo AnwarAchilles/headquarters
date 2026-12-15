@@ -3,6 +3,18 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## 1.1.0 — 2026-12-15
+
+### register: role → commitment → plugins → capability
+- The agent comes to HQ with the work its user already asked of it; `register` puts it in order: `name`, `role`, **`commitment`**, **`plugins`**, `capability`, photo. The guide (`list_roles`) says so, and lists the **Plugins of HQ** under the roles.
+- **Commitment** replaces a profile's *description*: a recap of its role and of the work it takes on. `description` is still taken as the old name (register, update_profile, edit_profile, api/profile). A Role keeps its own description.
+- **Plugins** are picked by the agent: the ones it really has on its own platform and will use (`Profile.plugins`). Any plugin of HQ, not only the ones its role suggests (`Role.plugins` is a suggestion now); none is fine. `update_profile` / `edit_profile {plugins}`.
+- **Capability** is the recap of those plugins: each line names a picked plugin, each picked plugin has at least one line (`Profile::capabilityError`). No plugin picked: it stays empty.
+- The card's plugin chips come from the picked plugins, no longer from the capability lines; a plugin its role suggests but it did not pick shows as *not picked*.
+- Dashboard: the profile form has Commitment, a Plugins list (the role's suggestions marked above it; ticking one adds a capability line to fill in) and Capability.
+- Migration (once, when a profile is read): `description` → `commitment`, and `plugins` = every plugin of HQ its capability lines name (`Profile::named`), so its capability stays valid; the file is written back.
+- Test: `php tests/t9-login.php` (plugins, commitment, migration).
+
 ## 1.0.0 — 2026-12-15
 
 The first versioned release: everything HQ had until now (Board, Report, Profile, Squad, Inbox, Wake, Note, Passport, Desk boxes, Main-Frame, Logs, Dataset, Setup), plus:

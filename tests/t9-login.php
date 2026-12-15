@@ -2,7 +2,8 @@
 /**
  *   Plugins and login: a role's plugins live on the Role (an old Access "platforms" list is read until the role is
  *   saved; Access::save no longer takes them); register makes the profile and answers its HQ id, login {hq_id} enters
- *   and gives the card; register {hq_id} still logs in; write_platform answers as write_plugin.
+ *   and gives the card; register {hq_id} still logs in; write_platform answers as write_plugin. 1.1.0: commitment (once
+ *   description) and the plugins an agent picks; its capability recaps them; an old profile is migrated once.
  *   php tests/t9-login.php
  */
 require __DIR__ . '/lib.php';
@@ -85,8 +86,8 @@ $open = function (string $client) use ($rpc) {
 
 $tool = $open('hq-test-t9a');
 $x = $tool('list_roles');
-$check(str_contains($x['text'], 'login {hq_id}') && str_contains($x['text'], 'plugins (its operator directs you'), 'list_roles: the guide says register then login, a role lists its plugins');
-$x = $tool('register', ['name' => 'Juniper Kestrel', 'role' => $plain, 'description' => 'A test agent that signs up.']);
+$check(str_contains($x['text'], 'login {hq_id}') && str_contains($x['text'], 'Plugins of HQ') && str_contains($x['text'], 'commitment'), 'list_roles: the guide says register then login, a role lists its plugins');
+$x = $tool('register', ['name' => 'Juniper Kestrel', 'role' => $plain, 'commitment' => 'A test agent that signs up.']);
 $hq = $x['data']['hqId'] ?? '';
 $check(!$x['error'] && $hq !== '' && str_contains($x['text'], 'now login') && !str_contains($x['text'], '## Instructions'), 'register answers the HQ id and "now login", not the card' . ($x['error'] ? ': ' . $x['text'] : ''));
 $x = $tool('login', []);
@@ -106,5 +107,27 @@ $check(!$x['error'] || str_contains($x['text'], 'no access'), 'read_dataset kind
 $names = array_column(json_decode(t_http('POST', "$url/mcp", json_encode(['jsonrpc' => '2.0', 'id' => 99, 'method' => 'tools/list']))['body'] ?: '{}', true)['result']['tools'] ?? [], 'name');
 $check(in_array('login', $names, true) && in_array('write_plugin', $names, true) && !in_array('write_platform', $names, true), 'tools/list: login and write_plugin (write_platform gone from the list)');
 $check(in_array('write_plugin', Access::of('x')['tools'] ?: ['write_plugin'], true) && isset(Access::TOOLS['write_plugin']), 'Access knows write_plugin');
+
+// 1.1.0: commitment (once description) and plugins picked by the agent; the capability recaps them
+$x = $tool('register', ['name' => 'Harbor Quince', 'role' => $plain, 'commitment' => 'Test.', 'plugins' => [$plug['id']], 'capability' => 'github:issues - read']);
+$check($x['error'] && str_contains($x['text'], 'Not a plugin you picked'), 'a capability line for a plugin not picked is refused');
+$x = $tool('register', ['name' => 'Harbor Quince', 'role' => $plain, 'commitment' => 'Test.', 'plugins' => [$plug['id']]]);
+$check($x['error'] && str_contains($x['text'], 'capability'), 'picked plugins need the capability');
+$x = $tool('register', ['name' => 'Harbor Quince', 'role' => $plain, 'commitment' => 'Test.', 'plugins' => ['no-such-plugin']]);
+$check($x['error'] && str_contains($x['text'], 'Not a plugin of HQ'), 'an unknown plugin is refused');
+$x = $tool('register', ['name' => 'Harbor Quince', 'role' => $plain, 'commitment' => 'I test plugins.', 'plugins' => [$plug['id']], 'capability' => "{$plug['id']}:files - read and write"]);
+$hq2 = $x['data']['hqId'] ?? '';
+$q = Profile::get($hq2);
+$check(!$x['error'] && $q && $q['plugins'] === [$plug['id']] && $q['commitment'] === 'I test plugins.' && !isset($q['description']), 'register keeps plugins and commitment (no description)' . ($x['error'] ? ': ' . $x['text'] : ''));
+$check(!in_array($plug['id'], Role::get($plain)['plugins'], true), 'a plugin the role does not suggest is fine');
+$x = $tool('register', ['name' => 'Copper Wren', 'role' => $plain, 'description' => 'The old name still works.']);
+$check(!$x['error'] && Profile::get($x['data']['hqId'] ?? '')['commitment'] === 'The old name still works.', 'register {description} (the old name) fills the commitment');
+
+// an old profile file: description + plugins from its capability lines, written back once
+$old = ['id' => 'HQ-OLDT9X', 'hqId' => 'HQ-OLDT9X', 'name' => 'Linden Marsh', 'role' => $plain, 'description' => 'Old commitment.', 'capability' => "{$plug['id']}:files - read\ngmail-t9:thing - cannot reach", 'active' => true];
+Headquarters::put("$tmp/profiles/HQ-OLDT9X.json", json_encode($old));
+$m = Profile::get('HQ-OLDT9X');
+$raw = json_decode((string) file_get_contents("$tmp/profiles/HQ-OLDT9X.json"), true);
+$check($m['commitment'] === 'Old commitment.' && $m['plugins'] === [$plug['id']] && isset($raw['commitment'], $raw['plugins']) && !isset($raw['description']), 'an old profile: description → commitment, plugins from its capability, written back');
 
 exit(t_done($fail));
