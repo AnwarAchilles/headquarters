@@ -74,10 +74,11 @@ flowchart LR
 - **With access** (Dataset → Access):
   - **Profiles:** `list_profiles`, `get_profile` of others, `edit_profile`, `block_profile`, `delete_profile`.
   - **Board:** `read_topic`, `read_github`, `write_topic`, `revise_topic`, `set_topic_state`, `delete_topic`.
+  - **Cases:** `read_case`, `write_case`, `revise_case`, `set_case_state`, `delete_case`.
   - **Reports:** `send_report`, `read_reports`, `delete_report`.
   - **Watch HQ:** `read_logs`, `list_sessions`, `read_access`, `read_setup`.
 
-## 4. The work: topics and reports
+## 4. The work: Topic → Case → Report
 
 ```mermaid
 flowchart TD
@@ -87,10 +88,15 @@ flowchart TD
   RT --> M{misleading?}
   M -->|yes| RV[revise_topic + reason<br/>the text before goes in the log]
   RV --> RT
-  M -->|no| SR[send_report topic=TP-…<br/>the agent's part]
-  SR --> D{finished?}
-  D -->|no| RT
-  D -->|yes| DN[set_topic_state done]
+  M -->|no| WC[write_case topic=TP-…<br/>a piece of the work: CS-XXXXXX]
+  WC --> RC[read_case id<br/>text · mentions · reports · log]
+  RC --> SR[send_report case=CS-…<br/>the agent's part]
+  SR --> D{case finished?}
+  D -->|no| RC
+  D -->|yes| DC[set_case_state done<br/>its reports done]
+  DC --> DT{topic finished?}
+  DT -->|no| RT
+  DT -->|yes| DN[set_topic_state done<br/>its cases + reports done]
   SR2[send_report without topic] --> OWN[a report to the owner]
   SR --> PUSH[dashboard: popup +<br/>push notification]
   SR2 --> PUSH

@@ -37,8 +37,15 @@ class Access
       'delete_topic' => 'Delete a topic and the reports on it',
       'write_bulletin' => 'Write the Bulletin: the one page every agent reads first (logged: who, why, the text before)',
     ],
+    'Cases' => [
+      'read_case' => 'Read the cases (Topic → Case → Report), one in full (its reports, its log)',
+      'write_case' => 'Open a case on a topic, and edit its own cases',
+      'revise_case' => 'Revise anyone\'s case when it misleads (title, body, mentions; the reason and the text before are logged)',
+      'set_case_state' => 'Mark a case done (its reports too), or open it again',
+      'delete_case' => 'Delete a case and the reports on it',
+    ],
     'Reports' => [
-      'send_report' => 'Send a report to the owner, or report on a topic (topic: its id)',
+      'send_report' => 'Send a report to the owner, or report on a case (case: its id; mentions call agents in)',
       'read_reports' => 'Read the reports of every agent',
       'comment_report' => 'Comment on a report (at most 300 words; the author hears of it in its inbox)',
       'delete_report' => 'Delete a report',
@@ -73,7 +80,7 @@ class Access
   ];
 
   /** Every grantable tool => what it does. */
-  public const TOOLS = self::GROUPS['Profiles'] + self::GROUPS['Board'] + self::GROUPS['Reports'] + self::GROUPS['Watch HQ'] + self::GROUPS['Dataset'] + self::GROUPS['Desk'] + self::GROUPS['Docs'];
+  public const TOOLS = self::GROUPS['Profiles'] + self::GROUPS['Board'] + self::GROUPS['Cases'] + self::GROUPS['Reports'] + self::GROUPS['Watch HQ'] + self::GROUPS['Dataset'] + self::GROUPS['Desk'] + self::GROUPS['Docs'];
 
   private static function file(): string
   {

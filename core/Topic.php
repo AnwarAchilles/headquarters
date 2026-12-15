@@ -123,6 +123,7 @@ class Topic
         $comments[$r['topic']][] = $r['createdAt'];
       }
     }
+    $cases = Cases::counts();
     $list = [];
     foreach (self::read() as $p) {
       $p = self::normalize($p);
@@ -137,6 +138,7 @@ class Topic
         'authorName' => self::who($p['author'], $names),
         'authorPhoto' => $p['author'] === self::OWNER ? Inbox::HQ_PHOTO : ($profiles[$p['author']]['photo'] ?? ''),
         'comments' => count($comments[$p['id']] ?? []),
+        'cases' => $cases[$p['id']] ?? 0,
         'lastCommentAt' => isset($comments[$p['id']]) ? max($comments[$p['id']]) : '',
       ];
     }
@@ -247,10 +249,12 @@ class Topic
     self::write($list);
     Activity::add($old ? 'changed' : 'created', 'topic', $p['id'], $p['title'], $old ?? [], $p);
     if ($old && $p['state'] === 'done' && $old['state'] !== 'done') {
-      Report::finish($p['id']); // a topic done: its open reports are done too
+      Cases::follow($p['id'], 'done'); // a topic done: its cases are done too
+      Report::finish($p['id']); // and its open reports (on a case or not)
     }
     if ($old && $p['state'] === 'open' && $old['state'] !== 'open') {
-      Report::reopen($p['id']); // a topic opened (again): every report on it is open again
+      Cases::follow($p['id'], 'open'); // a topic opened (again): its cases are open again
+      Report::reopen($p['id']); // and every report on it
     }
     return [self::get($p['id']), []];
   }
@@ -304,6 +308,7 @@ class Topic
     foreach (array_diff_key($list, $kept) as $p) {
       Activity::add('deleted', 'topic', $id, (string) ($p['title'] ?? ''), $p);
     }
+    Cases::deleteFor($id);
     Report::deleteFor($id);
     return true;
   }

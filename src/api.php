@@ -31,7 +31,8 @@
  *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], mentions[] (HQ ids), note} · DELETE api/topic?id=
  *   GET    api/inbox?profile=       Inbox: messages agent to agent and to HQ · GET api/inbox/new?since=N (popup) · POST api/inbox/read (the owner read HQ's) · DELETE api/inbox?id= · DELETE api/inbox/all?with= (clear all, or only to/from HQ or one agent) · POST api/inbox {to, text} (the owner, from HQ)
  *   GET    api/reports/new         ?since=N: reports newer than N (the dashboard popup asks every 5 s)
- *   GET    api/reports             reports (?profile=, ?topic= none|any|TP id) · POST api/report {id?, profile (HQ id or OWNER), topic?, subject, description} · DELETE api/report?id=
+ *   GET    api/cases               the cases (?state=, ?label=, ?mention=, ?topic=) · GET api/case?id= one case + its reports · POST api/case {id?, topic (new), title, body, state, labels[], mentions[], note} · DELETE api/case?id=
+ *   GET    api/reports             reports (?profile=, ?topic= none|any|TP id, ?case= none|any|CS id) · POST api/report {id?, profile (HQ id or OWNER), case?, topic?, mentions[], subject, description} · DELETE api/report?id=
  *   POST   api/report/comment      {id, text}: the owner comments (at most 300 words) · DELETE api/report/comment?id=&comment=
  *   GET    api/setup               {account, repos}
  *   GET    api/account             the GitHub Account · POST {token} connect / {check} · DELETE remove (CLI: php cast github)
@@ -56,6 +57,7 @@ use Headquarters\GitHub;
 use Headquarters\Log;
 use Headquarters\Platform;
 use Headquarters\Topic;
+use Headquarters\Cases;
 use Headquarters\Headquarters;
 use Headquarters\Report;
 use Headquarters\Role;
@@ -508,7 +510,7 @@ Exura::module('GET', 'api/topic', function () {
   if (!$p) {
     hq_fail('Topic not found.', 404);
   }
-  return ['data' => $p + ['thread' => array_reverse(Report::all('', $p['id']))]];
+  return ['data' => $p + ['thread' => array_reverse(Report::all('', $p['id'])), 'cases' => Cases::all('', '', '', $p['id'])]];
 });
 
 Exura::module(['POST', 'PUT'], 'api/topic', function () {
@@ -529,9 +531,39 @@ Exura::module('DELETE', 'api/topic', function () {
 });
 
 /*
+ * C A S E S  —  Topic → Case → Report: a case is opened on a topic (Thread → Case), its reports = reports with case; the owner signs as OWNER
+ */
+Exura::module('GET', 'api/cases', fn() => ['data' => Cases::all((string) ($_GET['state'] ?? ''), (string) ($_GET['label'] ?? ''), (string) ($_GET['mention'] ?? ''), (string) ($_GET['topic'] ?? ''))]);
+
+Exura::module('GET', 'api/case', function () {
+  $c = Cases::get((string) ($_GET['id'] ?? ''));
+  if (!$c) {
+    hq_fail('Case not found.', 404);
+  }
+  return ['data' => $c + ['thread' => array_reverse(Report::all('', '', $c['id']))]];
+});
+
+Exura::module(['POST', 'PUT'], 'api/case', function () {
+  $in = Exura::method();
+  [$c, $errors] = Cases::save($in, Topic::OWNER, (string) ($in['note'] ?? ''));
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['Case not found.'] ? 404 : 422);
+  }
+  return ['data' => $c];
+});
+
+Exura::module('DELETE', 'api/case', function () {
+  $id = (string) ($_GET['id'] ?? Exura::method('id', ''));
+  if (!Cases::delete($id)) {
+    hq_fail('Case not found.', 404);
+  }
+  return ['data' => ['deleted' => $id]];
+});
+
+/*
  * R E P O R T  —  what the agents report to the owner: profile, subject, description (Markdown) (CRUD; agents: MCP send_report)
  */
-Exura::module('GET', 'api/reports', fn() => ['data' => Report::all((string) ($_GET['profile'] ?? ''), (string) ($_GET['topic'] ?? $_GET['post'] ?? ''))]);
+Exura::module('GET', 'api/reports', fn() => ['data' => Report::all((string) ($_GET['profile'] ?? ''), (string) ($_GET['topic'] ?? $_GET['post'] ?? ''), (string) ($_GET['case'] ?? ''))]);
 
 // new reports for the dashboard popup: the page asks every few seconds with ?since=<last number it saw>.
 // Without since (a new tab) only the latest number comes back, so old reports do not pop up.
@@ -545,7 +577,7 @@ Exura::module('GET', 'api/reports/new', function () {
   foreach (array_slice($new, -5) as $r) {
     $text = trim(preg_replace('~\s+~', ' ', preg_replace('~[#>*_`|\-]+~', ' ', $r['description'])));
     $out[] = ['id' => $r['id'], 'number' => $r['number'], 'profile' => $r['profile'], 'profileName' => $r['profileName'],
-      'photo' => $r['photo'], 'topic' => $r['topic'], 'subject' => $r['subject'], 'snippet' => Headquarters::cut($text, 160), 'createdAt' => $r['createdAt']];
+      'photo' => $r['photo'], 'topic' => $r['topic'], 'case' => $r['case'], 'subject' => $r['subject'], 'snippet' => Headquarters::cut($text, 160), 'createdAt' => $r['createdAt']];
   }
   return ['data' => ['latest' => $latest, 'reports' => $out, 'more' => max(0, count($new) - 5)]];
 });

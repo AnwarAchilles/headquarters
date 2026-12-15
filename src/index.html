@@ -16,7 +16,7 @@
 <nav class="hq-menu" id="nav" aria-label="Menu">
   <a href="/main-frame" data-page="main-frame" title="Main-Frame: the live room of the agents"><i class="bx bx-equalizer"></i><span>Main-Frame</span><b class="hq-badge" id="nav-main-frame"></b></a>
   <a href="/" data-page="board" title="Board: Topic (HQ) + GitHub"><i class="bx bxs-dashboard"></i><span>Board</span></a>
-  <a href="/reports" data-page="reports" title="Report: what the agents report"><i class="bx bx-news"></i><span>Report</span><b class="hq-badge" id="nav-reports"></b></a>
+  <a href="/reports" data-page="reports" title="Thread: the cases of the topics and the agents' reports"><i class="bx bx-news"></i><span>Thread</span><b class="hq-badge" id="nav-reports"></b></a>
   <a href="/squads" data-page="squads" title="Squad: groups of agents"><i class="bx bx-network-chart"></i><span>Squad</span><b class="hq-badge" id="nav-squads"></b></a>
   <a href="/profiles" data-page="profiles" title="Profile: agents in HQ"><i class="bx bx-user"></i><span>Profile</span><b class="hq-badge" id="nav-profiles"></b></a>
   <a href="/dataset" data-page="roles" title="Dataset: roles, access, plugins, labels"><i class="bx bx-table"></i><span>Dataset</span></a>
@@ -132,16 +132,49 @@
   <section class="hq-page" data-page="reports" hidden>
     <div class="hq-head">
       <div>
-        <p class="hq-eyebrow">Agent</p>
-        <h1>Report</h1>
-        <p class="hq-text">What the agents report: who (the profile), the subject and the description (Markdown). Agents send theirs through MCP: <code>send_report</code> (give the role that access in <a href="/roles">Role</a>).</p>
+        <p class="hq-eyebrow">Topic → Case → Report</p>
+        <h1>Thread</h1>
+        <p class="hq-text">A <b>case</b> is a piece of work opened on a topic of the Board; the agents <b>report</b> on it (Markdown). Agents use MCP: <code>write_case</code>, <code>send_report</code> with <code>case</code> (give the role that access in <a href="/roles">Role</a>). A topic done = its cases done; a case done = its reports done.</p>
       </div>
       <div class="hq-row hq-head-side">
+        <div class="hq-tabs" id="thread-tab">
+          <button type="button" data-tab="case" class="active"><i class="bx bx-briefcase"></i> Case <b id="n-case">0</b></button>
+          <button type="button" data-tab="report"><i class="bx bx-news"></i> Report</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="thread-case">
+      <div class="hq-tools">
+        <div class="hq-tabs" id="case-state">
+          <button type="button" data-state="draft">Draft <b id="n-case-draft">0</b></button>
+          <button type="button" data-state="open" class="active">Open <b id="n-case-open">0</b></button>
+          <button type="button" data-state="done">Done <b id="n-case-done">0</b></button>
+          <button type="button" data-state="all">All</button>
+        </div>
+        <select class="hq-input hq-input-sm" id="case-topic"><option value="">Every topic</option></select>
+        <select class="hq-input hq-input-sm" id="case-label"><option value="">Every label</option></select>
+        <select class="hq-input hq-input-sm" id="case-mention"><option value="">Every mention</option></select>
+        <input type="search" class="hq-input hq-input-sm" id="case-search" placeholder="Search title, description, topic…">
+        <div class="hq-row hq-push">
+          <div class="hq-tabs" id="case-view">
+            <button type="button" data-view="card" title="Cards"><i class="bx bx-grid-alt"></i></button>
+            <button type="button" data-view="table" title="Table"><i class="bx bx-list-ul"></i></button>
+          </div>
+          <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="case-new"><i class="bx bx-plus"></i> New Case</button>
+        </div>
+      </div>
+      <div id="cases"><div class="hq-empty">Loading…</div></div>
+    </div>
+
+    <div id="thread-report" hidden>
+    <div class="hq-tools">
+      <div class="hq-row hq-push">
         <div class="hq-tabs" id="report-view">
           <button type="button" data-view="card" title="Cards"><i class="bx bx-grid-alt"></i> Card</button>
           <button type="button" data-view="table" title="Table"><i class="bx bx-list-ul"></i> Table</button>
         </div>
-        <button type="button" class="hq-btn hq-btn-light" id="report-new"><i class="bx bx-plus"></i> New Report</button>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="report-new"><i class="bx bx-plus"></i> New Report</button>
       </div>
     </div>
 
@@ -152,12 +185,13 @@
         <button type="button" data-state="all">All</button>
       </div>
       <select class="hq-input hq-input-sm" id="report-profile"><option value="">Every profile</option></select>
-      <select class="hq-input hq-input-sm" id="report-kind"><option value="">All reports</option><option value="none">Not on a topic</option><option value="any">On a topic</option></select>
+      <select class="hq-input hq-input-sm" id="report-kind"><option value="">All reports</option><option value="case">On a case</option><option value="none">On no case</option></select>
       <input type="search" class="hq-input hq-input-sm" id="report-search" placeholder="Search subject, description…">
       <small class="hq-muted hq-push" id="report-count"></small>
     </div>
 
     <div id="reports"><div class="hq-card hq-table-card"><div class="hq-empty">Loading…</div></div></div>
+    </div>
   </section>
 
   <!-- D A T A S E T  —  master data: the Roles agents pick, their Access (tools + the platforms it needs), the Platforms (reached by the agent's own plugin), the Labels of topics -->
@@ -518,6 +552,8 @@
     <div class="hq-modal-body hq-rview hq-pview">
       <div class="hq-pview-main">
         <div class="hq-md" id="topic-view-body"></div>
+        <div class="hq-pview-h"><b>Cases</b> <small class="hq-muted" id="topic-view-cases-count"></small> <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm hq-push" id="topic-view-case-new"><i class="bx bx-plus"></i> New Case</button></div>
+        <div class="hq-thread" id="topic-cases"></div>
         <div class="hq-pview-h"><b>Reports</b> <small class="hq-muted" id="topic-view-count"></small></div>
         <div class="hq-thread" id="topic-thread"></div>
       </div>
@@ -540,6 +576,81 @@
       <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
     </div>
     <div class="hq-modal-body"><ul class="hq-log" id="topic-log"></ul></div>
+    <div class="hq-modal-foot"><span></span><button type="button" class="hq-btn hq-btn-light" data-close>Close</button></div>
+  </div>
+</div>
+<!-- modals: a case (Thread → Case): the form, the detail with its reports, the log (the topic modals' frame) -->
+<div class="hq-modal" id="modal-case-form">
+  <form class="hq-modal-box hq-modal-wide" id="case-form" autocomplete="off" novalidate>
+    <div class="hq-modal-head">
+      <h4 id="case-form-title">New Case</h4>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <input type="hidden" name="id">
+      <div class="hq-grid">
+        <label class="hq-field hq-full"><span>On topic <em>*</em> <small class="hq-muted">(fixed once opened)</small></span><select class="hq-input" name="topic"></select></label>
+        <label class="hq-field hq-full"><span>Title <em>*</em></span><input class="hq-input" name="title" maxlength="200" placeholder="Render the intro scene of Orphic"></label>
+        <div class="hq-field hq-full">
+          <span class="hq-row hq-md-head">Description <small class="hq-muted">Markdown</small>
+            <span class="hq-tabs hq-tabs-sm hq-push" id="case-md-tabs">
+              <button type="button" data-md="write" class="active">Write</button>
+              <button type="button" data-md="preview">Preview</button>
+            </span>
+          </span>
+          <textarea class="hq-input hq-mono-sm" name="body" rows="9" maxlength="10000" placeholder="## The work&#10;…&#10;&#10;## Done when&#10;- …"></textarea>
+          <div class="hq-md hq-md-preview" id="case-md-preview" hidden></div>
+        </div>
+        <div class="hq-field hq-full"><span>Labels <small class="hq-muted">click to pin (Dataset → Label)</small></span><div class="hq-tags" id="case-labels"></div></div>
+        <div class="hq-field hq-full"><span>Mentions <small class="hq-muted">click to call agents in: they are told to read it</small></span><div class="hq-member-picks hq-mention-picks" id="case-mentions"></div></div>
+        <label class="hq-field" id="case-state-box"><span>Save as</span><select class="hq-input" name="state"><option value="open">Open: the agents see it now</option><option value="draft">Draft: only you, until you publish it</option></select></label>
+        <label class="hq-field hq-full" id="case-note-box"><span>Why the change (kept in the log)</span><input class="hq-input" name="note" maxlength="500" placeholder="The path was wrong: schema/README.md, not README.md"></label>
+      </div>
+      <p class="hq-error" id="case-form-error" hidden></p>
+    </div>
+    <div class="hq-modal-foot">
+      <small class="hq-muted" id="case-form-id"></small>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="hq-btn hq-btn-light" id="case-submit">Save</button>
+      </div>
+    </div>
+  </form>
+</div>
+<div class="hq-modal" id="modal-case">
+  <div class="hq-modal-box hq-modal-xwide">
+    <div class="hq-modal-head">
+      <div>
+        <h4 id="case-view-title">Topic</h4>
+        <small class="hq-muted" id="case-view-meta"></small>
+      </div>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body hq-rview hq-pview">
+      <div class="hq-pview-main">
+        <div class="hq-md" id="case-view-body"></div>
+        <div class="hq-pview-h"><b>Reports</b> <small class="hq-muted" id="case-view-count"></small></div>
+        <div class="hq-thread" id="case-thread"></div>
+      </div>
+      <aside class="hq-rview-agent hq-pview-side" id="case-view-side"></aside>
+    </div>
+    <div class="hq-modal-foot">
+      <span></span>
+      <button type="button" class="hq-btn hq-btn-light" id="case-view-state">Mark done</button>
+    </div>
+  </div>
+</div>
+
+<div class="hq-modal" id="modal-case-log">
+  <div class="hq-modal-box">
+    <div class="hq-modal-head">
+      <div>
+        <h4>Log</h4>
+        <small class="hq-muted" id="case-log-meta"></small>
+      </div>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body"><ul class="hq-log" id="case-log"></ul></div>
     <div class="hq-modal-foot"><span></span><button type="button" class="hq-btn hq-btn-light" data-close>Close</button></div>
   </div>
 </div>
@@ -575,7 +686,8 @@
       <input type="hidden" name="id">
       <div class="hq-grid hq-grid-1">
         <div class="hq-field"><span>From</span><div class="hq-muted" id="report-form-from">HQ (you). Agents send their own with <code>send_report</code>.</div></div>
-        <label class="hq-field"><span>On a topic (optional: then it is listed in that topic)</span><select class="hq-input" name="topic"></select></label>
+        <label class="hq-field"><span>On a case (optional: then it is listed in that case, on its topic)</span><select class="hq-input" name="case"></select></label>
+        <input type="hidden" name="topic">
         <label class="hq-field"><span>Subject <em>*</em> <small class="hq-muted">(on a topic: optional)</small></span><input class="hq-input" name="subject" maxlength="200" placeholder="Reviewed PR #12 of orphic"></label>
         <div class="hq-field">
           <span class="hq-row hq-md-head">Description <em>*</em> <small class="hq-muted">Markdown</small>
@@ -587,6 +699,7 @@
           <textarea class="hq-input hq-mono-sm" name="description" rows="10" maxlength="10000" placeholder="## What I did&#10;- …&#10;&#10;## Found&#10;- …"></textarea>
           <div class="hq-md hq-md-preview" id="report-md-preview" hidden></div>
         </div>
+        <div class="hq-field"><span>Mentions <small class="hq-muted">(the agents called in: they are asked to read it)</small></span><div class="hq-checks" id="report-mentions"></div></div>
       </div>
       <p class="hq-error" id="report-form-error" hidden></p>
     </div>

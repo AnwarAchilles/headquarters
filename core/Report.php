@@ -7,9 +7,11 @@ namespace Headquarters;
  *
  * What an agent reports to the owner: who (a profile), the subject and the description (Markdown). CRUD on the dashboard
  * (Report page); an agent sends its own with the MCP tool send_report. A report with "topic" is listed in a
- * topic (Topic): one topic, many reports, the agents who took part. The owner writes too (profile "OWNER"). Stored in storage/reports.json:
+ * topic (Topic); one with "case" in a case (Cases: Topic → Case → Report; its topic follows the case). Mentions call agents in,
+ * like a topic. The owner writes too (profile "OWNER"). Stored in storage/reports.json:
  *   [{id "RP-7K2M9P" (made by HQ, like an HQ id: reports get deleted, so no 1, 2, 3), number (internal order, never shown;
- *     the dashboard popup asks for the ones after it), profile (HQ id or OWNER = HQ), topic (TP id, or ''), subject, description,
+ *     the dashboard popup asks for the ones after it), profile (HQ id or OWNER = HQ), topic (TP id, or ''), case (CS id, or ''),
+ *     mentions (HQ ids), readBy {HQ id: when}, subject, description,
  *     state (open | done, like a topic: the owner marks one done once dealt with; an old closed reads as done),
  *     comments [{id "CM-…", by (HQ id or OWNER), text (plain, at most Inbox::WORDS words), createdAt}], createdAt, updatedAt}]
  * Comments: the owner on the dashboard (api/report/comment), agents with comment_report; the report's author hears of
@@ -73,6 +75,9 @@ class Report
       'number' => (int) ($r['number'] ?? 0),
       'profile' => strtoupper(trim((string) ($r['profile'] ?? ''))),
       'topic' => Topic::key((string) ($r['topic'] ?? $r['post'] ?? '')),
+      'case' => Cases::key((string) ($r['case'] ?? '')),
+      'mentions' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($r['mentions'] ?? []))))),
+      'readBy' => array_filter((array) ($r['readBy'] ?? []), 'is_string'),
       'subject' => Headquarters::cut(trim((string) ($r['subject'] ?? '')), 200),
       'description' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($r['description'] ?? $r['message'] ?? ''))), 10000),
       'state' => in_array($r['state'] ?? 'open', ['done', 'closed'], true) ? 'done' : 'open',
@@ -152,7 +157,7 @@ class Report
    * Every report, newest first; profileName + photo added. profile = one profile's; topic = '' every report,
    * 'none' only the ones on no topic, 'any' only the ones on a topic, or one topic's (its thread).
    */
-  public static function all(string $profile = '', string $topic = ''): array
+  public static function all(string $profile = '', string $topic = '', string $case = '', string $mention = ''): array
   {
     $profiles = [];
     foreach (Profile::all() as $p) {
@@ -162,12 +167,14 @@ class Report
     foreach (self::read() as $r) {
       $r = self::normalize($r);
       $onPost = $topic === '' || ($topic === 'none' ? $r['topic'] === '' : ($topic === 'any' ? $r['topic'] !== '' : $r['topic'] === strtoupper($topic)));
-      if ($r['id'] !== '' && $onPost && ($profile === '' || $r['profile'] === strtoupper($profile))) {
+      $onCase = $case === '' || ($case === 'none' ? $r['case'] === '' : ($case === 'any' ? $r['case'] !== '' : $r['case'] === Cases::key($case)));
+      if ($r['id'] !== '' && $onPost && $onCase && ($mention === '' || in_array(strtoupper($mention), $r['mentions'], true)) && ($profile === '' || $r['profile'] === strtoupper($profile))) {
         $p = $profiles[$r['profile']] ?? null;
         $r['comments'] = array_map(fn($c) => $c + [
           'byName' => $c['by'] === Topic::OWNER ? 'HQ' : ($profiles[$c['by']]['name'] ?? $c['by']),
           'byPhoto' => $c['by'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($profiles[$c['by']]['photo'] ?? ''),
         ], $r['comments']);
+        $r['mentionNames'] = array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $r['mentions']);
         $list[] = $r +['profileName' => $r['profile'] === Topic::OWNER ? 'HQ' : ($p['name'] ?? ''), 'photo' => $r['profile'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($p['photo'] ?? '')];
       }
     }
@@ -186,15 +193,15 @@ class Report
     return null;
   }
 
-  /** A topic opened (again): every report on it is open too. The ids opened. */
-  public static function reopen(string $topic): array
+  /** A topic (or a case: $case) opened (again): every report on it is open too. The ids opened. */
+  public static function reopen(string $topic, string $case = ''): array
   {
     $list = self::read();
     $opened = [];
     $now = date('c');
     foreach ($list as $i => $r) {
       $old = self::normalize($r);
-      if ($old['topic'] !== $topic || $old['state'] === 'open') {
+      if (($case !== '' ? $old['case'] !== Cases::key($case) : $old['topic'] !== $topic) || $old['state'] === 'open') {
         continue;
       }
       $list[$i] = ['state' => 'open', 'updatedAt' => $now] + $old;
@@ -207,15 +214,15 @@ class Report
     return $opened;
   }
 
-  /** A topic marked done: its open reports are done too. The ids done. */
-  public static function finish(string $topic): array
+  /** A topic (or a case: $case) marked done: its open reports are done too. The ids done. */
+  public static function finish(string $topic, string $case = ''): array
   {
     $list = self::read();
     $done = [];
     $now = date('c');
     foreach ($list as $i => $r) {
       $old = self::normalize($r);
-      if ($old['topic'] !== $topic || $old['state'] === 'done') {
+      if (($case !== '' ? $old['case'] !== Cases::key($case) : $old['topic'] !== $topic) || $old['state'] === 'done') {
         continue;
       }
       $list[$i] = ['state' => 'done', 'updatedAt' => $now] + $old;
@@ -229,8 +236,8 @@ class Report
   }
 
   /**
-   * Create (no id) or update (id) {profile, topic, subject, description (or message, the old name)}. On a topic the subject
-   * may be left out ("Re: <the topic's title>"). Returns [report, errors].
+   * Create (no id) or update (id) {profile, case, topic, mentions, subject, description (or message, the old name)}. On a case (its
+   * topic follows it) or a topic the subject may be left out ("Re: <its title>"). Returns [report, errors].
    */
   public static function save(array $in): array
   {
@@ -252,8 +259,27 @@ class Report
     if (!isset($in['topic']) && isset($in['post'])) {
       $in['topic'] = $in['post']; // the old name
     }
-    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'topic', 'subject', 'description', 'state']))));
+    $nobody = [];
+    if (array_key_exists('mentions', $in)) {
+      [$in['mentions'], $nobody] = Topic::people($in['mentions']);
+    }
+    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'case', 'topic', 'mentions', 'subject', 'description', 'state']))));
     $errors = [];
+    if ($nobody) {
+      $errors[] = 'Not a profile of HQ: ' . implode(', ', $nobody) . ' (mention by HQ id or full name).';
+    }
+    if ($r['case'] !== '') {
+      $case = Cases::get($r['case']);
+      if (!$case) {
+        $errors[] = "Case {$r['case']} is not in HQ.";
+      } else {
+        $r['case'] = $case['id'];
+        $r['topic'] = $case['topic']; // a case's report is on its topic too
+        if ($r['subject'] === '') {
+          $r['subject'] = Headquarters::cut('Re: ' . $case['title'], 200);
+        }
+      }
+    }
     if ($r['profile'] === '' || ($r['profile'] !== Topic::OWNER && !Profile::get($r['profile']))) {
       $errors[] = 'Pick the profile (who reports).';
     }
@@ -285,6 +311,9 @@ class Report
       $r['createdAt'] = $now;
     }
     $r['updatedAt'] = $now;
+    if (!$old || $r['description'] !== $old['description'] || $r['subject'] !== $old['subject'] || $r['mentions'] !== $old['mentions']) {
+      $r['readBy'] = []; // changed: the mentioned agents read it again
+    }
     if ($index !== null) {
       $list[$index] = $r;
     } else {
@@ -295,12 +324,12 @@ class Report
     return [self::get($r['id']), []];
   }
 
-  /** Delete the reports on a topic (the topic was deleted). */
-  public static function deleteFor(string $topic): void
+  /** Delete the reports on a topic (or a case: $case) that was deleted. */
+  public static function deleteFor(string $topic, string $case = ''): void
   {
     $topic = strtoupper(trim($topic));
     $list = self::read();
-    $kept = array_filter($list, fn($r) => Topic::key((string) ($r['topic'] ?? $r['post'] ?? '')) !== Topic::key($topic));
+    $kept = array_filter($list, fn($r) => $case !== '' ? Cases::key((string) ($r['case'] ?? '')) !== Cases::key($case) : Topic::key((string) ($r['topic'] ?? $r['post'] ?? '')) !== Topic::key($topic));
     if (count($kept) !== count($list)) {
       self::write($kept);
       foreach (array_diff_key($list, $kept) as $r) {
@@ -322,5 +351,23 @@ class Report
       Activity::add('deleted', 'report', $id, (string) ($r['subject'] ?? ''), $r);
     }
     return true;
+  }
+  /** The open reports that mention an agent and that it has not read since their last change. */
+  public static function unread(string $hqId): array
+  {
+    return array_values(array_filter(self::all('', '', '', $hqId), fn($r) => $r['state'] === 'open' && $r['profile'] !== $hqId && !isset($r['readBy'][$hqId])));
+  }
+
+  /** A mentioned agent read the report (no activity: only the mention hint goes). */
+  public static function seen(string $id, string $hqId): void
+  {
+    $list = self::read();
+    foreach ($list as $i => $r) {
+      if (($r['id'] ?? '') === $id && in_array($hqId, (array) ($r['mentions'] ?? []), true) && !isset($r['readBy'][$hqId])) {
+        $list[$i]['readBy'][$hqId] = date('c');
+        self::write($list);
+        return;
+      }
+    }
   }
 }

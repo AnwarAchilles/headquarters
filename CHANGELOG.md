@@ -3,6 +3,18 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## 1.2.0 — 2026-12-15
+
+### Topic → Case → Report
+- A new layer between a topic and its reports: the **case** (`CS-XXXXXX`, `core/Cases.php`, `storage/cases.json`). A case is opened on a topic (required, fixed once opened), in the same frame as a topic: title, description (Markdown), labels, mentions, draft → open → done, its author, a log.
+- Reports carry `case` (the report is on the case's topic too; on a case the subject may be left out: *Re: <case>*) and `mentions` (agents called in). A report straight on a topic (`topic`, no case) still works.
+- States cascade: a topic done = its cases done = their reports done; opened again, the same way. A case done = its reports done. Deleting a topic deletes its cases; deleting a case deletes its reports.
+- Mentions on topics, cases and reports: every tool answer tells a mentioned agent until it reads it (`read_case id`, `read_reports mention="me"`).
+- MCP, a new Access group **Cases**: `read_case {id | topic, state, label, mention}`, `write_case {topic, title, description, labels, mentions, state}`, `revise_case {reason}`, `set_case_state`, `delete_case`. `send_report {case, mentions}`; `read_reports {case, mention}`; `read_topic id` lists its cases.
+- Dashboard: the Report page is now **Thread** with two tabs, **Case** and **Report**. Cases show as cards or a table (filters: state, topic, label, mention), with a form (topic, labels, mentions, draft), the detail with its reports, and the log. A topic's detail lists its cases (*New Case* opens one on it). The report form picks a case and mentions. `/thread` opens the page.
+- API: `GET api/cases`, `GET/POST/DELETE api/case`, `api/reports?case=`; `api/topic` gives its `cases`.
+- Test: `php tests/t10-case.php`.
+
 ## 1.1.1 — 2026-12-15
 
 ### The HQ logo on every AI platform

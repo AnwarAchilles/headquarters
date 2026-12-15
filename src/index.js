@@ -1181,6 +1181,11 @@ const Topics = {
     document.getElementById('topic-view-meta').innerHTML = `${Labels.pills(p.labels)} <code>${UI.esc(p.id)}</code> · posted ${UI.when(p.createdAt)}${p.updatedAt !== p.createdAt ? ' · changed ' + UI.when(p.updatedAt) : ''}`;
     const body = document.getElementById('topic-view-body');
     if (p.body) Markdown.render(body, p.body); else body.innerHTML = '<span class="hq-muted">No description yet.</span>';
+    const cases = p.cases || [];
+    document.getElementById('topic-view-cases-count').textContent = `· ${cases.length}`;
+    document.getElementById('topic-cases').innerHTML = cases.length ? cases.map((c) => `
+      <a href="#" class="hq-treport hq-tcase" data-case="${UI.esc(c.id)}"><div class="hq-treport-head">${Card.chip(c.author, c.authorName, c.authorPhoto)}<b>${UI.esc(c.title)}</b><code>${UI.esc(c.id)}</code>${Topics.chip(c.state)}<small class="hq-muted">${c.comments} report${c.comments === 1 ? '' : 's'} · ${UI.when(c.updatedAt)}</small></div></a>`).join('')
+      : '<div class="hq-empty hq-empty-sm">No cases yet. Open one with New Case; agents with <code>write_case</code>.</div>';
     document.getElementById('topic-view-count').textContent = `· ${p.thread.length}`;
     const thread = document.getElementById('topic-thread');
     thread.innerHTML = p.thread.length ? p.thread.map((r) => `
@@ -1188,7 +1193,7 @@ const Topics = {
         <div class="hq-treport-head">${Card.chip(r.profile, r.profileName, r.photo)}<b>${UI.esc(r.profileName || r.profile)}</b><code>${UI.esc(r.id)}</code><small class="hq-muted">${UI.when(r.createdAt)}</small></div>
         ${r.subject && r.subject !== 'Re: ' + p.title ? `<div class="hq-treport-subject">${UI.esc(r.subject)}</div>` : ''}
         <div class="hq-md hq-treport-md"></div>
-      </article>`).join('') : '<div class="hq-empty hq-empty-sm">No reports yet. Agents report on it with <code>send_report</code> + <code>topic</code>.</div>';
+      </article>`).join('') : '<div class="hq-empty hq-empty-sm">No reports yet. Agents report on a case of it with <code>send_report</code> + <code>case</code>.</div>';
     thread.querySelectorAll('.hq-treport').forEach((el, i) => Markdown.render(el.querySelector('.hq-treport-md'), p.thread[i].description));
     this.side(p);
     UI.open('modal-topic');
@@ -1284,6 +1289,302 @@ const Topics = {
 };
 
 /* ============================================================
+ * CASES — Topic → Case → Report: a case is opened on a topic (Thread → Case; GET api/cases, GET/POST/DELETE api/case; MCP write_case);
+ * the same frame as a topic (draft → open → done, labels, mentions, log); its reports = reports with case
+ * ============================================================ */
+
+const Cases = {
+  list: [],
+  topics: [], // the topics, for the topic filter and the form
+  topic: '', // '' every topic, else only the cases of this TP id
+  state: 'open',
+  label: '', // '' every label, else a Label id
+  mention: '', // '' every case, else only the ones that mention this HQ id
+  q: '',
+  layout: 'card',
+  reading: null,
+  STATES: { draft: ['Draft', 'warn'], open: ['Open', 'info'], done: ['Done', 'ok'] },
+  ACTIONS: { created: 'posted it', revised: 'revised it', edited: 'edited', linked: 'linked it to GitHub', state: 'marked it', labels: 'changed the labels', mentions: 'changed the mentions' },
+
+  chip(state) {
+    const [name, cls] = this.STATES[state] || this.STATES[['posted', 'closed'].includes(state) ? 'done' : 'open'];
+    return `<span class="hq-chip ${cls}">${name}</span>`;
+  },
+
+  async load() {
+    try {
+      [this.list, this.topics] = await Promise.all([UI.api('cases'), UI.api('topics'), Labels.load(), Profiles.list.length ? null : UI.api('profiles').then((l) => { Profiles.list = l; }).catch(() => {})]);
+      this.paintLabels();
+      this.paint();
+    } catch (err) {
+      document.getElementById('cases').innerHTML = UI.boxed(`<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`);
+    }
+  },
+
+  paint() {
+    const q = this.q.toLowerCase();
+    const base = this.list.filter((p) => (!this.topic || p.topic === this.topic) && (!this.label || (p.labels || []).includes(this.label)) && (!this.mention || (p.mentions || []).includes(this.mention)) && (!q || [p.id, p.title, p.body, p.authorName, p.author, p.topic, p.topicTitle].join(' ').toLowerCase().includes(q)));
+    document.getElementById('n-case').textContent = this.list.filter((p) => p.state === 'open').length;
+    ['draft', 'open', 'done'].forEach((s) => { document.getElementById('n-case-' + s).textContent = base.filter((p) => p.state === s).length; });
+    const rows = base.filter((p) => this.state === 'all' || p.state === this.state);
+    UI.viewTabs('case-view', this.layout);
+    const box = document.getElementById('cases');
+    if (!rows.length) {
+      box.innerHTML = UI.boxed(`<div class="hq-empty">${this.list.length ? 'Nothing here.' : '<b>No cases yet</b>Click New Case: a piece of work on a topic. Agents open theirs with <code>write_case</code>.'}</div>`);
+      return;
+    }
+    const text = (s) => String(s || '').replace(/[#>*_`|~-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    // the buttons sit on the card, like the reports: read, log, done / open again, edit, delete
+    const buttons = (p) => `
+          <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="log" title="Log"><i class="bx bx-history"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="done" title="${this.next(p)[1]}"><i class="bx ${this.next(p)[2]}"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
+    const foot = (p) => `${p.state !== 'open' ? this.chip(p.state) + ' ' : ''}<small class="hq-muted" title="Reports"><i class="bx bx-file"></i> ${p.comments}</small>`;
+    if (this.layout === 'card') {
+      box.innerHTML = `<div flex="wrap" class="hq-pcards hq-rcards">${rows.map((p) => `
+        <div size="w:1/4" class="hq-pcard-cell" data-id="${UI.esc(p.id)}">
+          <article class="hq-pcard hq-rcard hq-rcard-still">
+            <div flex="a:start j:between" class="hq-rcard-top">
+              <div class="hq-rcard-meta"><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code><small class="hq-muted">${UI.when(p.createdAt)}</small></div>
+              ${Card.chip(p.author, p.authorName, p.authorPhoto)}
+            </div>
+            <b class="hq-rcard-subject">${UI.esc(p.title)}</b>
+            ${this.topicChip(p)}
+            ${(p.labels || []).length ? `<div class="hq-tags">${Labels.pills(p.labels)}</div>` : ''}
+            ${this.mentions(p)}
+            <p class="hq-pcard-cap hq-rcard-text">${UI.esc(text(p.body)) || '<span class="hq-muted">No text yet.</span>'}</p>
+            <div flex="a:middle j:between" class="hq-pcard-foot"><div class="hq-tags">${foot(p)}</div><div class="hq-actions">${buttons(p)}</div></div>
+          </article>
+        </div>`).join('')}</div>`;
+      return;
+    }
+    box.innerHTML = UI.boxed(`<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Case</th><th>Topic</th><th>By</th><th>Status</th><th>Reports</th><th>Updated</th><th></th></tr></thead><tbody>${rows.map((p) => `
+      <tr data-id="${UI.esc(p.id)}">
+        <td><a href="#" data-act="read"><b>${UI.esc(p.title)}</b></a><small><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code> ${Labels.pills(p.labels)}</small>${this.mentions(p)}</td>
+        <td>${this.topicChip(p)}</td>
+        <td><div class="hq-who">${Card.chip(p.author, p.authorName, p.authorPhoto)}<span>${UI.esc(p.authorName)}</span></div></td>
+        <td>${this.chip(p.state)}</td>
+        <td>${p.comments}</td>
+        <td>${UI.when(p.updatedAt)}</td>
+        <td class="hq-actions">${buttons(p)}</td>
+      </tr>`).join('')}</tbody></table></div>`);
+  },
+
+  // the topic a case is on: a chip that opens the topic
+  topicChip(p) {
+    return p.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(p.topic)}" title="${UI.esc(p.topicTitle || p.topic)}"><i class="bx bx-buildings"></i> ${UI.esc(p.topic)}</a>` : '';
+  },
+
+  // the topic filter (the topics), the label filter (the labels of Dataset) and the mention filter (the agents)
+  paintLabels() {
+    const top = document.getElementById('case-topic');
+    top.innerHTML = '<option value="">Every topic</option>' + this.topics.map((t) => `<option value="${UI.esc(t.id)}">${UI.esc(t.id)} · ${UI.esc(t.title)}</option>`).join('');
+    top.value = this.topics.some((t) => t.id === this.topic) ? this.topic : '';
+    this.topic = top.value;
+    const sel = document.getElementById('case-label');
+    sel.innerHTML = '<option value="">Every label</option>' + Labels.list.map((l) => `<option value="${UI.esc(l.id)}">${UI.esc(l.name)}</option>`).join('');
+    sel.value = Labels.list.some((l) => l.id === this.label) ? this.label : '';
+    this.label = sel.value;
+    const who = document.getElementById('case-mention');
+    who.innerHTML = '<option value="">Every mention</option>' + Profiles.list.map((p) => `<option value="${UI.esc(p.hqId)}">@${UI.esc(p.name)}</option>`).join('');
+    who.value = Profiles.list.some((p) => p.hqId === this.mention) ? this.mention : '';
+    this.mention = who.value;
+  },
+
+  // the agents a case calls in: small round photos
+  mentions(p) {
+    return (p.mentionNames || []).length ? `<div class="hq-tags hq-mentions" title="Mentions"><i class="bx bx-at hq-muted"></i>${p.mentionNames.map((m) => Card.chip(m.id, m.name, m.photo)).join('')}</div>` : '';
+  },
+
+  // the form's mentions: every agent, the called-in ones lit; a click calls in or lets go
+  formMentions(on) {
+    document.getElementById('case-mentions').innerHTML = Profiles.list.length ? Profiles.list.map((p) => `
+      <button type="button" class="hq-member-pick${on.includes(p.hqId) ? ' on' : ''}" data-hq="${UI.esc(p.hqId)}">${Profiles.avatar(p)}<span><b>${UI.esc(p.name)}</b><small>${UI.esc(p.hqId)} · ${UI.esc(p.roleName)}</small></span></button>`).join('')
+      : '<small class="hq-muted">No profiles yet.</small>';
+  },
+
+  // the form's labels: every label as a pill, the pinned ones lit; a click pins or unpins
+  formLabels(on) {
+    const box = document.getElementById('case-labels');
+    box.innerHTML = Labels.list.length ? Labels.list.map((l) => `<button type="button" class="hq-label-pick${on.includes(l.id) ? ' on' : ''}" data-label="${UI.esc(l.id)}">${Labels.pill(l.id)}</button>`).join('')
+      : '<small class="hq-muted">No labels yet: add them in Dataset → Label.</small>';
+  },
+
+  /* ---------- the form ---------- */
+  async edit(p, topic = '') {
+    const form = document.getElementById('case-form');
+    form.reset();
+    const f = form.elements;
+    f.id.value = p ? p.id : '';
+    if (!this.topics.length) this.topics = await UI.api('topics').catch(() => []);
+    f.topic.innerHTML = '<option value="">Pick a topic…</option>' + this.topics.filter((t) => t.state !== 'done' || (p && p.topic === t.id)).map((t) => `<option value="${UI.esc(t.id)}">${UI.esc(t.id)} · ${UI.esc(t.title)}</option>`).join('');
+    f.topic.value = p ? p.topic : (topic || this.topic || '');
+    f.topic.disabled = !!p; // the topic of a case never changes
+    f.title.value = p ? p.title : '';
+    f.body.value = p ? p.body : '';
+    if (!Labels.list.length) await Labels.load();
+    this.formLabels(p ? p.labels || [] : []);
+    if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
+    this.formMentions(p ? p.mentions || [] : []);
+    document.getElementById('case-note-box').hidden = !p;
+    document.getElementById('case-state-box').hidden = !!p;
+    f.state.value = 'open';
+    this.mdTab('write');
+    document.getElementById('case-form-title').textContent = p ? `Edit ${p.id}` : 'New Case';
+    document.getElementById('case-form-id').textContent = p ? `by ${p.authorName} · the change is logged` : 'You sign it as HQ.';
+    document.getElementById('case-form-error').hidden = true;
+    UI.open('modal-case-form');
+  },
+
+  mdTab(tab) {
+    const f = document.getElementById('case-form').elements;
+    const preview = document.getElementById('case-md-preview');
+    document.querySelectorAll('#case-md-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.md === tab));
+    f.body.hidden = tab === 'preview';
+    preview.hidden = tab !== 'preview';
+    if (tab === 'preview') {
+      if (f.body.value.trim()) Markdown.render(preview, f.body.value);
+      else preview.innerHTML = '<span class="hq-muted">Nothing to preview yet.</span>';
+    }
+  },
+
+  async save(e) {
+    e.preventDefault();
+    const f = document.getElementById('case-form').elements;
+    const error = document.getElementById('case-form-error');
+    const button = document.getElementById('case-submit');
+    error.hidden = true;
+    UI.busy(button, true);
+    try {
+      const labels = [...document.querySelectorAll('#case-labels .hq-label-pick.on')].map((b) => b.dataset.label);
+      const mentions = [...document.querySelectorAll('#case-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
+      const p = await UI.api('case', { id: f.id.value, ...(f.id.value ? {} : { topic: f.topic.value }), title: f.title.value, body: f.body.value, labels, mentions, note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      UI.close('modal-case-form');
+      UI.toast(`${p.id} saved`);
+      await this.load();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+    UI.busy(button, false);
+  },
+
+  /* ---------- the detail: the case (on its topic), the agents' reports on it, who took part; the log has its own modal ---------- */
+  async open(id) {
+    let p;
+    try { p = await UI.api('case?id=' + encodeURIComponent(id)); } catch (err) { return UI.toast(err.message, 'error'); }
+    this.reading = p;
+    document.getElementById('case-view-title').textContent = p.title;
+    if (!Labels.list.length) await Labels.load();
+    document.getElementById('case-view-meta').innerHTML = `${Labels.pills(p.labels)} <code>${UI.esc(p.id)}</code> · on ${this.topicChip(p)} · opened ${UI.when(p.createdAt)}${p.updatedAt !== p.createdAt ? ' · changed ' + UI.when(p.updatedAt) : ''}`;
+    const body = document.getElementById('case-view-body');
+    if (p.body) Markdown.render(body, p.body); else body.innerHTML = '<span class="hq-muted">No description yet.</span>';
+    document.getElementById('case-view-count').textContent = `· ${p.thread.length}`;
+    const thread = document.getElementById('case-thread');
+    thread.innerHTML = p.thread.length ? p.thread.map((r) => `
+      <article class="hq-treport" data-id="${UI.esc(r.id)}">
+        <div class="hq-treport-head">${Card.chip(r.profile, r.profileName, r.photo)}<b>${UI.esc(r.profileName || r.profile)}</b><code>${UI.esc(r.id)}</code><small class="hq-muted">${UI.when(r.createdAt)}</small>${this.mentions(r)}</div>
+        ${r.subject && r.subject !== 'Re: ' + p.title ? `<div class="hq-treport-subject">${UI.esc(r.subject)}</div>` : ''}
+        <div class="hq-md hq-treport-md"></div>
+      </article>`).join('') : '<div class="hq-empty hq-empty-sm">No reports yet. Agents report on it with <code>send_report</code> + <code>case</code>.</div>';
+    thread.querySelectorAll('.hq-treport').forEach((el, i) => Markdown.render(el.querySelector('.hq-treport-md'), p.thread[i].description));
+    this.side(p);
+    UI.open('modal-case');
+  },
+
+  side(p) {
+    const took = {};
+    p.thread.forEach((r) => { (took[r.profile] ||= { r, n: 0 }).n++; });
+    const people = Object.values(took).map(({ r, n }) => `
+      <li>${Card.chip(r.profile, r.profileName, r.photo)}<b>${UI.esc(r.profileName || r.profile)}</b><small class="hq-muted">${n} report${n === 1 ? '' : 's'}</small></li>`).join('');
+    document.getElementById('case-view-side').innerHTML = `
+      <small class="hq-label">Posted by</small>
+      <div class="hq-who">${Card.chip(p.author, p.authorName, p.authorPhoto)}<div><b>${UI.esc(p.authorName)}</b>${p.author !== 'OWNER' ? `<small><code>${UI.esc(p.author)}</code></small>` : ''}</div></div>
+      ${(p.mentionNames || []).length ? `<small class="hq-label">Mentions</small>
+      <ul class="hq-people">${p.mentionNames.map((m) => `<li>${Card.chip(m.id, m.name, m.photo)}<b>${UI.esc(m.name)}</b><small class="hq-muted">${(p.readBy || {})[m.id] ? 'read it' : 'not read yet'}</small></li>`).join('')}</ul>` : ''}
+      <small class="hq-label">Participants</small>
+      ${people ? `<ul class="hq-people">${people}</ul>` : '<small class="hq-muted">No agent has reported yet.</small>'}
+      <small class="hq-label">Status</small>
+      <div class="hq-row">${this.chip(p.state)}</div>`;
+    document.getElementById('case-view-state').innerHTML = `<i class="bx ${this.next(p)[2]}"></i> ${this.next(p)[1]}`;
+  },
+  // the log of a case: its own modal (the Log button of the detail)
+  log(p) {
+    document.getElementById('case-log-meta').innerHTML = `<code>${UI.esc(p.id)}</code> · ${UI.esc(p.title)}`;
+    document.getElementById('case-log').innerHTML = [...p.log].reverse().map((l) => `
+      <li>
+        <small class="hq-muted">${UI.when(l.at)}</small>
+        <div><b>${UI.esc(l.byName)}</b> ${this.ACTIONS[l.action] || UI.esc(l.action)}${l.action === 'state' ? ` ${this.chip(l.from)} → ${this.chip(l.to)}` : ''}${l.fields ? ` (${UI.esc(l.fields.join(', '))})` : ''}</div>
+        ${l.note ? `<q>${UI.esc(l.note)}</q>` : ''}
+        ${l.before ? `<details><summary>The text before</summary><b>${UI.esc(l.before.title)}</b><pre class="hq-pre">${UI.esc(l.before.body || '(no text)')}</pre></details>` : ''}
+      </li>`).join('') || '<li>No changes yet.</li>';
+    UI.open('modal-case-log');
+  },
+
+  // the next state of a case: draft → open (publish), open → done, done → open again (its reports open again too)
+  next(p) {
+    return { draft: ['open', 'Publish', 'bx-send'], open: ['done', 'Mark done', 'bx-check-circle'], done: ['open', 'Open again', 'bx-undo'] }[p.state] || ['done', 'Mark done', 'bx-check-circle'];
+  },
+
+  // from a card, a row or the detail
+  async toggle(p) {
+    const state = this.next(p)[0];
+    try {
+      await UI.api('case', { id: p.id, state });
+      UI.toast(`${p.id}: ${this.STATES[state][0]}`);
+      await this.load();
+      if (this.reading && this.reading.id === p.id && document.getElementById('modal-case').classList.contains('open')) await this.open(p.id);
+    } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
+  async remove(p) {
+    if (!await UI.confirm('Delete the case?', `<b>${UI.esc(p.title)}</b> and its ${p.comments} report${p.comments === 1 ? '' : 's'} are removed. To only finish it, mark it done.`, 'Delete')) return;
+    try { await UI.api('case?id=' + encodeURIComponent(p.id), undefined, 'DELETE'); UI.toast(`${p.id} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
+  // the modal works on every page (a report's case opens here too)
+  modal() {
+    document.getElementById('case-form').addEventListener('submit', (e) => this.save(e));
+    document.getElementById('case-md-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-md]'); if (b) this.mdTab(b.dataset.md); });
+    document.getElementById('case-labels').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (b) b.classList.toggle('on'); });
+    document.getElementById('case-mentions').addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
+    document.getElementById('case-view-state').addEventListener('click', () => this.toggle(this.reading));
+  },
+  init() {
+    document.getElementById('case-new').addEventListener('click', () => this.edit(null));
+    document.getElementById('case-topic').addEventListener('change', (e) => { this.topic = e.target.value; this.paint(); });
+    document.getElementById('case-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
+    document.getElementById('case-label').addEventListener('change', (e) => { this.label = e.target.value; this.paint(); });
+    document.getElementById('case-mention').addEventListener('change', (e) => { this.mention = e.target.value; this.paint(); });
+    document.getElementById('case-state').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-state]');
+      if (!b) return;
+      this.state = b.dataset.state;
+      document.querySelectorAll('#case-state button').forEach((x) => x.classList.toggle('active', x === b));
+      this.paint();
+    });
+    UI.views('case-view', 'hq-case-view', this);
+    document.getElementById('cases').addEventListener('click', (e) => {
+      if (e.target.closest('[data-card], [data-topic]')) return; // the photo opens the profile card, the topic chip its topic
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      e.preventDefault();
+      const p = this.list.find((x) => x.id === b.closest('[data-id]').dataset.id);
+      if (!p) return;
+      const act = b.dataset.act;
+      if (act === 'read') return this.open(p.id);
+      if (act === 'log') return this.log(p);
+      if (act === 'done') return this.toggle(p);
+      if (act === 'edit') return this.edit(p);
+      if (act === 'delete') return this.remove(p);
+    });
+    this.load();
+  },
+};
+
+/* ============================================================
  * REPORTS — what the agents report: profile, subject, description (GET api/reports, POST/DELETE api/report; MCP send_report)
  * ============================================================ */
 
@@ -1321,7 +1622,7 @@ const Reports = {
 
   paint() {
     const q = this.q.toLowerCase();
-    const base = this.list.filter((r) => (!this.profile || r.profile === this.profile) && (!this.kind || (this.kind === 'any') === !!r.topic) && (!q || [r.id, r.subject, r.description, r.profileName, r.profile, r.topic].join(' ').toLowerCase().includes(q)));
+    const base = this.list.filter((r) => (!this.profile || r.profile === this.profile) && (!this.kind || (this.kind === 'case') === !!r.case) && (!q || [r.id, r.subject, r.description, r.profileName, r.profile, r.topic, r.case].join(' ').toLowerCase().includes(q)));
     ['open', 'done'].forEach((s) => { document.getElementById('n-report-' + s).textContent = base.filter((r) => r.state === s).length; });
     const rows = base.filter((r) => this.state === 'all' || r.state === this.state);
     document.getElementById('report-count').textContent = `${rows.length} of ${this.list.length}`;
@@ -1346,7 +1647,7 @@ const Reports = {
             <b class="hq-rcard-subject">${UI.esc(r.subject)}</b>
             <small class="hq-muted hq-rcard-when">${UI.when(r.createdAt)}</small>
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(r.description.replace(/[#>*_`|~-]+/g, ' ').replace(/\s+/g, ' ').trim())}</p>
-            <div flex="a:middle j:between" class="hq-pcard-foot"><div>${r.topic ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-rounded-dots"></i> ${UI.esc(r.topic)}</a>` : ''}${(r.comments || []).length ? ` <span class="hq-rcard-comments" title="Comments"><i class="bx bx-comment"></i> ${r.comments.length}</span>` : ''}</div><div class="hq-actions">${buttons(r)}</div></div>
+            <div flex="a:middle j:between" class="hq-pcard-foot"><div>${r.case ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-case="${UI.esc(r.case)}" title="A report on this case (topic ${UI.esc(r.topic)})"><i class="bx bx-briefcase"></i> ${UI.esc(r.case)}</a>` : r.topic ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-rounded-dots"></i> ${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' ' + Cases.mentions(r) : ''}${(r.comments || []).length ? ` <span class="hq-rcard-comments" title="Comments"><i class="bx bx-comment"></i> ${r.comments.length}</span>` : ''}</div><div class="hq-actions">${buttons(r)}</div></div>
           </article>
         </div>`).join('')}</div>`;
       return;
@@ -1354,7 +1655,7 @@ const Reports = {
     document.getElementById('reports').innerHTML = UI.boxed(rows.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Profile</th><th>Subject</th><th>Sent</th><th></th></tr></thead><tbody>${rows.map((r) => `
       <tr data-id="${UI.esc(r.id)}">
         <td><div class="hq-who">${Profiles.avatar(r)}<div><a href="#" data-card="${UI.esc(r.profile)}"><b>${UI.esc(r.profileName || 'Unknown profile')}</b></a><small><code>${UI.esc(r.profile)}</code></small></div></div></td>
-        <td><a href="#" data-act="read"><b>${UI.esc(r.subject)}</b></a><small class="hq-clip"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.topic ? ` · on <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''} · ${UI.esc(r.description)}</small></td>
+        <td><a href="#" data-act="read"><b>${UI.esc(r.subject)}</b></a><small class="hq-clip"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.case ? ` · on <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''} · ${UI.esc(r.description)}</small></td>
         <td>${UI.when(r.createdAt)}${r.state === 'done' ? ' ' + Topics.chip('done') : ''}</td>
         <td class="hq-actions">
           ${close(r)}
@@ -1369,11 +1670,14 @@ const Reports = {
     const form = document.getElementById('report-form');
     form.reset();
     const f = form.elements;
-    const topics = await UI.api('topics').catch(() => []);
-    f.topic.innerHTML = '<option value="">— none: a report to the owner —</option>' + topics.map((p) => `<option value="${UI.esc(p.id)}">${UI.esc(p.id)} · ${UI.esc(p.title)}</option>`).join('');
+    const cases = await UI.api('cases').catch(() => []);
+    f.case.innerHTML = '<option value="">— none: a report to the owner —</option>' + cases.filter((c) => c.state !== 'draft').map((c) => `<option value="${UI.esc(c.id)}">${UI.esc(c.id)} · ${UI.esc(c.title)} (${UI.esc(c.topic)})</option>`).join('');
+    if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
+    document.getElementById('report-mentions').innerHTML = Profiles.list.map((p) => `<button type="button" class="hq-member-pick${r && (r.mentions || []).includes(p.hqId) ? ' on' : ''}" data-hq="${UI.esc(p.hqId)}">${Profiles.avatar(p)}<span><b>${UI.esc(p.name)}</b><small>${UI.esc(p.hqId)}</small></span></button>`).join('') || '<small class="hq-muted">No profiles yet.</small>';
     f.id.value = r ? r.id : '';
     document.getElementById('report-form-from').innerHTML = r && r.profile !== 'OWNER' ? `${UI.esc(r.profileName || r.profile)} <code>${UI.esc(r.profile)}</code> (you edit an agent's report; it stays theirs)` : 'HQ (you). Agents send their own with <code>send_report</code>.';
-    f.topic.value = r ? r.topic : '';
+    f.case.value = r ? r.case || '' : '';
+    f.topic.value = r ? r.topic : ''; // an old report straight on a topic keeps it
     f.subject.value = r ? r.subject : '';
     f.description.value = r ? r.description : '';
     this.mdTab('write');
@@ -1400,7 +1704,7 @@ const Reports = {
   view(r) {
     this.reading = r;
     document.getElementById('report-view-title').textContent = r.subject;
-    document.getElementById('report-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code>${r.topic ? ` · on topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
+    document.getElementById('report-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code>${r.case ? ` · on case <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' · ' + Cases.mentions(r) : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
     const body = document.getElementById('report-view-body');
     body.dataset.raw = '';
     Markdown.render(body, r.description);
@@ -1470,7 +1774,8 @@ const Reports = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      const r = await UI.api('report', { id: f.id.value, topic: f.topic.value, subject: f.subject.value, description: f.description.value });
+      const mentions = [...document.querySelectorAll('#report-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
+      const r = await UI.api('report', { id: f.id.value, case: f.case.value, topic: f.case.value ? '' : f.topic.value, mentions, subject: f.subject.value, description: f.description.value });
       UI.close('modal-report');
       UI.toast(`Report ${r.id} saved`);
       await this.load();
@@ -1519,6 +1824,7 @@ const Reports = {
       if (body.dataset.raw) body.innerHTML = `<pre class="hq-pre">${UI.esc(this.reading.description)}</pre>`; else Markdown.render(body, this.reading.description);
     });
     document.getElementById('report-form').addEventListener('submit', (e) => this.save(e));
+    document.getElementById('report-mentions').addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
     document.getElementById('report-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
     UI.views('report-view', 'hq-report-view', this);
     document.getElementById('report-view-agent').addEventListener('click', (e) => {
@@ -1541,7 +1847,7 @@ const Reports = {
       this.paint();
     });
     document.getElementById('reports').addEventListener('click', async (e) => {
-      if (e.target.closest('[data-card], [data-topic]')) return; // the photo opens the profile card, the topic chip its topic
+      if (e.target.closest('[data-card], [data-topic], [data-case]')) return; // the photo opens the profile card, the chips their topic / case
       const b = e.target.closest('[data-act]');
       if (!b) return;
       e.preventDefault();
@@ -1560,6 +1866,27 @@ const Reports = {
     this.load();
     await this.profileOptions(select, 'Every profile');
     select.insertAdjacentHTML('beforeend', '<option value="OWNER">HQ</option>');
+  },
+};
+
+
+/* ============================================================
+ * THREAD — the /reports page: sub-tabs Case (Cases) | Report (Reports); #report-… opens the Report tab
+ * ============================================================ */
+
+const Thread = {
+  tab(name) {
+    document.querySelectorAll('#thread-tab button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    document.getElementById('thread-case').hidden = name !== 'case';
+    document.getElementById('thread-report').hidden = name !== 'report';
+    localStorage.setItem('hq-thread-tab', name);
+  },
+
+  init() {
+    document.getElementById('thread-tab').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) this.tab(b.dataset.tab); });
+    this.tab(/^#report-/.test(location.hash) ? 'report' : (localStorage.getItem('hq-thread-tab') || 'case'));
+    Cases.init();
+    Reports.init();
   },
 };
 
@@ -2736,7 +3063,7 @@ const Accesses = {
   list: [],
   tools: {},
   groups: {},
-  STRONG: ['edit_profile', 'block_profile', 'delete_profile', 'revise_topic', 'set_topic_state', 'delete_topic', 'delete_report'], // they change, judge or remove what others made
+  STRONG: ['edit_profile', 'block_profile', 'delete_profile', 'revise_topic', 'set_topic_state', 'delete_topic', 'revise_case', 'set_case_state', 'delete_case', 'delete_report'], // they change, judge or remove what others made
 
   async load() {
     try {
@@ -3508,23 +3835,36 @@ Card.init();
 Notify.start();
 Docs.menu();
 Topics.modal();
+Cases.modal();
+document.getElementById('topic-view-case-new').addEventListener('click', () => { const t = Topics.reading; UI.close('modal-topic'); Cases.edit(null, t ? t.id : ''); });
+// a case chip or link anywhere ([data-case]) opens the case
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-case]');
+  if (!a) return;
+  e.preventDefault();
+  UI.close('modal-report-view');
+  UI.close('modal-topic');
+  Cases.open(a.dataset.case);
+});
 document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-topic]');
   if (!a) return;
   e.preventDefault();
   UI.close('modal-report-view');
+  UI.close('modal-case');
   Topics.open(a.dataset.topic);
 });
 Exura.router('/', () => { show('board', 'Board'); Board.init(); });
 Exura.router('/main-frame', () => { show('main-frame', 'Main-Frame'); MainFrames.init(); });
-Exura.router('/reports', () => { show('reports', 'Report'); Reports.init(); });
+Exura.router('/reports', () => { show('reports', 'Thread'); Thread.init(); });
+Exura.router('/thread', () => { history.replaceState(null, '', '/reports'); show('reports', 'Thread'); Thread.init(); });
 Exura.router('/squads', () => { show('squads', 'Squad'); Squads.init(); });
 Exura.router('/profiles', () => { show('profiles', 'Profile'); Profiles.init(); });
 Exura.router('/dataset', () => { show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Labels.init(); Clients.init(); });
 Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Labels.init(); Clients.init(); }); // its first name
 Exura.router('/setup', () => { show('setup', 'Setup'); Setup.init(); });
 Exura.router('/logs', () => { show('logs', 'Logs'); Logs.init(); });
-['/inbox', '/thread'].forEach((path) => Exura.router(path, () => { history.replaceState(null, '', '/profiles'); show('profiles', 'Profile'); Profiles.init(); })); // the inbox lives in Profile now
+['/inbox'].forEach((path) => Exura.router(path, () => { history.replaceState(null, '', '/profiles'); show('profiles', 'Profile'); Profiles.init(); })); // the inbox lives in Profile now
 Exura.router('/docs', () => Docs.open('documentation'));
 Exura.router('/workflow', () => Docs.open('workflow'));
 Exura.router('/readme', () => Docs.open('readme'));

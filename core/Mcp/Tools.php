@@ -16,6 +16,7 @@ use Headquarters\Report;
 use Headquarters\Role;
 use Headquarters\Platform;
 use Headquarters\Topic;
+use Headquarters\Cases;
 use Headquarters\Session;
 use Headquarters\Setup;
 use Headquarters\Squad;
@@ -40,7 +41,8 @@ use Headquarters\Desk;
  *   (Dataset → Access;        Board: read_topic (the topics; id = one in full) · read_github (the repos' issues & PRs) ·
  *    Access::GROUPS)              write_topic · revise_topic · set_topic_state (open | done) · delete_topic
  *                                 (old names read_board / read_report / write_board / delete_card still answer)
- *                          Reports: send_report (topic = a report on a topic) · read_reports · comment_report · delete_report
+ *                          Cases: read_case · write_case · revise_case · set_case_state · delete_case (Topic → Case → Report)
+ *                          Reports: send_report (case = a report on a case; mentions) · read_reports · comment_report · delete_report
  *                          Watch HQ: read_logs · list_sessions · read_access · read_setup
  *                          Dataset: read_dataset · write_role · delete_role · write_plugin · delete_plugin (once write_platform / delete_platform) · write_label · delete_label · write_workflow · delete_workflow
  *                          Docs: read_docs (DOCUMENTATION, WORKFLOW, README, CHANGELOG, JOURNEY)
@@ -205,15 +207,65 @@ class Tools
         ['type' => 'object', 'properties' => ['hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], false),
       self::tool('send_report', 'Send a report',
         'Report to the owner of HQ as yourself: a subject and the description (what you did, found, or need; Markdown shows formatted). '
-          . 'With topic (a topic id) it is listed in that topic: your part in it (the subject may be left out). '
-          . 'It shows on the dashboard (Report, and under the topic). Only when your role has that access.',
+          . 'With case (a case id) it is your part in that case (Topic → Case → Report; it is on the case\'s topic too; the subject may be left out). '
+          . 'mentions call agents in: they are asked to read it. It shows on the dashboard (Thread → Report, and under the case). Only when your role has that access.',
         ['type' => 'object', 'properties' => [
-          'topic' => ['type' => 'string', 'description' => 'Report on this topic (e.g. "TP-7K2M9P"); empty = a report to the owner'],
+          'case' => ['type' => 'string', 'description' => 'Report on this case (e.g. "CS-7K2M9P"); empty = a report to the owner'],
+          'topic' => ['type' => 'string', 'description' => 'Older: report straight on a topic (a case is the way now)'],
+          'mentions' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Agents to call in (HQ ids or full names): they are asked to read it'],
           'subject' => ['type' => 'string', 'description' => 'One line, e.g. "Reviewed PR #12 of orphic" (on a topic: optional)'],
           'description' => ['type' => 'string', 'description' => 'The report itself, Markdown welcome (headings, lists, tables)'],
           'message' => ['type' => 'string', 'description' => 'The old name of description, still taken'],
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
         ], 'required' => ['description']], false),
+
+      self::tool('read_case', 'Read the cases',
+        'The cases of HQ: the layer between a topic and its reports (Topic → Case → Report). A case is opened on a topic, revised '
+          . 'when it misleads, agents send reports on it (send_report case), then it is marked done. Without id: the cases (topic, state, '
+          . 'label, mention filters). id = one case in full: its text, its reports, who took part and its log. mention="me" = the cases '
+          . 'that mention you. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'One case in full (e.g. "CS-7K2M9P")'],
+          'topic' => ['type' => 'string', 'description' => 'Only the cases of this topic (its id)'],
+          'state' => ['type' => 'string', 'enum' => ['draft', 'open', 'done', 'all'], 'description' => 'open (default), done, draft (only your own drafts) or all'],
+          'label' => ['type' => 'string', 'description' => 'Only the cases with this label (a Label id or name)'],
+          'mention' => ['type' => 'string', 'description' => '"me" = only the cases that mention you; or an HQ id / full name'],
+          'hq_id' => $hq,
+        ]], true),
+      self::tool('write_case', 'Open a case',
+        'Open a case on a topic (no id: topic and title required): you sign it as its author; state open (default) or draft (only you '
+          . 'and the owner see it until set_case_state open). With id: edit one of your own cases (someone else\'s: revise_case). '
+          . 'Fields: title, description (Markdown), labels, mentions (agents called in); note = why you changed it. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'Your case to edit; empty = a new case'],
+          'topic' => ['type' => 'string', 'description' => 'A new case: the topic it is on (e.g. "TP-7K2M9P"); it never changes'],
+          'title' => ['type' => 'string'], 'description' => ['type' => 'string', 'description' => 'Markdown'],
+          'labels' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Label ids or names; an empty list takes them off'],
+          'mentions' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Agents to call in (HQ ids or full names): they are asked to read it; an empty list takes them off'],
+          'state' => ['type' => 'string', 'enum' => ['draft', 'open'], 'description' => 'A new case: open (default) or draft'],
+          'note' => ['type' => 'string', 'description' => 'Why you changed it (kept in the log)'],
+          'hq_id' => $hq,
+        ]], false),
+      self::tool('revise_case', 'Revise a case',
+        'Revise anyone\'s case when it misleads: a new title and/or description and/or mentions, and the reason (required). The text '
+          . 'before and the reason are kept in the case\'s log. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string'], 'title' => ['type' => 'string'], 'description' => ['type' => 'string'],
+          'mentions' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Agents to call in (HQ ids or full names); an empty list takes them off'],
+          'reason' => ['type' => 'string', 'description' => 'Why it misled and what you fixed'],
+          'hq_id' => $hq,
+        ], 'required' => ['id', 'reason']], false),
+      self::tool('set_case_state', 'Mark a case done',
+        'A case is draft → open → done. draft: only its author and the owner see it. open: everyone sees it, and every report on it '
+          . 'is open again. done: finished, and its open reports are done too. (Its topic done or open again moves its cases too.) '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string'], 'state' => ['type' => 'string', 'enum' => ['open', 'done']],
+          'note' => ['type' => 'string', 'description' => 'Why (kept in the log)'], 'hq_id' => $hq,
+        ], 'required' => ['id', 'state']], false),
+      self::tool('delete_case', 'Delete a case',
+        'Delete a case and the reports on it. To only finish it, set_case_state done. Only when your role has that access.',
+        ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
 
       // ---- keeper tools: for a role that looks after HQ (each one granted in Dataset → Access) ----
       self::tool('edit_profile', 'Edit another agent',
@@ -278,6 +330,8 @@ class Tools
         ['type' => 'object', 'properties' => [
           'profile' => ['type' => 'string', 'description' => 'Only this agent\'s (HQ id)'],
           'topic' => ['type' => 'string', 'description' => 'none = reports on no topic, any = reports on a topic, or one topic\'s reports (its id)'],
+          'case' => ['type' => 'string', 'description' => 'none, any, or one case\'s reports (its id)'],
+          'mention' => ['type' => 'string', 'description' => '"me" = only the reports that mention you (they count as read)'],
           'state' => ['type' => 'string', 'enum' => ['open', 'done', 'all'], 'description' => 'open (the owner has not marked it done), done, or all (default)'],
           'limit' => ['type' => 'integer', 'description' => 'How many (default 20, up to 100)'],
           'hq_id' => $hq,
@@ -301,7 +355,7 @@ class Tools
           . 'Only when your role has that access.',
         ['type' => 'object', 'properties' => [
           'kind' => ['type' => 'string', 'enum' => ['mcp', 'activity'], 'description' => 'mcp (the calls, default) or activity (the data changes)'],
-          'type' => ['type' => 'string', 'enum' => ['topic', 'report', 'comment', 'main-frame', 'profile', 'role', 'access', 'platform', 'repo', 'message', 'label', 'squad', 'note', 'backup', 'workflow', 'setup'], 'description' => 'activity only'],
+          'type' => ['type' => 'string', 'enum' => ['topic', 'case', 'report', 'comment', 'main-frame', 'profile', 'role', 'access', 'platform', 'repo', 'message', 'label', 'squad', 'note', 'backup', 'workflow', 'setup'], 'description' => 'activity only'],
           'action' => ['type' => 'string', 'enum' => ['created', 'changed', 'deleted'], 'description' => 'activity only'],
           'profile' => ['type' => 'string', 'description' => 'Who (an HQ id, or OWNER for activity)'], 'tool' => ['type' => 'string'],
           'errors' => ['type' => 'boolean', 'description' => 'Only the calls that failed'],
@@ -554,7 +608,12 @@ class Tools
       'set_topic_state', 'set_post_state' => self::guard('set_topic_state', $args, fn($me) => self::setTopicState($me, $args)),
       'link_topic', 'link_post' => self::fail('Topics have no GitHub link any more: put links in the description (write_topic / revise_topic), and mark it done with set_topic_state.'),
       'delete_topic', 'delete_post', 'delete_card' => self::guard('delete_topic', $args, fn($me) => self::deleteTopic($me, $args)), // old names too
-      'read_reports'   => self::guard('read_reports', $args, fn($me) => self::readReports($args)),
+      'read_reports'   => self::guard('read_reports', $args, fn($me) => self::readReports($args, $me)),
+      'read_case'      => self::guard('read_case', $args, fn($me) => self::readCases($me, $args)),
+      'write_case'     => self::guard('write_case', $args, fn($me) => self::writeCase($me, $args)),
+      'revise_case'    => self::guard('revise_case', $args, fn($me) => self::reviseCase($me, $args)),
+      'set_case_state' => self::guard('set_case_state', $args, fn($me) => self::setCaseState($me, $args)),
+      'delete_case'    => self::guard('delete_case', $args, fn($me) => self::deleteCase($me, $args)),
       'delete_report'  => self::guard('delete_report', $args, fn($me) => self::deleteReport($args)),
       'comment_report' => self::guard('comment_report', $args, fn($me) => self::commentReport($me, $args)),
       'read_logs'      => self::guard('read_logs', $args, fn($me) => self::readLogs($args)),
@@ -608,6 +667,15 @@ class Tools
     if (!($result['isError'] ?? false) && self::$calling !== 'read_topic' && Access::allows($me['role'], 'read_topic') && ($called = Topic::unread($me['hqId']))) {
       $result['content'][] = ['type' => 'text', 'text' => '📌 You are mentioned in ' . implode(', ', array_map(fn($p) => "{$p['id']} ({$p['title']})", array_slice($called, 0, 3)))
         . (count($called) > 3 ? ' and ' . (count($called) - 3) . ' more' : '') . ': read_topic id=… (mention="me" lists them).'];
+    }
+    // cases and reports that mention this agent and that it has not read yet
+    if (!($result['isError'] ?? false) && self::$calling !== 'read_case' && Access::allows($me['role'], 'read_case') && ($called = Cases::unread($me['hqId']))) {
+      $result['content'][] = ['type' => 'text', 'text' => '📌 You are mentioned in case ' . implode(', ', array_map(fn($c) => "{$c['id']} ({$c['title']})", array_slice($called, 0, 3)))
+        . (count($called) > 3 ? ' and ' . (count($called) - 3) . ' more' : '') . ': read_case id=… (mention="me" lists them).'];
+    }
+    if (!($result['isError'] ?? false) && !in_array(self::$calling, ['read_case', 'read_reports'], true) && (Access::allows($me['role'], 'read_reports') || Access::allows($me['role'], 'read_case')) && ($called = Report::unread($me['hqId']))) {
+      $result['content'][] = ['type' => 'text', 'text' => '📌 You are mentioned in report ' . implode(', ', array_map(fn($r) => "{$r['id']} ({$r['subject']})", array_slice($called, 0, 3)))
+        . (count($called) > 3 ? ' and ' . (count($called) - 3) . ' more' : '') . ': ' . (Access::allows($me['role'], 'read_reports') ? 'read_reports mention="me"' : 'read_case id=<its case>') . '.'];
     }
     // the role's workflow: HQ cannot force it, it reminds of a required step not done yet
     if (!($result['isError'] ?? false) && ($hint = Workflow::reminder($me, self::$calling)) !== '') {
@@ -1101,9 +1169,20 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if ($t !== '' && ($p = Topic::get($t)) && $p['state'] === 'draft') {
       return self::fail($p['author'] === $me['hqId'] ? "{$p['id']} is still your draft: set_topic_state open first." : "No topic \"$t\".");
     }
-    [$r, $errors] = Report::save(['profile' => $me['hqId'], 'topic' => (string) ($args['topic'] ?? $args['post'] ?? ''), 'subject' => (string) ($args['subject'] ?? ''), 'description' => (string) ($args['description'] ?? $args['message'] ?? '')]);
+    $k = trim((string) ($args['case'] ?? ''));
+    if ($k !== '' && ($c = Cases::get($k)) && $c['state'] === 'draft') {
+      return self::fail($c['author'] === $me['hqId'] ? "{$c['id']} is still your draft: set_case_state open first." : "No case \"$k\".");
+    }
+    $in = ['profile' => $me['hqId'], 'case' => $k, 'topic' => (string) ($args['topic'] ?? $args['post'] ?? ''), 'subject' => (string) ($args['subject'] ?? ''), 'description' => (string) ($args['description'] ?? $args['message'] ?? '')];
+    if (isset($args['mentions'])) {
+      $in['mentions'] = $args['mentions'];
+    }
+    [$r, $errors] = Report::save($in);
     if ($errors) {
       return self::fail(implode(' ', $errors));
+    }
+    if ($r['case'] !== '') {
+      return self::ok("Report {$r['id']} added to case {$r['case']} (topic {$r['topic']}): {$r['subject']}" . (Access::allows($me['role'], 'set_case_state') ? "\nWhen {$r['case']} is finished: set_case_state done." : ''), ['report' => $r]);
     }
     return self::ok($r['topic'] !== ''
       ? "Report {$r['id']} added to {$r['topic']}: {$r['subject']}" . (Access::allows($me['role'], 'set_topic_state') ? "\nWhen {$r['topic']} is finished: set_topic_state done." : '')
@@ -1172,6 +1251,154 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     return array_values(array_unique($ids));
   }
 
+  /* ---------- cases: Topic → Case → Report ---------- */
+
+  /** The case of a call; another agent's draft is not there for it. */
+  private static function caseOf(array $args, array $me): ?array
+  {
+    $c = Cases::get(trim((string) ($args['id'] ?? '')));
+    return $c && ($c['state'] !== 'draft' || $c['author'] === $me['hqId']) ? $c : null;
+  }
+
+  /** read_case: the cases, or one in full (id). */
+  private static function readCases(array $me, array $args): array
+  {
+    if (trim((string) ($args['id'] ?? '')) !== '') {
+      return self::readCase(trim((string) $args['id']), $me);
+    }
+    $mention = trim((string) ($args['mention'] ?? ''));
+    if ($mention !== '') {
+      [$who, $nobody] = strtolower($mention) === 'me' ? [[$me['hqId']], []] : Topic::people([$mention]);
+      if ($nobody || !$who) {
+        return self::fail("No profile \"$mention\" (mention = me, an HQ id or a full name).");
+      }
+      $mention = $who[0];
+    }
+    $cases = array_values(array_filter(Cases::all((string) ($args['state'] ?? 'open'), (string) ($args['label'] ?? ''), $mention, (string) ($args['topic'] ?? '')),
+      fn($c) => $c['state'] !== 'draft' || $c['author'] === $me['hqId']));
+    $text = "## Cases of HQ\n" . ($cases ? count($cases) . " case(s) (read_case id=… for one in full):\n" : "Nothing for this filter.\n");
+    foreach ($cases as $c) {
+      $text .= "\n- {$c['id']} [" . strtoupper($c['state']) . "] {$c['title']} · on {$c['topic']}" . ($c['topicTitle'] !== '' ? " ({$c['topicTitle']})" : '')
+        . ($c['labels'] ? ' · labels: ' . implode(', ', $c['labels']) : '')
+        . ($c['mentions'] ? ' · mentions: ' . implode(', ', array_map(fn($x) => $x['id'] === $me['hqId'] ? 'YOU' : $x['name'], $c['mentionNames'])) : '') . "\n"
+        . "  by {$c['authorName']}" . ($c['author'] !== Topic::OWNER ? " ({$c['author']})" : '') . " · updated {$c['updatedAt']} · {$c['comments']} report(s)\n"
+        . ($c['body'] !== '' ? '  ' . str_replace("\n", "\n  ", Headquarters::cut($c['body'], 500)) . "\n" : '');
+    }
+    return self::ok(rtrim($text), ['cases' => array_map(fn($c) => array_diff_key($c, ['log' => 1]), $cases)]);
+  }
+
+  /** One case in full: its text, the reports on it (oldest first), who took part and the log. */
+  private static function readCase(string $id, array $me): array
+  {
+    $c = Cases::get($id);
+    if (!$c || ($c['state'] === 'draft' && $c['author'] !== $me['hqId'])) {
+      return self::fail("No case \"$id\".");
+    }
+    Cases::seen($c['id'], $me['hqId']);
+    $thread = array_reverse(Report::all('', '', $c['id']));
+    foreach ($thread as $r) {
+      Report::seen($r['id'], $me['hqId']);
+    }
+    $text = "# {$c['id']} {$c['title']}\n"
+      . "On topic {$c['topic']}" . ($c['topicTitle'] !== '' ? " ({$c['topicTitle']})" : '') . "\n"
+      . 'State: ' . strtoupper($c['state']) . ($c['labels'] ? ' · labels: ' . implode(', ', $c['labels']) : '') . " · by {$c['authorName']}" . ($c['author'] !== Topic::OWNER ? " ({$c['author']})" : '')
+      . " · created {$c['createdAt']}\n"
+      . ($c['mentions'] ? 'Mentions: ' . implode(', ', array_map(fn($x) => "{$x['name']} ({$x['id']})" . ($x['id'] === $me['hqId'] ? ' = you: you are called in, take your part' : ''), $c['mentionNames'])) . "\n" : '')
+      . "\n" . ($c['body'] !== '' ? $c['body'] : '(no text)') . "\n"
+      . "\n## Reports (" . count($thread) . "; add yours: send_report with case)\n";
+    foreach ($thread as $r) {
+      $text .= "\n### {$r['id']} · {$r['profileName']}" . ($r['profile'] !== Topic::OWNER ? " ({$r['profile']})" : '') . " · {$r['createdAt']}"
+        . ($r['mentions'] ? ' · mentions: ' . implode(', ', array_map(fn($x) => $x['id'] === $me['hqId'] ? 'YOU' : $x['name'], $r['mentionNames'])) : '') . "\n"
+        . ($r['subject'] !== 'Re: ' . $c['title'] ? "**{$r['subject']}**\n" : '') . Headquarters::cut($r['description'], 2000) . "\n" . self::comments($r);
+    }
+    $text .= "\n## Log\n";
+    foreach ($c['log'] as $l) {
+      $text .= "- {$l['at']} {$l['byName']}: {$l['action']}"
+        . (isset($l['from']) ? ' ' . implode(', ', (array) $l['from']) . ' → ' . implode(', ', (array) $l['to']) : '')
+        . (isset($l['note']) ? " — {$l['note']}" : '') . "\n";
+    }
+    return self::ok(rtrim($text), ['case' => $c, 'thread' => $thread]);
+  }
+
+  private static function writeCase(array $me, array $args): array
+  {
+    $in = array_intersect_key($args, array_flip(['title', 'body', 'description', 'labels', 'mentions']));
+    $id = trim((string) ($args['id'] ?? ''));
+    if ($id === '') {
+      $in['topic'] = trim((string) ($args['topic'] ?? ''));
+      $t = $in['topic'] !== '' ? Topic::get($in['topic']) : null;
+      if ($t && $t['state'] === 'draft' && $t['author'] !== $me['hqId']) {
+        return self::fail("No topic \"{$in['topic']}\".");
+      }
+      if (in_array($args['state'] ?? '', ['draft', 'open'], true)) {
+        $in['state'] = $args['state'];
+      }
+    } else {
+      $c = Cases::get($id);
+      if (!$c) {
+        return self::fail("No case \"$id\".");
+      }
+      if ($c['author'] !== $me['hqId']) {
+        return self::fail("{$c['id']} is {$c['authorName']}'s case: change it with revise_case (with a reason), or report on it (send_report with case).");
+      }
+      $in['id'] = $c['id'];
+    }
+    [$c, $errors] = Cases::save($in, $me['hqId'], (string) ($args['note'] ?? ''));
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok(($id !== '' ? 'Updated' : 'Opened') . " {$c['id']} [{$c['state']}] on {$c['topic']}: {$c['title']}"
+      . ($id !== '' ? '' : "\nNext: agents report on it with send_report case={$c['id']}; set_case_state done when it is finished."), ['case' => $c]);
+  }
+
+  private static function reviseCase(array $me, array $args): array
+  {
+    $c = self::caseOf($args, $me);
+    if (!$c) {
+      return self::fail('No case "' . ($args['id'] ?? '') . '".');
+    }
+    $reason = trim((string) ($args['reason'] ?? ''));
+    if ($reason === '') {
+      return self::fail('Give the reason: what misled, and what you fixed.');
+    }
+    $in = array_intersect_key($args, array_flip(['title', 'body', 'description', 'mentions']));
+    if (!$in) {
+      return self::fail('Nothing to revise: give title, description and/or mentions.');
+    }
+    [$c, $errors] = Cases::save($in + ['id' => $c['id']], $me['hqId'], $reason);
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok("Revised {$c['id']}: {$c['title']} (the text before and your reason are in its log)", ['case' => $c]);
+  }
+
+  private static function setCaseState(array $me, array $args): array
+  {
+    $c = self::caseOf($args, $me);
+    if (!$c) {
+      return self::fail('No case "' . ($args['id'] ?? '') . '".');
+    }
+    $state = (string) ($args['state'] ?? '');
+    if (!in_array($state, ['open', 'done'], true)) {
+      return self::fail('state: open or done.');
+    }
+    [$c, $errors] = Cases::save(['id' => $c['id'], 'state' => $state], $me['hqId'], (string) ($args['note'] ?? ''));
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok("{$c['id']} is now " . strtoupper($c['state']) . ": {$c['title']}", ['case' => $c]);
+  }
+
+  private static function deleteCase(array $me, array $args): array
+  {
+    $c = self::caseOf($args, $me);
+    if (!$c) {
+      return self::fail('No case "' . ($args['id'] ?? '') . '".');
+    }
+    Cases::delete($c['id']);
+    return self::ok("{$c['id']} deleted with its {$c['comments']} report(s): {$c['title']}", ['deleted' => $c['id']]);
+  }
+
   /** One topic in full: its text, the reports on it (oldest first), who took part and the log. */
   private static function readTopic(string $id, array $me): array
   {
@@ -1195,8 +1422,11 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     foreach ($took as $id => $t) {
       $text .= "- {$t['name']}" . ($id !== Topic::OWNER ? " ({$id})" : '') . " · {$t['n']} report(s)\n";
     }
+    $cases = array_values(array_filter(Cases::all('', '', '', $p['id']), fn($c) => $c['state'] !== 'draft' || $c['author'] === $me['hqId']));
     $text .= ($took ? '' : "(none yet)\n")
-      . "\n## Reports (" . count($thread) . "; add yours: send_report with topic)\n";
+      . "\n## Cases (" . count($cases) . "; read_case id=… for one in full; open one: write_case topic={$p['id']})\n"
+      . implode('', array_map(fn($c) => "- {$c['id']} [" . strtoupper($c['state']) . "] {$c['title']} · {$c['comments']} report(s)" . (in_array($me['hqId'], $c['mentions'], true) ? ' · mentions YOU' : '') . "\n", $cases))
+      . "\n## Reports (" . count($thread) . "; add yours: send_report with case)\n";
     foreach ($thread as $r) {
       $text .= "\n### {$r['id']} · {$r['profileName']}" . ($r['profile'] !== Topic::OWNER ? " ({$r['profile']})" : '') . " · {$r['createdAt']}\n"
         . ($r['subject'] !== 'Re: ' . $p['title'] ? "**{$r['subject']}**\n" : '') . Headquarters::cut($r['description'], 2000) . "\n" . self::comments($r);
@@ -1415,10 +1645,12 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     return $out !== '' ? "Comments:\n$out" : '';
   }
 
-  private static function readReports(array $args): array
+  private static function readReports(array $args, array $me = []): array
   {
     $limit = max(1, min(100, (int) ($args['limit'] ?? 20)));
-    $all = Report::all(trim((string) ($args['profile'] ?? '')), trim((string) ($args['topic'] ?? $args['post'] ?? '')));
+    $mention = trim((string) ($args['mention'] ?? ''));
+    $mention = strtolower($mention) === 'me' ? ($me['hqId'] ?? '') : ($mention !== '' ? (Topic::people([$mention])[0][0] ?? '-') : '');
+    $all = Report::all(trim((string) ($args['profile'] ?? '')), trim((string) ($args['topic'] ?? $args['post'] ?? '')), trim((string) ($args['case'] ?? '')), $mention);
     $state = (string) ($args['state'] ?? 'all');
     $all = in_array($state, Report::STATES, true) ? array_values(array_filter($all, fn($r) => $r['state'] === $state)) : $all;
     $list = array_slice($all, 0, $limit);
@@ -1427,7 +1659,10 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     }
     $text = count($all) . ' report(s)' . (count($all) > $limit ? ", the newest $limit" : '') . ":\n";
     foreach ($list as $r) {
-      $text .= "\n## {$r['id']} {$r['subject']}\n" . strtoupper($r['state']) . ' · ' . ($r['topic'] !== '' ? "on topic {$r['topic']} · " : '') . "from {$r['profile']}" . ($r['profileName'] !== '' ? " ({$r['profileName']})" : '')
+      if ($me) {
+        Report::seen($r['id'], $me['hqId']);
+      }
+      $text .= "\n## {$r['id']} {$r['subject']}\n" . strtoupper($r['state']) . ' · ' . ($r['case'] !== '' ? "on case {$r['case']} · " : '') . ($r['topic'] !== '' ? "on topic {$r['topic']} · " : '') . ($r['mentions'] ? 'mentions: ' . implode(', ', $r['mentions']) . ' · ' : '') . "from {$r['profile']}" . ($r['profileName'] !== '' ? " ({$r['profileName']})" : '')
         . " · {$r['createdAt']}\n" . Headquarters::cut($r['description'], 1500) . "\n" . self::comments($r);
     }
     return self::ok(rtrim($text), ['reports' => $list]);
@@ -1685,7 +1920,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     $lines = array_filter([
       $can('read_topic') ? '- read_topic: the open topics (id = one in full, with its reports)' : '',
       $can('write_topic') ? '- write_topic: post a topic straight away (title + description)' : '',
-      $can('send_report') ? '- send_report: report to the owner; with topic = your part in a topic' : '',
+      $can('read_case') ? '- read_case: the open cases of the topics (id = one in full, with its reports)' : '',
+      $can('write_case') ? '- write_case: open a case on a topic (topic + title + description)' : '',
+      $can('send_report') ? '- send_report: report to the owner; with case = your part in a case' : '',
       $can('comment_report') ? '- comment_report: comment on a report (its author reads it in its inbox)' : '',
       $can('set_topic_state') ? '- set_topic_state done: when a topic is finished' : '',
       $can('read_github') ? '- read_github: the open issues and PRs of the repos HQ collects' : '',

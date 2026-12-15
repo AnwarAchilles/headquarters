@@ -1,0 +1,150 @@
+<?php
+/**
+ * T10 — cases (Topic → Case → Report), on a stack of its own (Caddy 8181 → php -S 8191, a copy of storage/ through HQ_STORAGE):
+ * HQ's own server and storage are never touched. Two test agents over MCP.
+ *   write_case on a topic (topic required) → read_case → send_report case (topic follows the case, mentions) → mention hints
+ *   states: case done = its reports done; topic done = its cases + reports done; open again the same; delete a topic = its cases
+ *   php tests/t10-case.php
+ */
+require __DIR__ . '/lib.php';
+
+use Headquarters\Access;
+use Headquarters\Cases;
+use Headquarters\Label;
+use Headquarters\Profile;
+use Headquarters\Report;
+use Headquarters\Role;
+
+const PORT = 8181;
+const BASE = 8191;
+$url = 'http://127.0.0.1:' . PORT;
+$fail = 0;
+$check = function (bool $ok, string $text) use (&$fail) {
+  t_line($ok, $text);
+  $fail += $ok ? 0 : 1;
+};
+
+$tmp = sys_get_temp_dir() . '/hq-t10-' . getmypid();
+$copy = function ($from, $to) use (&$copy) {
+  @mkdir($to, 0775, true);
+  foreach (scandir($from) as $f) {
+    if ($f === '.' || $f === '..' || $f === 'main-frame' || $f === 'caddy.json') {
+      continue;
+    }
+    is_dir("$from/$f") ? $copy("$from/$f", "$to/$f") : copy("$from/$f", "$to/$f");
+  }
+};
+$realCases = is_file('storage/cases.json') ? md5_file('storage/cases.json') : '';
+$copy('storage', $tmp);
+putenv("HQ_STORAGE=$tmp");
+putenv('HQ_PORT=' . PORT);
+$env = array_merge(getenv(), ['HQ_STORAGE' => $tmp, 'HQ_PORT' => (string) PORT, 'HQ_URL' => $url]);
+
+// a role without plugins, given the topic + case + report tools (in the copy only)
+$role = array_values(array_filter(Role::all(true), fn($r) => !Access::of($r['id'])['platforms'] && empty($r['single'])))[0]['id'] ?? '';
+$was = Access::of($role);
+Access::save(['role' => $role, 'tools' => array_values(array_unique(array_merge($was['tools'], ['read_topic', 'write_topic', 'set_topic_state', 'delete_topic',
+  'read_case', 'write_case', 'revise_case', 'set_case_state', 'delete_case', 'send_report', 'read_reports'])))]);
+[$a] = Profile::save(['name' => 'Tess Alpha', 'role' => $role, 'commitment' => 'A test agent.']);
+[$b] = Profile::save(['name' => 'Beta Pebble', 'role' => $role, 'commitment' => 'A test agent.']);
+[$label] = Label::save(['name' => 'T10 case', 'color' => '#c6f25e']);
+
+$stack = t_stack(PORT, [BASE], $env);
+register_shutdown_function(function () use (&$stack) { t_stop($stack); });
+echo " stack: Caddy " . PORT . ' → php -S ' . BASE . " · storage copy $tmp\n\n";
+
+$rpc = function (string $session, string $method, array $params = [], int $timeout = 70) use ($url) {
+  static $n = 0;
+  $r = t_http('POST', "$url/mcp", json_encode(['jsonrpc' => '2.0', 'id' => ++$n, 'method' => $method, 'params' => $params]),
+    $session !== '' ? ["Mcp-Session-Id: $session"] : [], $timeout);
+  $body = $r['body'];
+  if (str_starts_with(ltrim($body), 'event:') || str_starts_with(ltrim($body), 'data:')) {
+    preg_match('~^data:\s*(.+)$~m', $body, $m);
+    $body = $m[1] ?? '';
+  }
+  return [json_decode($body, true), $r];
+};
+$agent = function (string $name, array $p) use ($rpc) {
+  [, $r] = $rpc('', 'initialize', ['protocolVersion' => '2025-06-18', 'capabilities' => new stdClass(), 'clientInfo' => ['name' => "hq-test-$name", 'version' => '1']]);
+  $session = $r['headers']['mcp-session-id'] ?? '';
+  $rpc($session, 'tools/call', ['name' => 'login', 'arguments' => ['hq_id' => $p['hqId']]]);
+  return $session;
+};
+$tool = function (string $session, string $name, array $args = [], int $timeout = 70) use ($rpc) {
+  [$j, $r] = $rpc($session, 'tools/call', ['name' => $name, 'arguments' => $args], $timeout);
+  $res = $j['result'] ?? [];
+  return ['text' => $res ? implode("\n", array_column($res['content'] ?? [], 'text')) : (string) ($j['error']['message'] ?? ''), 'data' => $res['structuredContent'] ?? [], 'error' => !empty($res['isError']) || isset($j['error'])];
+};
+
+$sa = $agent('a', $a);
+$sb = $agent('b', $b);
+$check($sa !== '' && $sb !== '', 'two test agents logged in');
+
+echo "\n A case on a topic\n";
+$t = $tool($sa, 'write_topic', ['title' => 'T10 topic', 'description' => 'The idea.']);
+$tid = $t['data']['topic']['id'] ?? '';
+$no = $tool($sa, 'write_case', ['title' => 'No topic']);
+$check($no['error'] && str_contains($no['text'], 'opened on a topic'), 'write_case without a topic is refused');
+$w = $tool($sa, 'write_case', ['topic' => $tid, 'title' => 'T10 case', 'description' => 'The work.', 'labels' => [$label['id']], 'mentions' => ['Beta Pebble']]);
+$cid = $w['data']['case']['id'] ?? '';
+$check(!$w['error'] && str_starts_with($cid, 'CS-') && ($w['data']['case']['topic'] ?? '') === $tid, "write_case opens $cid on $tid, with a label and a mention");
+$hint = $tool($sb, 'get_profile');
+$check(str_contains($hint['text'], "You are mentioned in case $cid"), 'Beta hears the case mention on any answer');
+$list = $tool($sb, 'read_case', ['mention' => 'me']);
+$check(str_contains($list['text'], $cid) && str_contains($list['text'], 'mentions: YOU'), 'read_case mention="me" lists it');
+$full = $tool($sb, 'read_case', ['id' => $cid]);
+$check(str_contains($full['text'], "On topic $tid") && str_contains($full['text'], 'you are called in'), 'read_case id: in full, on its topic, "you are called in"');
+$check(!str_contains($tool($sb, 'get_profile')['text'], 'mentioned in case'), 'once read, the case hint is gone');
+$ot = $tool($sb, 'write_case', ['id' => $cid, 'title' => 'Mine now']);
+$check($ot['error'] && str_contains($ot['text'], 'revise_case'), 'another agent cannot edit it with write_case');
+$rv = $tool($sb, 'revise_case', ['id' => $cid, 'description' => 'The work, clearer.', 'reason' => 'test: clearer']);
+$check(!$rv['error'] && str_contains($tool($sa, 'read_case', ['id' => $cid])['text'], 'revised — test: clearer'), 'revise_case with a reason: in its log');
+$tt = $tool($sa, 'read_topic', ['id' => $tid]);
+$check(str_contains($tt['text'], '## Cases (1') && str_contains($tt['text'], $cid), 'read_topic in full lists its cases');
+
+echo "\n Reports on a case\n";
+$r1 = $tool($sb, 'send_report', ['case' => $cid, 'description' => 'Done the first half.', 'mentions' => [$a['hqId']]]);
+$rid = $r1['data']['report']['id'] ?? '';
+$rep = Report::get($rid);
+$check(!$r1['error'] && $rep && $rep['case'] === $cid && $rep['topic'] === $tid && $rep['subject'] === 'Re: T10 case', 'send_report case: on the case, its topic follows, subject "Re: <case>"');
+$check(str_contains($tool($sa, 'get_profile')['text'], "You are mentioned in report $rid"), 'Alpha hears the report mention');
+$rr = $tool($sa, 'read_reports', ['mention' => 'me']);
+$check(str_contains($rr['text'], $rid) && str_contains($rr['text'], "on case $cid"), 'read_reports mention="me" lists it, on its case');
+$check(!str_contains($tool($sa, 'get_profile')['text'], 'mentioned in report'), 'once read, the report hint is gone');
+$bad = $tool($sb, 'send_report', ['case' => 'CS-NOPE00', 'description' => 'x']);
+$check($bad['error'], 'a report on an unknown case is refused');
+$tool($sa, 'send_report', ['case' => $cid, 'description' => 'The second half.']);
+$api = json_decode(t_http('GET', "$url/api/reports?case=$cid")['body'], true)['data'] ?? [];
+$check(count($api) === 2, 'api/reports?case= lists the two');
+$one = json_decode(t_http('GET', "$url/api/case?id=$cid")['body'], true)['data'] ?? [];
+$check(count($one['thread'] ?? []) === 2 && ($one['comments'] ?? 0) === 2, 'api/case?id= gives the case with its reports');
+
+echo "\n States: Topic → Case → Report\n";
+$states = fn() => array_column(Report::all('', '', $cid), 'state');
+$tool($sa, 'set_case_state', ['id' => $cid, 'state' => 'done']);
+$check($states() === ['done', 'done'], 'case done: its reports are done');
+$tool($sa, 'set_case_state', ['id' => $cid, 'state' => 'open']);
+$check($states() === ['open', 'open'], 'case open again: its reports open again');
+$tool($sa, 'set_topic_state', ['id' => $tid, 'state' => 'done']);
+$check(Cases::get($cid)['state'] === 'done' && $states() === ['done', 'done'], 'topic done: its case and their reports are done');
+$tool($sa, 'set_topic_state', ['id' => $tid, 'state' => 'open']);
+$check(Cases::get($cid)['state'] === 'open' && $states() === ['open', 'open'], 'topic open again: the case and the reports open again');
+$dr = $tool($sa, 'write_case', ['topic' => $tid, 'title' => 'T10 draft', 'state' => 'draft']);
+$did = $dr['data']['case']['id'] ?? '';
+$check(!str_contains($tool($sb, 'read_case', ['state' => 'all'])['text'], $did), 'a draft case: another agent does not see it');
+$check($tool($sa, 'send_report', ['case' => $did, 'description' => 'x'])['error'], 'no report on a draft case');
+
+echo "\n The owner and deletes\n";
+$own = t_http('POST', "$url/api/case", json_encode(['topic' => $tid, 'title' => 'T10 owner case']));
+$oc = json_decode($own['body'], true)['data'] ?? [];
+$check($own['code'] === 200 && ($oc['author'] ?? '') === 'OWNER', 'the owner opens a case (api/case)');
+$fix = t_http('POST', "$url/api/case", json_encode(['id' => $oc['id'] ?? '', 'topic' => 'TP-OTHER0', 'title' => 'renamed']));
+$check((json_decode($fix['body'], true)['data']['topic'] ?? '') === $tid, 'the topic of a case never changes');
+$del = $tool($sa, 'delete_case', ['id' => $did]);
+$check(!$del['error'] && !Cases::get($did), 'delete_case');
+$tool($sa, 'delete_topic', ['id' => $tid]);
+$check(!Cases::get($cid) && !Report::get($rid), 'delete the topic: its cases and their reports go too');
+
+$check((is_file('storage/cases.json') ? md5_file('storage/cases.json') : '') === $realCases, 'the real storage/cases.json is untouched');
+echo "\n" . ($fail ? "$fail check(s) failed" : 'all checks pass') . "\n";
+exit($fail ? 1 : 0);
