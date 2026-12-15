@@ -7,7 +7,8 @@ namespace Headquarters;
  *
  * Every agent's own workspace: storage/desk/<HQ id>/, static web files only (html, css, js, json, svg, md and the like;
  * libraries come from a CDN). Nothing here ever runs on this machine: HQ only stores the files and sends them back.
- * MCP desk_write / desk_read / desk_delete / desk_list (basic, only the agent's own desk); the owner opens it in the
+ * A desk holds boxes (its top folders), listed in storage/desk/entries.json (see BOXES below): an agent holds one box
+ * (desk_box) and works in it with desk_list / desk_read / desk_write / desk_delete, paths inside the box. The owner opens it in the
  * Profile (the desk button next to the inbox) or at /desk/<HQ id>/<path> (this machine only, like the dashboard).
  * Served with a CSP sandbox (no same origin): the page's JS cannot read HQ cookies nor call the HQ API as the owner.
  */
@@ -18,6 +19,7 @@ class Desk
   public const MAX_FILE = 524288;    // 512 KB a file
   public const MAX_TOTAL = 10485760; // 10 MB a desk
   public const MAX_FILES = 500;
+  public const MAX_BOXES = 50;
   private const MAX_DEPTH = 8;
   private const RESERVED = '~^(con|prn|aux|nul|com[0-9]|lpt[0-9])$~i';
   private const SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads";
@@ -138,6 +140,9 @@ class Desk
     if (strlen($content) > self::MAX_FILE) {
       return [null, 'A file is at most ' . (self::MAX_FILE / 1024) . ' KB: split it, or load the library from a CDN.'];
     }
+    if (!str_contains($rel, '/')) {
+      return [null, 'A file lives in a box: "my-app/index.html" (open one with desk_box).'];
+    }
     $full = self::full($root, $rel);
     if ($full === '' || is_dir($full)) {
       return [null, "\"$rel\" cannot be written."];
@@ -158,6 +163,7 @@ class Desk
       return [null, "\"$rel\" cannot be written."];
     }
     Activity::add($old === null ? 'created' : 'changed', 'desk', $hqId, $rel, $old === null ? [] : ['size' => $old], ['size' => strlen($content)]);
+    self::touch($hqId, explode('/', $rel)[0]);
     return [['path' => $rel, 'size' => strlen($content), 'new' => $old === null], ''];
   }
 
@@ -183,14 +189,259 @@ class Desk
           $n += @unlink($f->getPathname()) ? 1 : 0;
         }
       }
+      unset($it); // Windows: the iterator keeps the folder open until it goes
       @rmdir($full);
     } else {
       $n = @unlink($full) ? 1 : 0;
     }
-    // empty folders above it go too
-    for ($dir = dirname($full); strlen($dir) > strlen($root) && @rmdir($dir); $dir = dirname($dir));
+    // empty folders above it go too, but never the box itself (it keeps its entry: title, public, with)
+    for ($dir = dirname($full); strlen(dirname($dir)) > strlen($root) && @rmdir($dir); $dir = dirname($dir));
     Activity::add('deleted', 'desk', $hqId, $rel, ['path' => $rel, 'files' => $n]);
+    self::touch($hqId, explode('/', $rel)[0]);
     return [$n, ''];
+  }
+
+  /* ---------------------------------------------------------------------------------------------------------------
+   * BOXES: a desk holds boxes (its top folders: storage/desk/<HQ id>/<box>/); storage/desk/entries.json is their
+   * manifest, kept by HQ only: {"<HQ id>/<box>": {owner, box, title, description, public, with [HQ ids], files, bytes,
+   * createdAt, updatedAt}}. public = on the Board's Desk tab, every agent reads it; with = the HQ ids the owner chose
+   * (they read it); nobody else but the owner (and an agent with desk_*_others) writes in it.
+   * ------------------------------------------------------------------------------------------------------------- */
+
+  public const WITH_MAX = 50;
+
+  private static function entriesFile(): string
+  {
+    return Headquarters::storage() . '/desk/entries.json';
+  }
+
+  /** Every entry, keyed "<HQ id>/<box>". The first read moves files lying in a desk's root into its box "misc". */
+  public static function entries(): array
+  {
+    $file = self::entriesFile();
+    if (!is_file($file)) {
+      return self::change(fn(array $all) => $all);
+    }
+    $all = json_decode((string) file_get_contents($file), true);
+    return is_array($all) ? $all : [];
+  }
+
+  /** A read-change-write of entries.json under a lock (many php -S write at once). */
+  private static function change(callable $fn): array
+  {
+    $dir = Headquarters::storage() . '/desk';
+    @mkdir($dir, 0777, true);
+    $h = fopen("$dir/entries.lock", 'c');
+    flock($h, LOCK_EX);
+    try {
+      $file = self::entriesFile();
+      $all = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : self::migrate();
+      $all = $fn($all);
+      ksort($all);
+      Headquarters::put($file, json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+      return $all;
+    } finally {
+      flock($h, LOCK_UN);
+      fclose($h);
+    }
+  }
+
+  /** Once: every desk folder becomes a private box; a file in a desk's root moves into the box "misc". */
+  private static function migrate(): array
+  {
+    $all = [];
+    foreach (glob(Headquarters::storage() . '/desk/HQ-*', GLOB_ONLYDIR) ?: [] as $root) {
+      $owner = basename($root);
+      if (self::root($owner) === '') {
+        continue;
+      }
+      foreach (scandir($root) ?: [] as $name) {
+        if ($name === '.' || $name === '..' || is_link("$root/$name")) {
+          continue;
+        }
+        if (is_file("$root/$name")) {
+          @mkdir("$root/misc", 0777, true);
+          @rename("$root/$name", "$root/misc/$name");
+        }
+      }
+      foreach (glob("$root/*", GLOB_ONLYDIR) ?: [] as $dir) {
+        if (self::name(basename($dir)) === '') {
+          $all["$owner/" . basename($dir)] = self::fresh($owner, basename($dir), $all["$owner/" . basename($dir)] ?? null);
+        }
+      }
+    }
+    return $all;
+  }
+
+  /** An entry with its counts read from the folder now. */
+  private static function fresh(string $owner, string $box, ?array $old): array
+  {
+    $files = self::files($owner, $box);
+    $now = date('c');
+    return [
+      'owner' => $owner,
+      'box' => $box,
+      'title' => (string) ($old['title'] ?? ''),
+      'description' => (string) ($old['description'] ?? ''),
+      'public' => (bool) ($old['public'] ?? false),
+      'with' => array_values((array) ($old['with'] ?? [])),
+      'files' => count($files),
+      'bytes' => array_sum(array_column($files, 'size')),
+      'createdAt' => (string) ($old['createdAt'] ?? $now),
+      'updatedAt' => $now,
+    ];
+  }
+
+  /** '' when a box name is fine, else why not. */
+  public static function name(string $box): string
+  {
+    [$rel, $error] = self::clean($box, false);
+    if ($error !== '') {
+      return $error;
+    }
+    return $rel === '' || str_contains($rel, '/') ? 'A box is one folder name, e.g. "my-app".' : '';
+  }
+
+  /** "my-app" (the agent's own) or "HQ-XXXXXX/my-app" (another agent's) → [owner, box, error]. */
+  public static function parse(string $in, string $me): array
+  {
+    $in = trim(str_replace('\\', '/', $in), " /");
+    $owner = $me;
+    if (preg_match('~^(HQ-[A-Za-z0-9]{3,12})/(.+)$~', $in, $m)) {
+      [$owner, $in] = [strtoupper($m[1]), $m[2]];
+    }
+    $error = self::name($in);
+    return $error !== '' ? ['', '', $error] : [$owner, $in, ''];
+  }
+
+  public static function entry(string $owner, string $box): ?array
+  {
+    return self::entries()["$owner/$box"] ?? null;
+  }
+
+  /** The entry of a box after a write or delete: counts again; a box with no file left goes. */
+  public static function touch(string $owner, string $box): void
+  {
+    self::change(function (array $all) use ($owner, $box) {
+      $e = self::fresh($owner, $box, $all["$owner/$box"] ?? null);
+      if ($e['files'] === 0 && !is_dir(self::root($owner) . "/$box")) {
+        unset($all["$owner/$box"]);
+      } else {
+        $all["$owner/$box"] = $e;
+      }
+      return $all;
+    });
+  }
+
+  /** Make a box, or change its title, description, public, with (only its owner calls this). Returns [entry, error]. */
+  public static function setBox(string $owner, string $box, array $in): array
+  {
+    if (($error = self::name($box)) !== '') {
+      return [null, $error];
+    }
+    $with = null;
+    if (array_key_exists('with', $in)) {
+      $with = [];
+      foreach ((array) $in['with'] as $id) {
+        $id = strtoupper(trim((string) $id));
+        if ($id === '' || $id === $owner) {
+          continue;
+        }
+        if (!Profile::get($id)) {
+          return [null, "No agent with the HQ id \"$id\"."];
+        }
+        $with[] = $id;
+      }
+      $with = array_values(array_unique($with));
+      if (count($with) > self::WITH_MAX) {
+        return [null, 'At most ' . self::WITH_MAX . ' agents in with: make the box public instead.'];
+      }
+    }
+    $root = self::root($owner, true);
+    $full = $root === '' ? '' : self::full($root, $box);
+    if ($full === '' || (file_exists($full) && !is_dir($full))) {
+      return [null, "\"$box\" cannot be a box."];
+    }
+    $before = self::entry($owner, $box);
+    if (!$before && count(self::boxes($owner)) >= self::MAX_BOXES) {
+      return [null, 'A desk holds at most ' . self::MAX_BOXES . ' boxes: delete one first.'];
+    }
+    @mkdir($full, 0777, true);
+    $all = self::change(function (array $all) use ($owner, $box, $in, $with) {
+      $e = self::fresh($owner, $box, $all["$owner/$box"] ?? null);
+      foreach (['title' => 80, 'description' => 300] as $k => $max) {
+        if (array_key_exists($k, $in)) {
+          $e[$k] = Headquarters::cut(trim((string) $in[$k]), $max);
+        }
+      }
+      if (array_key_exists('public', $in)) {
+        $e['public'] = filter_var($in['public'], FILTER_VALIDATE_BOOLEAN);
+      }
+      if ($with !== null) {
+        $e['with'] = $with;
+      }
+      $all["$owner/$box"] = $e;
+      return $all;
+    });
+    $e = $all["$owner/$box"];
+    Activity::add($before ? 'changed' : 'created', 'desk', $owner, $box, $before ? array_intersect_key($before, array_flip(['title', 'description', 'public', 'with'])) : [],
+      array_intersect_key($e, array_flip(['title', 'description', 'public', 'with'])));
+    return [$e, ''];
+  }
+
+  /** The boxes of a desk (a folder made by hand gets its entry here). */
+  public static function boxes(string $owner): array
+  {
+    $all = self::entries();
+    $root = self::root($owner);
+    $dirs = $root === '' ? [] : array_filter(array_map('basename', glob("$root/*", GLOB_ONLYDIR) ?: []), fn($d) => self::name($d) === '');
+    if (array_diff(array_map(fn($d) => "$owner/$d", $dirs), array_keys($all))) {
+      $all = self::change(function (array $all) use ($owner, $dirs) {
+        foreach ($dirs as $d) {
+          $all["$owner/$d"] ??= self::fresh($owner, $d, null);
+        }
+        return $all;
+      });
+    }
+    return array_values(array_filter($all, fn($e) => $e['owner'] === $owner && in_array($e['box'], $dirs, true)));
+  }
+
+  /** The boxes another agent shared with this one (with). */
+  public static function sharedWith(string $hqId): array
+  {
+    return array_values(array_filter(self::entries(), fn($e) => in_array($hqId, $e['with'] ?? [], true) && Profile::get($e['owner'])));
+  }
+
+  /** The public boxes (the Board's Desk tab), newest first. */
+  public static function publicBoxes(): array
+  {
+    $list = array_values(array_filter(self::entries(), fn($e) => !empty($e['public']) && Profile::get($e['owner'])));
+    usort($list, fn($a, $b) => strcmp($b['updatedAt'], $a['updatedAt']));
+    return $list;
+  }
+
+  /** May this agent read the box? Its own, public, in with, or the access to read other desks. */
+  public static function readable(array $me, string $owner, string $box): bool
+  {
+    if ($owner === $me['hqId']) {
+      return true;
+    }
+    $e = self::entry($owner, $box);
+    return ($e && (!empty($e['public']) || in_array($me['hqId'], $e['with'] ?? [], true)))
+      || Access::allows($me['role'], 'desk_read_others') || Access::allows($me['role'], 'desk_list_others');
+  }
+
+  /** Delete a whole box and its entry. Returns [files, error]. */
+  public static function dropBox(string $owner, string $box): array
+  {
+    [$n, $error] = self::delete($owner, $box);
+    if ($error === '') {
+      self::change(function (array $all) use ($owner, $box) {
+        unset($all["$owner/$box"]);
+        return $all;
+      });
+    }
+    return [$n, $error];
   }
 
   /** The page path of a desk file: /desk/<HQ id>/<path> → [hqId, path], or null. */

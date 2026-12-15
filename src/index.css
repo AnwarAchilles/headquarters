@@ -727,3 +727,12 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-desk-file .hq-icon-btn { width: 24px; height: 24px; font-size: 14px; border-radius: 6px; }
 .hq-desk-file small { font-size: 11px; white-space: nowrap; }
 .hq-desk-code code.hljs { display: block; padding: 0; background: transparent; font: inherit; white-space: pre-wrap; }
+
+/* desk boxes: the box head in the Desk modal, the public boxes on the Board */
+.hq-desk-boxhead { display: flex; align-items: center; gap: 6px; }
+.hq-desk-boxhead .hq-desk-dir { flex: 1; min-width: 0; }
+.hq-desk-boxhead .hq-icon-btn { width: 24px; height: 24px; font-size: 14px; }
+.hq-desk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.hq-desk-card { display: flex; flex-direction: column; gap: 8px; }
+.hq-desk-card h3 { margin: 0; font-size: 15px; }
+.hq-desk-card .hq-text { margin: 0; }

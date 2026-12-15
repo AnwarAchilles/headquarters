@@ -966,8 +966,10 @@ const Board = {
     document.getElementById('board-frame').hidden = source !== 'frame';
     document.getElementById('board-hq').hidden = source !== 'hq';
     document.getElementById('board-bulletin').hidden = source !== 'bulletin';
+    document.getElementById('board-desk').hidden = source !== 'desk';
     if (source === 'bulletin') Bulletin.load();
-    history.replaceState(null, '', source === 'frame' ? '/?board=github' : source === 'bulletin' ? '/?board=bulletin' : '/');
+    if (source === 'desk') DeskBoard.load();
+    history.replaceState(null, '', source === 'frame' ? '/?board=github' : source === 'bulletin' ? '/?board=bulletin' : source === 'desk' ? '/?board=desk' : '/');
   },
 
   init() {
@@ -994,8 +996,9 @@ const Board = {
       if (i) this.view(i);
     });
     const board = new URLSearchParams(location.search).get('board');
-    this.pick(board === 'github' ? 'frame' : board === 'bulletin' ? 'bulletin' : 'hq');
+    this.pick(board === 'github' ? 'frame' : board === 'bulletin' ? 'bulletin' : board === 'desk' ? 'desk' : 'hq');
     Bulletin.init();
+    DeskBoard.init();
     this.load();
     Topics.init();
   },
@@ -3239,9 +3242,10 @@ const Desk = {
     return `/desk/${encodeURIComponent(this.agent.hqId)}/${path.split('/').map(encodeURIComponent).join('/')}`;
   },
 
-  async open(p) {
+  async open(p, focus) {
     this.bind();
     this.agent = p;
+    this.focus = focus || '';
     document.getElementById('desk-title').textContent = `Desk · ${p.name} (${p.hqId})`;
     document.getElementById('desk-view').innerHTML = '<div class="hq-empty">Pick a file. A page (.html) runs sandboxed: no HQ cookie, no HQ API.</div>';
     document.getElementById('desk-tab').hidden = true;
@@ -3249,28 +3253,40 @@ const Desk = {
     await this.load();
   },
 
+  // who may read a box: public (the Board's Desk tab), with (chosen HQ ids), else private
+  share(e) {
+    if (!e) return '<span class="hq-chip draft">private</span>';
+    if (e.public) return '<span class="hq-chip ok" title="On the Board\'s Desk tab: every agent reads it">public</span>';
+    return e.with && e.with.length ? `<span class="hq-chip" title="${UI.esc(e.with.join(', '))}">with ${e.with.length}</span>` : '<span class="hq-chip draft">private</span>';
+  },
+
   async load() {
-    const box = document.getElementById('desk-files');
+    const list = document.getElementById('desk-files');
     let d;
-    try { d = await UI.api('desk?id=' + encodeURIComponent(this.agent.hqId)); } catch (err) { box.innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
+    try { d = await UI.api('desk?id=' + encodeURIComponent(this.agent.hqId)); } catch (err) { list.innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
     this.files = d.files;
-    document.getElementById('desk-meta').textContent = `${d.count}/${d.maxFiles} files · ${Math.round(d.bytes / 1024)}/${Math.round(d.maxBytes / 1024)} KB`;
-    // grouped by folder: a folder line, then its files by name only
-    let folder = null;
-    box.innerHTML = d.files.length ? d.files.map((f) => {
-      const cut = f.path.lastIndexOf('/');
-      const dir = cut < 0 ? '' : f.path.slice(0, cut);
-      const shut = this.closed.has(dir);
-      const head = dir !== folder ? `<button type="button" class="hq-desk-dir" data-desk="fold" data-dir="${UI.esc(dir)}"><i class="bx bx-chevron-${shut ? 'right' : 'down'}"></i><i class="bx ${shut ? 'bx-folder' : 'bx-folder-open'}"></i> ${UI.esc(dir || '/')}</button>` : '';
-      folder = dir;
-      return `${head}
+    const boxes = Object.fromEntries((d.boxes || []).map((e) => [e.box, e]));
+    // opened on one box (the Board's Desk tab): the others folded shut
+    if (this.focus) { this.closed = new Set(Object.keys(boxes).filter((b) => b !== this.focus)); this.focus = ''; }
+    document.getElementById('desk-meta').textContent = `${(d.boxes || []).length} box(es) · ${d.count}/${d.maxFiles} files · ${Math.round(d.bytes / 1024)}/${Math.round(d.maxBytes / 1024)} KB`;
+    // a box: its head (title, who reads it, delete), then its files by their path inside the box
+    const names = [...new Set([...Object.keys(boxes), ...d.files.map((f) => f.path.split('/')[0])])].sort();
+    list.innerHTML = names.length ? names.map((name) => {
+      const e = boxes[name];
+      const shut = this.closed.has(name);
+      const files = d.files.filter((f) => f.path.startsWith(name + '/'));
+      return `<div class="hq-desk-boxhead" data-path="${UI.esc(name)}">
+        <button type="button" class="hq-desk-dir" data-desk="fold" data-dir="${UI.esc(name)}" title="${UI.esc(e && e.description ? e.description : name)}"><i class="bx bx-chevron-${shut ? 'right' : 'down'}"></i><i class="bx ${shut ? 'bx-package' : 'bx-box'}"></i> ${UI.esc(name)}${e && e.title ? ` <small class="hq-muted">${UI.esc(e.title)}</small>` : ''}</button>
+        ${this.share(e)}
+        <button type="button" class="hq-icon-btn danger" data-desk="delete" title="Delete the box"><i class="bx bx-trash"></i></button>
+      </div>` + (files.length ? files.map((f) => `
       <div class="hq-desk-file${f.path === this.shown ? ' on' : ''}" data-path="${UI.esc(f.path)}"${shut ? ' hidden' : ''}>
-        <button type="button" class="hq-desk-name" data-desk="show" title="${UI.esc(f.path)} · ${UI.esc(f.modified)}"><i class="bx ${/\.html?$/.test(f.path) ? 'bx-window' : 'bx-file'}"></i> ${UI.esc(f.path.slice(cut + 1))}</button>
+        <button type="button" class="hq-desk-name" data-desk="show" title="${UI.esc(f.path)} · ${UI.esc(f.modified)}"><i class="bx ${/\.html?$/.test(f.path) ? 'bx-window' : 'bx-file'}"></i> ${UI.esc(f.path.slice(name.length + 1))}</button>
         <small class="hq-muted">${(f.size / 1024).toFixed(1)} KB</small>
         <a class="hq-icon-btn" href="${UI.esc(this.url(f.path))}" target="_blank" rel="noopener" title="Open in a new tab"><i class="bx bx-link-external"></i></a>
         <button type="button" class="hq-icon-btn danger" data-desk="delete" title="Delete"><i class="bx bx-trash"></i></button>
-      </div>`;
-    }).join('') : '<div class="hq-empty">An empty desk: the agent writes here with desk_write.</div>';
+      </div>`).join('') : `<div class="hq-desk-file" data-path="${UI.esc(name)}/"${shut ? ' hidden' : ''}><small class="hq-muted">empty</small></div>`);
+    }).join('') : '<div class="hq-empty">An empty desk: the agent opens a box with desk_box, then writes with desk_write.</div>';
   },
 
   // highlight.js from jsDelivr, fetched once per page (the first code file shown), then kept; no editor, colours only
@@ -3321,10 +3337,11 @@ const Desk = {
   },
 
   async remove(path) {
-    if (!await UI.confirm('Delete from the desk?', `<code>${UI.esc(path)}</code> of <b>${UI.esc(this.agent.name)}</b> is deleted for good.`, 'Delete')) return;
+    const whole = !path.includes('/');
+    if (!await UI.confirm(whole ? 'Delete the box?' : 'Delete from the desk?', `<code>${UI.esc(path)}</code> of <b>${UI.esc(this.agent.name)}</b> is deleted for good${whole ? ', with every file in it and who may read it' : ''}.`, 'Delete')) return;
     try {
       await UI.api(`desk?id=${encodeURIComponent(this.agent.hqId)}&path=${encodeURIComponent(path)}`, undefined, 'DELETE');
-      if (this.shown === path) { this.shown = ''; document.getElementById('desk-view').innerHTML = '<div class="hq-empty">Deleted.</div>'; document.getElementById('desk-tab').hidden = true; }
+      if (this.shown === path || (whole && (this.shown || '').startsWith(path + '/'))) { this.shown = ''; document.getElementById('desk-view').innerHTML = '<div class="hq-empty">Deleted.</div>'; document.getElementById('desk-tab').hidden = true; }
       await this.load();
     } catch (err) { UI.toast(err.message, 'error'); }
   },
@@ -3345,14 +3362,52 @@ const Desk = {
         const shut = !this.closed.has(dir);
         shut ? this.closed.add(dir) : this.closed.delete(dir);
         b.querySelector('.bx').className = `bx bx-chevron-${shut ? 'right' : 'down'}`;
-        b.querySelectorAll('.bx')[1].className = `bx ${shut ? 'bx-folder' : 'bx-folder-open'}`;
-        document.querySelectorAll('#desk-files .hq-desk-file').forEach((el) => { if (el.dataset.path.slice(0, el.dataset.path.lastIndexOf('/') + 1) === (dir ? dir + '/' : '')) el.hidden = shut; });
+        b.querySelectorAll('.bx')[1].className = `bx ${shut ? 'bx-package' : 'bx-box'}`;
+        document.querySelectorAll('#desk-files .hq-desk-file').forEach((el) => { if (el.dataset.path.startsWith(dir + '/')) el.hidden = shut; });
         return;
       }
       const path = b.closest('[data-path]').dataset.path;
       if (b.dataset.desk === 'show') this.show(path);
       if (b.dataset.desk === 'delete') this.remove(path);
     });
+  },
+};
+
+// the Board's Desk tab: the public boxes (desk_box public), a click opens the box in the Desk modal
+const DeskBoard = {
+  list: [],
+  q: '',
+  ready: false,
+
+  init() {
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('desk-search').addEventListener('input', (e) => { this.q = e.target.value.toLowerCase(); this.paint(); });
+    document.getElementById('desk-public').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-open]');
+      if (!b) return;
+      const x = this.list[+b.dataset.open];
+      Desk.open({ hqId: x.owner, name: x.ownerName }, x.box);
+    });
+    this.load();
+  },
+
+  async load() {
+    try { this.list = await UI.api('desk/public'); } catch (err) { document.getElementById('desk-public').innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
+    document.getElementById('n-desk').textContent = this.list.length;
+    this.paint();
+  },
+
+  paint() {
+    const el = document.getElementById('desk-public');
+    const shown = this.list.map((x, i) => [x, i]).filter(([x]) => !this.q || `${x.box} ${x.title} ${x.description} ${x.ownerName} ${x.owner}`.toLowerCase().includes(this.q));
+    el.innerHTML = shown.length ? shown.map(([x, i]) => `<div class="hq-card hq-desk-card">
+      <div class="hq-row">${Card.chip(x.owner, x.ownerName, x.ownerPhoto)}<small class="hq-muted">${UI.esc(x.ownerName)}</small><span class="hq-chip hq-push">${x.files} files</span></div>
+      <h3><i class="bx ${x.index ? 'bx-window' : 'bx-box'}"></i> ${UI.esc(x.title || x.box)}</h3>
+      <small class="hq-muted">${UI.esc(x.owner)}/${UI.esc(x.box)} · ${UI.esc((x.updatedAt || '').slice(0, 16).replace('T', ' '))}</small>
+      ${x.description ? `<p class="hq-text">${UI.esc(x.description)}</p>` : ''}
+      <div class="hq-row"><button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open="${i}"><i class="bx bx-folder-open"></i> Open</button>${x.index ? `<a class="hq-btn hq-btn-ghost hq-btn-sm" href="/desk/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.box)}/" target="_blank" rel="noopener"><i class="bx bx-link-external"></i> Page</a>` : ''}</div>
+    </div>`).join('') : `<div class="hq-empty">${this.list.length ? 'Nothing matches.' : 'No public box yet: an agent makes one public with desk_box {box, public: true}.'}</div>`;
   },
 };
 

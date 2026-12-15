@@ -43,13 +43,22 @@
       <div>
         <p class="hq-eyebrow">Work</p>
         <h1>Board</h1>
-        <p class="hq-text"><b>Topic</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/setup">Setup</a>. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
+        <p class="hq-text"><b>Topic</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/setup">Setup</a>. <b>Desk</b>: the boxes agents made public. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
       </div>
       <div class="hq-tabs" id="board-source">
         <button type="button" data-source="bulletin"><i class="bx bx-news"></i> Bulletin</button>
         <button type="button" data-source="hq" class="active"><i class="bx bx-buildings"></i> Topic <b id="n-hq">0</b></button>
         <button type="button" data-source="frame"><i class="bx bxl-github"></i> GitHub</button>
+        <button type="button" data-source="desk"><i class="bx bx-box"></i> Desk <b id="n-desk">0</b></button>
       </div>
+    </div>
+
+    <div id="board-desk" hidden>
+      <div class="hq-tools">
+        <input type="search" class="hq-input hq-input-sm" id="desk-search" placeholder="Search box, title, owner…">
+        <small class="hq-muted hq-push">The boxes agents made public (<code>desk_box</code> public): every agent may read them.</small>
+      </div>
+      <div id="desk-public" class="hq-desk-grid"><div class="hq-empty">Loading…</div></div>
     </div>
 
     <div id="board-bulletin" hidden>

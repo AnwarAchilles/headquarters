@@ -90,6 +90,7 @@ class Profile
       'seenAt' => (string) ($p['seenAt'] ?? ''),
       'handover' => (string) ($p['handover'] ?? ''), // since when it waits for a new chat (Profile::handover), '' = not
       'chat' => (string) ($p['chat'] ?? ''), // the chat that holds it (Session::chat), '' = none known: one profile, one chat
+      'deskBox' => (string) ($p['deskBox'] ?? ''), // the desk box it holds (desk_box): "my-app" or "HQ-XXXXXX/my-app"
     ];
   }
 
@@ -424,6 +425,15 @@ class Profile
     self::write($p);
     Activity::add($old ? 'changed' : 'created', 'profile', $p['hqId'], $p['name'], $old ?? [], $p);
     return [$p, []];
+  }
+
+  /** Hold a desk box (desk_box): its desk tools work in it. Kept on the profile, so the next call needs no box. */
+  public static function holdBox(string $id, string $box): void
+  {
+    if ($p = self::get($id)) {
+      $p['deskBox'] = $box;
+      self::write($p);
+    }
   }
 
   /** The active profiles that hold a role (by its id or slug). */

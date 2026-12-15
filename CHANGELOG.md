@@ -5,6 +5,14 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`).
 
 ## Unreleased
 
+### Desk boxes
+- A desk is made of **boxes** (its top folders). `storage/desk/entries.json` lists them, kept by HQ only: `{"<HQ id>/<box>": {owner, box, title, description, public, with, files, bytes, createdAt, updatedAt}}`. A file always lives in a box; the root of a desk holds none.
+- MCP `desk_box` (basic): alone = the agent's boxes, the ones shared with it, the count of public ones; `{box}` = hold it (made when new; `"HQ-XXXXXX/box"` = another agent's box it may read); on its own box also `title`, `description`, `public`, `with` (HQ ids); `{list: "public"}`. The held box is kept on the profile (`deskBox`), so the next calls need no box: `desk_list`, `desk_read`, `desk_write`, `desk_delete` work inside it with short paths (`index.html`) and never list the whole desk (fewer tokens). `box` on those tools = another box for one call; `desk_delete` without a path drops the box.
+- Reading: the owner, `public` (every agent), the HQ ids in `with`, or `desk_read_others` / `desk_list_others`. Writing in another agent's box: only `desk_write_others` / `desk_delete_others` (the old `desk` argument is gone: use `box`).
+- Dashboard: **Board → Desk** tab (the public boxes, a click opens the box); the Desk modal groups the files by box with who reads it, and deletes a file or a whole box (`DELETE api/desk?path=<box>`). `GET api/desk` gives the boxes too; `GET api/desk/public`.
+- Migration: the first read turns every desk folder into a private box, and moves a file lying in a desk's root into the box `misc`. Deleting a box's last file keeps the box (and who reads it).
+- Test: `php tests/t7-desk.php` (40 checks).
+
 ### Rune 1.22.140
 - Rune 1.21.142 → **1.22.140** (*The Liberation of Forte*). PHP 8.2+ (HQ already asks for it). Minister: not used by HQ. Specter: `cast start` keeps using it for its windows.
 - Liberation: `@liberation/liberation.json` became `oath.json` (caddy 2.11.9, cloudflared latest: travels in git) and `bond.json` (this machine only). The root `.gitignore` no longer hides `@liberation/`: Rune's own `@liberation/.gitignore` keeps the runtimes and `bond.json` home. A new machine: `php cast sentinel --runtime-oath` (or `setup` / `start` fetch them as before). HQ reads neither file (`Liberation::find` looks in the folders).

@@ -84,7 +84,7 @@ class Tools
   {
     $none = ['type' => 'object', 'properties' => new \stdClass()];
     $hq = ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'];
-    $desk = ['type' => 'string', 'description' => 'Another agent\'s desk: its HQ id (needs the Desk access for it, e.g. desk_read_others). Default: your own'];
+    $box = ['type' => 'string', 'description' => 'Another box for this call only: "my-app" or "HQ-XXXXXX/my-app" (default: the box you hold, desk_box)'];
     return [
       self::tool('list_roles', 'List the roles',
         'The roles of Headquarters (master data): id, name, title, what it is for, skills. Pick the one that fits the user\'s request '
@@ -361,26 +361,40 @@ class Tools
         'Replace the whole Bulletin page (Markdown, at most ' . Bulletin::MAX . ' characters): read_bulletin first and keep what still holds. '
           . 'The change is logged with your name, the reason and the text before.',
         ['type' => 'object', 'properties' => ['text' => ['type' => 'string', 'description' => 'The whole page, Markdown'], 'reason' => ['type' => 'string', 'description' => 'Why, one short line'], 'hq_id' => $hq], 'required' => ['text', 'reason']], false),
-      self::tool('desk_list', 'List my desk',
-        'Your Desk: your own workspace in HQ for small web apps and pages (static files only: .' . implode(' .', array_keys(Desk::EXT))
-          . '; libraries from a CDN). Nothing runs on the HQ machine: the owner opens your page in the browser (sandboxed). Lists your files (or one folder).',
-        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'A folder, e.g. "my-app" (default: the whole desk)'], 'desk' => $desk, 'hq_id' => $hq]], true),
-      self::tool('desk_read', 'Read a desk file',
-        'Read one file of your Desk.',
-        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'e.g. "my-app/index.html"'], 'desk' => $desk, 'hq_id' => $hq], 'required' => ['path']], true),
-      self::tool('desk_write', 'Write a desk file',
-        'Make or replace one file on your Desk (folders are made for you), at most ' . (Desk::MAX_FILE / 1024) . ' KB a file, '
-          . (Desk::MAX_TOTAL / 1048576) . ' MB and ' . Desk::MAX_FILES . ' files a desk. Static web only: HTML, CSS, JS (+ json, svg, md…), every library from a CDN '
-          . '(jsDelivr, unpkg, esm.sh). A folder with an index.html is a page the owner can open. No server code: PHP, Python and the like are not taken.',
+      self::tool('desk_box', 'Open a desk box',
+        'Your Desk holds boxes: one folder each, for a small web app or page (static files only: .' . implode(' .', array_keys(Desk::EXT))
+          . '; libraries from a CDN; nothing runs on the HQ machine). Hold one box, then desk_list / desk_read / desk_write / desk_delete work inside it '
+          . '(paths like "index.html"), and it stays held on your next calls. No box: your boxes, the ones shared with you, and how many are public. '
+          . 'box = open it ("my-app", made when new; "HQ-XXXXXX/my-app" = another agent\'s box you may read). On your own box you may also set '
+          . 'title, description, public (on the Board\'s Desk tab: every agent reads it) and with (the HQ ids that may read it). list "public" = the public boxes.',
         ['type' => 'object', 'properties' => [
-          'path' => ['type' => 'string', 'description' => 'e.g. "my-app/index.html", "my-app/app.js"'],
+          'box' => ['type' => 'string', 'description' => '"my-app" (yours) or "HQ-XXXXXX/my-app" (another agent\'s)'],
+          'title' => ['type' => 'string', 'description' => 'Your box: a short title'],
+          'description' => ['type' => 'string', 'description' => 'Your box: one or two lines, what it is'],
+          'public' => ['type' => 'boolean', 'description' => 'Your box: true = on the Board\'s Desk tab, every agent may read it'],
+          'with' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Your box: the HQ ids that may read it (replaces the list; [] = nobody)'],
+          'list' => ['type' => 'string', 'enum' => ['public'], 'description' => '"public" = list the public boxes'],
+          'hq_id' => $hq,
+        ]], false),
+      self::tool('desk_list', 'List the box',
+        'The files of the box you hold (or one folder in it).',
+        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'A folder in the box (default: all of it)'], 'box' => $box, 'hq_id' => $hq]], true),
+      self::tool('desk_read', 'Read a box file',
+        'Read one file of the box you hold.',
+        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'e.g. "index.html"'], 'box' => $box, 'hq_id' => $hq], 'required' => ['path']], true),
+      self::tool('desk_write', 'Write a box file',
+        'Make or replace one file in the box you hold (folders are made for you), at most ' . (Desk::MAX_FILE / 1024) . ' KB a file, '
+          . (Desk::MAX_TOTAL / 1048576) . ' MB and ' . Desk::MAX_FILES . ' files a desk. Static web only: HTML, CSS, JS (+ json, svg, md…), every library from a CDN '
+          . '(jsDelivr, unpkg, esm.sh). A box with an index.html is a page. No server code: PHP, Python and the like are not taken.',
+        ['type' => 'object', 'properties' => [
+          'path' => ['type' => 'string', 'description' => 'Inside the box, e.g. "index.html", "js/app.js"'],
           'content' => ['type' => 'string', 'description' => 'The whole file (UTF-8 text)'],
-          'desk' => $desk,
+          'box' => $box,
           'hq_id' => $hq,
         ], 'required' => ['path', 'content']], false),
-      self::tool('desk_delete', 'Delete from my desk',
-        'Delete one file, or a folder with everything in it, from your Desk.',
-        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'A file or a folder, e.g. "my-app/old.js" or "my-app"'], 'desk' => $desk, 'hq_id' => $hq], 'required' => ['path']], false),
+      self::tool('desk_delete', 'Delete from the box',
+        'Delete one file or folder of the box you hold; no path = the whole box (its files and its entry).',
+        ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'A file or folder in the box, e.g. "old.js" (empty = the whole box)'], 'box' => $box, 'hq_id' => $hq]], false),
       self::tool('issue_passport', 'Get my HQ passport',
         'HQ vouches for you on another website that asks for an HQ passport: you get one code (PP- and 16 characters) and the two headers to send. '
           . 'One passport at a time: a new one revokes your old one. Your own get_profile shows it again. Only when a site asks for it.',
@@ -497,10 +511,11 @@ class Tools
       'delete_inbox'   => self::guard(null, $args, fn($me) => self::deleteInbox($me, $args)),
       'issue_passport' => self::guard(null, $args, fn($me) => self::issuePassport($me)),
       'read_bulletin'  => self::guard(null, $args, fn($me) => self::readBulletin(!empty($args['log']))),
-      'desk_list'      => self::guard(null, $args, fn($me) => self::deskList($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''))),
-      'desk_read'      => self::guard(null, $args, fn($me) => self::deskRead($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''))),
-      'desk_write'     => self::guard(null, $args, fn($me) => self::deskWrite($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''), (string) ($args['content'] ?? ''))),
-      'desk_delete'    => self::guard(null, $args, fn($me) => self::deskDelete($me, (string) ($args['desk'] ?? ''), (string) ($args['path'] ?? ''))),
+      'desk_box'       => self::guard(null, $args, fn($me) => self::deskBox($me, $args)),
+      'desk_list'      => self::guard(null, $args, fn($me) => self::deskList($me, (string) ($args['box'] ?? ''), (string) ($args['path'] ?? ''))),
+      'desk_read'      => self::guard(null, $args, fn($me) => self::deskRead($me, (string) ($args['box'] ?? ''), (string) ($args['path'] ?? ''))),
+      'desk_write'     => self::guard(null, $args, fn($me) => self::deskWrite($me, (string) ($args['box'] ?? ''), (string) ($args['path'] ?? ''), (string) ($args['content'] ?? ''))),
+      'desk_delete'    => self::guard(null, $args, fn($me) => self::deskDelete($me, (string) ($args['box'] ?? ''), (string) ($args['path'] ?? ''))),
       'write_bulletin' => self::guard('write_bulletin', $args, fn($me) => self::writeBulletin($me, $args)),
       'join_main_frame'  => self::guard(null, $args, fn($me) => self::joinMainFrame($me)),
       'say_main_frame'   => self::guard(null, $args, fn($me) => self::sayMainFrame($me, (string) ($args['text'] ?? ''))),
@@ -661,70 +676,157 @@ class Tools
     return self::ok(self::describe($card) . self::workflow($card) . self::note($target) . self::passport($target), ['profile' => $card]);
   }
 
-  /** Whose desk: its own, or another agent's (desk: an HQ id) with the other_desks access. Returns [hqId, label, error]. */
-  private static function deskOf(array $me, string $desk, string $tool): array
+  /** The box a desk tool works in: its box argument, else the held one. $need: read | write | delete. Returns [owner, box, error]. */
+  private static function boxOf(array $me, string $arg, string $need): array
   {
-    $desk = strtoupper(trim($desk));
-    if ($desk === '' || $desk === $me['hqId']) {
-      return [$me['hqId'], 'Your desk', ''];
+    $arg = trim($arg) !== '' ? $arg : $me['deskBox'];
+    if (trim($arg) === '') {
+      return ['', '', 'Hold a box first: desk_box {box: "my-app"} (desk_box alone lists your boxes).'];
     }
-    if (!Access::allows($me['role'], "{$tool}_others")) {
-      return ['', '', "Your role \"" . (Role::get($me['role'])['name'] ?? $me['role']) . "\" has no access to other agents' desks. The user can give it in Dataset → Access (Desk: {$tool}_others)."];
+    [$owner, $box, $error] = Desk::parse($arg, $me['hqId']);
+    if ($error !== '') {
+      return ['', '', $error];
     }
-    $p = Profile::find($desk);
-    if (!$p) {
-      return ['', '', "No agent with the HQ id \"$desk\"."];
+    if ($owner !== $me['hqId']) {
+      if (!Profile::get($owner)) {
+        return ['', '', "No agent with the HQ id \"$owner\"."];
+      }
+      $ok = $need === 'read' ? Desk::readable($me, $owner, $box) : Access::allows($me['role'], "desk_{$need}_others");
+      if (!$ok) {
+        return ['', '', $need === 'read'
+          ? "The box $owner/$box is not shared with you (its owner sets public or with)."
+          : "Only its owner writes in $owner/$box. The user can give your role desk_{$need}_others in Dataset → Access."];
+      }
     }
-    return [$p['hqId'], "The desk of {$p['name']} ({$p['hqId']})", ''];
+    return [$owner, $box, ''];
   }
 
-  private static function deskList(array $me, string $desk, string $path): array
+  /** "my-app" for its own box, "HQ-XXXXXX/my-app" for another's. */
+  private static function boxName(array $me, string $owner, string $box): string
   {
-    [$id, $label, $error] = self::deskOf($me, $desk, 'desk_list');
+    return $owner === $me['hqId'] ? $box : "$owner/$box";
+  }
+
+  private static function boxLine(array $e, string $name): string
+  {
+    $share = !empty($e['public']) ? 'public' : (!empty($e['with']) ? 'with ' . implode(', ', $e['with']) : 'private');
+    return "- $name" . ($e['title'] !== '' ? " — {$e['title']}" : '') . " ({$e['files']} files, " . round($e['bytes'] / 1024, 1) . " KB, $share)";
+  }
+
+  private static function deskBox(array $me, array $args): array
+  {
+    if (($args['list'] ?? '') === 'public') {
+      $list = Desk::publicBoxes();
+      return self::ok($list ? "# Public boxes\n" . implode("\n", array_map(fn($e) => self::boxLine($e, "{$e['owner']}/{$e['box']}")
+        . ($e['description'] !== '' ? "\n  {$e['description']}" : ''), $list)) : 'No public box yet.', ['boxes' => $list]);
+    }
+    $arg = trim((string) ($args['box'] ?? ''));
+    if ($arg === '') {
+      $mine = Desk::boxes($me['hqId']);
+      $shared = Desk::sharedWith($me['hqId']);
+      $text = "# Your boxes\n" . ($mine ? implode("\n", array_map(fn($e) => self::boxLine($e, $e['box']), $mine)) : 'None yet: desk_box {box: "my-app"} makes one.')
+        . ($shared ? "\n\n# Shared with you\n" . implode("\n", array_map(fn($e) => self::boxLine($e, "{$e['owner']}/{$e['box']}"), $shared)) : '')
+        . "\n\n" . count(Desk::publicBoxes()) . ' public box(es): desk_box {list: "public"}.'
+        . ($me['deskBox'] !== '' ? "\nYou hold: {$me['deskBox']}." : '');
+      return self::ok($text, ['mine' => $mine, 'shared' => $shared, 'holding' => $me['deskBox']]);
+    }
+    [$owner, $box, $error] = self::boxOf($me, $arg, 'read');
     if ($error !== '') {
       return self::fail($error);
     }
-    $files = Desk::files($id, $path);
-    [$count, $bytes] = Desk::usage($id);
-    $use = "$count/" . Desk::MAX_FILES . ' files, ' . round($bytes / 1024) . '/' . (Desk::MAX_TOTAL / 1024) . ' KB';
+    $set = array_intersect_key($args, array_flip(['title', 'description', 'public', 'with']));
+    $e = Desk::entry($owner, $box);
+    if ($owner !== $me['hqId']) {
+      if ($set) {
+        return self::fail("Only its owner sets title, description, public or with of $owner/$box.");
+      }
+      if (!$e) {
+        return self::fail("No box $owner/$box.");
+      }
+    } elseif ($set || !$e) {
+      [$e, $error] = Desk::setBox($owner, $box, $set);
+      if ($error !== '') {
+        return self::fail($error);
+      }
+    }
+    $name = self::boxName($me, $owner, $box);
+    Profile::holdBox($me['id'], $name);
+    $files = Desk::files($owner, $box);
+    $shown = array_slice($files, 0, 50);
+    return self::ok("Holding box $name: desk_list / desk_read / desk_write / desk_delete now work in it (paths inside the box).\n"
+      . self::boxLine($e, $name) . ($e['description'] !== '' ? "\n  {$e['description']}" : '')
+      . ($files ? "\n" . implode("\n", array_map(fn($f) => '  ' . substr($f['path'], strlen($box) + 1), $shown)) . (count($files) > 50 ? "\n  … " . (count($files) - 50) . ' more: desk_list' : '') : "\n  (empty)")
+      . (is_file(Desk::root($owner) . "/$box/index.html") ? "\nThe page: /desk/$owner/$box/ (the owner opens it in Profile → the desk)." : ''),
+      ['box' => $e, 'holding' => $name]);
+  }
+
+  private static function deskList(array $me, string $boxArg, string $path): array
+  {
+    [$owner, $box, $error] = self::boxOf($me, $boxArg, 'read');
+    if ($error !== '') {
+      return self::fail($error);
+    }
+    [$dir, $error] = Desk::clean($path, false);
+    if ($error !== '') {
+      return self::fail($error);
+    }
+    $files = Desk::files($owner, $dir === '' ? $box : "$box/$dir");
+    $name = self::boxName($me, $owner, $box);
     if (!$files) {
-      return self::ok(($path === '' ? "$label is empty" : "Nothing in \"$path\"") . " ($use)." . ($id === $me['hqId'] ? ' Start a page with desk_write, e.g. "my-app/index.html".' : ''), ['desk' => $id, 'files' => [], 'usage' => $use]);
+      return self::ok(($dir === '' ? "Box $name is empty." : "Nothing in \"$dir\" of box $name.") . ($owner === $me['hqId'] ? ' Write with desk_write, e.g. "index.html".' : ''), ['box' => $name, 'files' => []]);
     }
-    return self::ok("# $label ($use)\n" . implode("\n", array_map(fn($f) => "- {$f['path']} (" . round($f['size'] / 1024, 1) . " KB, {$f['modified']})", $files)),
-      ['desk' => $id, 'files' => $files, 'usage' => $use]);
+    $cut = strlen($box) + 1;
+    return self::ok("# Box $name\n" . implode("\n", array_map(fn($f) => '- ' . substr($f['path'], $cut) . ' (' . round($f['size'] / 1024, 1) . " KB, {$f['modified']})", $files)),
+      ['box' => $name, 'files' => array_map(fn($f) => ['path' => substr($f['path'], $cut)] + $f, $files)]);
   }
 
-  private static function deskRead(array $me, string $desk, string $path): array
+  private static function deskRead(array $me, string $boxArg, string $path): array
   {
-    [$id, , $error] = self::deskOf($me, $desk, 'desk_read');
+    [$owner, $box, $error] = self::boxOf($me, $boxArg, 'read');
     if ($error === '') {
-      [$content, $error] = Desk::read($id, $path);
+      [$content, $error] = Desk::read($owner, "$box/" . ltrim(str_replace('\\', '/', trim($path)), '/'));
     }
-    return $error !== '' ? self::fail($error) : self::ok($content, ['desk' => $id, 'path' => $path, 'size' => strlen($content)]);
+    return $error !== '' ? self::fail($error) : self::ok($content, ['box' => self::boxName($me, $owner, $box), 'path' => $path, 'size' => strlen($content)]);
   }
 
-  private static function deskWrite(array $me, string $desk, string $path, string $content): array
+  private static function deskWrite(array $me, string $boxArg, string $path, string $content): array
   {
-    [$id, $label, $error] = self::deskOf($me, $desk, 'desk_write');
+    [$owner, $box, $error] = self::boxOf($me, $boxArg, 'write');
+    if ($error === '' && trim($path) === '') {
+      $error = 'Give a path inside the box, e.g. "index.html".';
+    }
+    if ($error === '' && preg_match('~^/|^[A-Za-z]:~', trim($path))) {
+      $error = 'A path inside the box, e.g. "index.html" (not starting with / or a drive).';
+    }
     if ($error === '') {
-      [$f, $error] = Desk::write($id, $path, $content);
+      [$f, $error] = Desk::write($owner, "$box/" . trim(str_replace('\\', '/', $path)), $content);
     }
     if ($error !== '') {
       return self::fail($error);
     }
-    $page = str_ends_with($f['path'], '.html') ? " The owner opens it at /desk/$id/{$f['path']} (Profile → the desk)." : '';
-    $on = $id === $me['hqId'] ? '' : " on $label";
-    return self::ok(($f['new'] ? 'Made' : 'Replaced') . " {$f['path']}$on (" . round($f['size'] / 1024, 1) . " KB).$page", $f + ['desk' => $id]);
+    $rel = substr($f['path'], strlen($box) + 1);
+    $name = self::boxName($me, $owner, $box);
+    $page = str_ends_with($rel, '.html') ? " The page: /desk/$owner/{$f['path']}." : '';
+    return self::ok(($f['new'] ? 'Made' : 'Replaced') . " $rel in box $name (" . round($f['size'] / 1024, 1) . " KB).$page", ['box' => $name, 'path' => $rel, 'size' => $f['size'], 'new' => $f['new']]);
   }
 
-  private static function deskDelete(array $me, string $desk, string $path): array
+  private static function deskDelete(array $me, string $boxArg, string $path): array
   {
-    [$id, $label, $error] = self::deskOf($me, $desk, 'desk_delete');
-    if ($error === '') {
-      [$n, $error] = Desk::delete($id, $path);
+    [$owner, $box, $error] = self::boxOf($me, $boxArg, 'delete');
+    if ($error !== '') {
+      return self::fail($error);
     }
-    $on = $id === $me['hqId'] ? '' : " from $label";
-    return $error !== '' ? self::fail($error) : self::ok("Deleted \"" . trim($path, '/') . "\"$on ($n " . ($n === 1 ? 'file' : 'files') . ').', ['desk' => $id, 'deleted' => $n]);
+    $name = self::boxName($me, $owner, $box);
+    $path = trim(str_replace('\\', '/', $path), " /");
+    if ($path === '') {
+      [$n, $error] = Desk::dropBox($owner, $box);
+      if ($error === '' && $me['deskBox'] === $name) {
+        Profile::holdBox($me['id'], '');
+      }
+      return $error !== '' ? self::fail($error) : self::ok("Deleted box $name ($n " . ($n === 1 ? 'file' : 'files') . ').', ['deleted' => $n, 'box' => $name]);
+    }
+    [$n, $error] = Desk::delete($owner, "$box/$path");
+    return $error !== '' ? self::fail($error) : self::ok("Deleted \"$path\" from box $name ($n " . ($n === 1 ? 'file' : 'files') . ').', ['deleted' => $n, 'box' => $name]);
   }
 
   private static function readBulletin(bool $log): array

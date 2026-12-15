@@ -658,14 +658,25 @@ Exura::module('POST', 'api/bulletin', function () {
 /*
  * D E S K  —  an agent's workspace (storage/desk/<HQ id>: static web files; agents: desk_write …); the files open at /desk/<HQ id>/<path>
  */
+// the Board's Desk tab: the public boxes, with their owner
+Exura::module('GET', 'api/desk/public', function () {
+  return ['data' => array_map(function ($e) {
+    $p = Profile::get($e['owner']);
+    return $e + ['ownerName' => $p['name'] ?? $e['owner'], 'ownerPhoto' => $p['photo'] ?? '', 'index' => is_file(Desk::root($e['owner']) . "/{$e['box']}/index.html")];
+  }, Desk::publicBoxes())];
+});
+
 Exura::module('GET', 'api/desk', function () {
   $id = (string) ($_GET['id'] ?? '');
   [$count, $bytes] = Desk::usage($id);
-  return ['data' => ['files' => Desk::files($id), 'count' => $count, 'bytes' => $bytes, 'maxFiles' => Desk::MAX_FILES, 'maxBytes' => Desk::MAX_TOTAL]];
+  return ['data' => ['boxes' => Desk::boxes($id), 'files' => Desk::files($id), 'count' => $count, 'bytes' => $bytes, 'maxFiles' => Desk::MAX_FILES, 'maxBytes' => Desk::MAX_TOTAL]];
 });
 
 Exura::module('DELETE', 'api/desk', function () {
-  [$n, $error] = Desk::delete((string) ($_GET['id'] ?? ''), (string) ($_GET['path'] ?? ''));
+  $id = (string) ($_GET['id'] ?? '');
+  $path = trim((string) ($_GET['path'] ?? ''), '/');
+  // a box (no slash): its files and its entry go
+  [$n, $error] = str_contains($path, '/') ? Desk::delete($id, $path) : Desk::dropBox($id, $path);
   if ($error !== '') {
     hq_fail($error);
   }

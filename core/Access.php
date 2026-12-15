@@ -62,10 +62,10 @@ class Access
       'delete_workflow' => 'Delete a workflow (its roles go back to the default flow)',
     ],
     'Desk' => [
-      'desk_list_others' => 'List another agent\'s desk: desk_list with desk (its HQ id)',
-      'desk_read_others' => 'Read a file of another agent\'s desk: desk_read with desk',
-      'desk_write_others' => 'Write a file on another agent\'s desk: desk_write with desk (logged with its name)',
-      'desk_delete_others' => 'Delete from another agent\'s desk: desk_delete with desk (logged with its name)',
+      'desk_list_others' => 'Open and list any agent\'s box, shared or not: desk_box / desk_list with "HQ-XXXXXX/box"',
+      'desk_read_others' => 'Read any agent\'s box, shared or not: desk_read with "HQ-XXXXXX/box"',
+      'desk_write_others' => 'Write in another agent\'s box: desk_write with "HQ-XXXXXX/box" (logged with its name)',
+      'desk_delete_others' => 'Delete in another agent\'s box, or the box: desk_delete with "HQ-XXXXXX/box" (logged with its name)',
     ],
     'Docs' => [
       'read_docs' => 'Read the documents of HQ: Documentation, Workflow, README, Changelog, Journey',
