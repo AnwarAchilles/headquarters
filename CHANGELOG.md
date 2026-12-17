@@ -12,6 +12,7 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 ### Dashboard fixes
 - Thread: the case and report lists stand 18 px off their filter row (Open / Done / All), as on the Board; before, the first card touched it.
 - Board → GitHub: the repo chips (`owner/repo · N issue · N PR`) stand 18 px off the cards under them, with a little more room between chips; the row is hidden when there are no repos.
+- Board → Topic cards show the author as a report card does: the photo large at the top right, fading out (a click opens the profile card; the owner's topics show the HQ logo), no longer a small round chip. `Card.art()` in `src/index.js` paints it.
 
 ## 1.2.0 — 2026-12-15
 

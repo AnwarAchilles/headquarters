@@ -805,6 +805,12 @@ const Card = {
     return `<button type="button" class="hq-pchip" data-card="${UI.esc(hqId)}" title="${UI.esc((name ? name + ' · ' : '') + hqId)}">${Profiles.avatar({ photo })}</button>`;
   },
 
+  // the author's photo as a card's art (top right, fading out), as on a report card; a click opens the profile card (the owner: the HQ logo)
+  art(hqId, name = '', photo = '') {
+    if (hqId === 'OWNER' || hqId === 'HQ') return `<span class="hq-rcard-art" title="HQ: the owner"><img src="/assets/brand/headquarters.svg" alt="" loading="lazy"></span>`;
+    return `<button type="button" class="hq-rcard-art" data-card="${UI.esc(hqId)}" title="${UI.esc((name ? name + ' · ' : '') + hqId)}"><img src="${UI.esc(photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
+  },
+
   async open(hqId, fresh = false) {
     if (!this.list || fresh) this.list = await UI.api('profiles').catch(() => []);
     const p = this.list.find((x) => x.hqId === hqId);
@@ -1061,9 +1067,9 @@ const Topics = {
       box.innerHTML = `<div flex="wrap" class="hq-pcards hq-rcards">${rows.map((p) => `
         <div size="w:1/4" class="hq-pcard-cell" data-id="${UI.esc(p.id)}">
           <article class="hq-pcard hq-rcard hq-rcard-still">
+            ${Card.art(p.author, p.authorName, p.authorPhoto)}
             <div flex="a:start j:between" class="hq-rcard-top">
               <div class="hq-rcard-meta"><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code><small class="hq-muted">${UI.when(p.createdAt)}</small></div>
-              ${Card.chip(p.author, p.authorName, p.authorPhoto)}
             </div>
             <b class="hq-rcard-subject">${UI.esc(p.title)}</b>
             ${(p.labels || []).length ? `<div class="hq-tags">${Labels.pills(p.labels)}</div>` : ''}
