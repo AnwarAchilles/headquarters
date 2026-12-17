@@ -1354,10 +1354,9 @@ const Cases = {
           <article class="hq-pcard hq-rcard hq-rcard-still">
             ${Card.art(p.author, p.authorName, p.authorPhoto)}
             <div flex="a:start j:between" class="hq-rcard-top">
-              <div class="hq-rcard-meta"><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code><small class="hq-muted">${UI.when(p.createdAt)}</small></div>
+              <div class="hq-rcard-meta"><div class="hq-rcard-id"><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code>${this.topicChip(p)}</div><small class="hq-muted">${UI.when(p.createdAt)}</small></div>
             </div>
             <b class="hq-rcard-subject">${UI.esc(p.title)}</b>
-            ${this.topicChip(p)}
             ${(p.labels || []).length ? `<div class="hq-tags">${Labels.pills(p.labels)}</div>` : ''}
             ${this.mentions(p)}
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(text(p.body)) || '<span class="hq-muted">No text yet.</span>'}</p>
