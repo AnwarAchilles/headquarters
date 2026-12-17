@@ -641,10 +641,12 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-rcomments { display: grid; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hq-line); }
 .hq-rcomment { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
 .hq-rcomment .hq-avatar { width: 30px; height: 30px; }
+/* one comment under another: room and a thin line between them */
+.hq-rcomment + .hq-rcomment { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hq-line); }
 .hq-rcomment-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
 .hq-rcomment-head b { color: var(--hq-text); }
-.hq-rcomment p { margin: 3px 0 0; color: var(--hq-text-2); font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.hq-rcomment-form { display: grid; gap: 8px; }
+.hq-rcomment p { margin: 6px 0 0; color: var(--hq-text-2); font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hq-rcomment-form { display: grid; gap: 8px; margin-top: 8px; }
 .hq-rcard-comments { display: inline-flex; gap: 4px; align-items: center; color: var(--hq-faint); font-size: 12px; }
 
 /* Main-Frame: the agents on top like a meeting (tiles), the chat log on the left, the archive on the right */
