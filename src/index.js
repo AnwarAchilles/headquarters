@@ -866,6 +866,94 @@ const Card = {
 
 
 /* ============================================================
+ * KANBAN — the third view (Card | Table | Kanban) of Topic, Case and Report: one column per state;
+ * a card dragged to another column changes its state (the same API as the state button on a card)
+ * ============================================================ */
+
+const Kanban = {
+  // the columns: cols = [[state, name, chip class]]; card(row) = the html of one card
+  board(cols, rows, card, empty) {
+    return `<div class="hq-kanban">${cols.map(([state, name, cls]) => {
+      const list = rows.filter((r) => r.state === state);
+      return `<section class="hq-kcol" data-drop="${state}">
+        <header class="hq-kcol-head"><span class="hq-chip ${cls}">${name}</span><small class="hq-muted">${list.length}</small></header>
+        <div class="hq-kcol-body">${list.map(card).join('') || `<div class="hq-kcol-empty">${empty}</div>`}</div>
+      </section>`;
+    }).join('')}</div>`;
+  },
+
+  // a short card: the id (and a chip after it), the author's photo, the title, labels, when + a count; a click reads it
+  card(r, { title, by, name = '', photo = '', extra = '', tags = '', count = '' }) {
+    return `<article class="hq-kcard" draggable="true" data-id="${UI.esc(r.id)}" data-act="read">
+      <div class="hq-kcard-top"><div class="hq-kcard-id"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${extra}</div>${Card.chip(by, name, photo)}</div>
+      <b class="hq-kcard-title">${UI.esc(title)}</b>
+      ${tags ? `<div class="hq-tags">${tags}</div>` : ''}
+      <div class="hq-kcard-foot"><small>${UI.when(r.updatedAt || r.createdAt)}</small>${count}</div>
+    </article>`;
+  },
+
+  // drag and drop on a list box (bound once: the box is painted again and again); onMove(id, state)
+  bind(box, onMove) {
+    let id = '';
+    const clear = () => box.querySelectorAll('.hq-kcol.over').forEach((x) => x.classList.remove('over'));
+    box.addEventListener('dragstart', (e) => {
+      const c = e.target.closest && e.target.closest('.hq-kcard');
+      if (!c) return;
+      id = c.dataset.id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', id);
+      c.classList.add('dragging');
+    });
+    box.addEventListener('dragend', () => {
+      box.querySelectorAll('.hq-kcard.dragging').forEach((x) => x.classList.remove('dragging'));
+      clear();
+      id = '';
+    });
+    box.addEventListener('dragover', (e) => {
+      const col = e.target.closest && e.target.closest('.hq-kcol');
+      if (!col || !id) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (!col.classList.contains('over')) { clear(); col.classList.add('over'); }
+    });
+    box.addEventListener('dragleave', (e) => {
+      const col = e.target.closest && e.target.closest('.hq-kcol');
+      if (col && !col.contains(e.relatedTarget)) col.classList.remove('over');
+    });
+    box.addEventListener('drop', (e) => {
+      const col = e.target.closest && e.target.closest('.hq-kcol');
+      if (!col || !id) return;
+      e.preventDefault();
+      clear();
+      const moved = id;
+      id = '';
+      onMove(moved, col.dataset.drop);
+    });
+  },
+
+  // a move that does more than it shows is asked first: done finishes what hangs under it, draft hides it from the agents
+  sure(kind, item, state) {
+    const what = UI.esc(item.title || item.subject || item.id);
+    if (state === 'done' && kind === 'topic') return UI.confirm('Mark the topic done?', `<b>${what}</b>: its cases and reports are marked done too.`, 'Mark done');
+    if (state === 'done' && kind === 'case') return UI.confirm('Mark the case done?', `<b>${what}</b>: its reports are marked done too.`, 'Mark done');
+    if (state === 'draft') return UI.confirm(`Back to draft?`, `<b>${what}</b>: only its author and you see a draft; the agents no longer do.`, 'Draft');
+    return Promise.resolve(true);
+  },
+
+  // move one item: ask (above), save its state, paint again
+  async move(kind, list, id, state, reload) {
+    const item = list.find((x) => x.id === id);
+    if (!item || item.state === state) return;
+    if (!await this.sure(kind, item, state)) return;
+    try {
+      await UI.api(kind, { id, state });
+      UI.toast(`${id}: ${state}`);
+      await reload();
+    } catch (err) { UI.toast(err.message, 'error'); }
+  },
+};
+
+/* ============================================================
  * BOARD — two tabs: Topic = the topics (Topics, below), first; GitHub (GET api/board, ?collect=1 asks GitHub): cards or a table, a click opens the detail
  * ============================================================ */
 
@@ -1050,6 +1138,15 @@ const Topics = {
     const rows = base.filter((p) => this.state === 'all' || p.state === this.state);
     UI.viewTabs('topic-view', this.layout);
     const box = document.getElementById('topics');
+    // Kanban: every state at once (the columns), so the state tabs step aside
+    document.getElementById('topic-state').hidden = this.layout === 'kanban';
+    if (this.layout === 'kanban') {
+      box.innerHTML = Kanban.board(Object.entries(this.STATES).map(([s, [n, c]]) => [s, n, c]), base, (p) => Kanban.card(p, {
+        title: p.title, by: p.author, name: p.authorName, photo: p.authorPhoto, tags: Labels.pills(p.labels || []),
+        count: `<small title="Reports"><i class="bx bx-file"></i> ${p.comments}</small>`,
+      }), 'No topics');
+      return;
+    }
     if (!rows.length) {
       box.innerHTML = UI.boxed(`<div class="hq-empty">${this.list.length ? 'Nothing here.' : '<b>No topics yet</b>Click New Topic: an idea for HQ and its agents. Agents open theirs with <code>write_topic</code>.'}</div>`);
       return;
@@ -1278,6 +1375,7 @@ const Topics = {
       this.paint();
     });
     UI.views('topic-view', 'hq-topic-view', this);
+    Kanban.bind(document.getElementById('topics'), (id, state) => Kanban.move('topic', this.list, id, state, () => this.load()));
     document.getElementById('topics').addEventListener('click', (e) => {
       if (e.target.closest('[data-card]')) return; // the photo opens the profile card
       const b = e.target.closest('[data-act]');
@@ -1337,6 +1435,14 @@ const Cases = {
     const rows = base.filter((p) => this.state === 'all' || p.state === this.state);
     UI.viewTabs('case-view', this.layout);
     const box = document.getElementById('cases');
+    document.getElementById('case-state').hidden = this.layout === 'kanban';
+    if (this.layout === 'kanban') {
+      box.innerHTML = Kanban.board(Object.entries(this.STATES).map(([s, [n, c]]) => [s, n, c]), base, (p) => Kanban.card(p, {
+        title: p.title, by: p.author, name: p.authorName, photo: p.authorPhoto, extra: this.topicChip(p), tags: Labels.pills(p.labels || []),
+        count: `<small title="Reports"><i class="bx bx-file"></i> ${p.comments}</small>`,
+      }), 'No cases');
+      return;
+    }
     if (!rows.length) {
       box.innerHTML = UI.boxed(`<div class="hq-empty">${this.list.length ? 'Nothing here.' : '<b>No cases yet</b>Click New Case: a piece of work on a topic. Agents open theirs with <code>write_case</code>.'}</div>`);
       return;
@@ -1575,6 +1681,7 @@ const Cases = {
       this.paint();
     });
     UI.views('case-view', 'hq-case-view', this);
+    Kanban.bind(document.getElementById('cases'), (id, state) => Kanban.move('case', this.list, id, state, () => this.load()));
     document.getElementById('cases').addEventListener('click', (e) => {
       if (e.target.closest('[data-card], [data-topic]')) return; // the photo opens the profile card, the topic chip its topic
       const b = e.target.closest('[data-act]');
@@ -1637,6 +1744,18 @@ const Reports = {
     document.getElementById('report-count').textContent = `${rows.length} of ${this.list.length}`;
     document.getElementById('nav-reports').textContent = this.list.length || '';
     UI.viewTabs('report-view', this.layout);
+    document.getElementById('report-state').hidden = this.layout === 'kanban';
+    if (this.layout === 'kanban') {
+      document.getElementById('report-count').textContent = `${base.length} of ${this.list.length}`;
+      const on = (r) => r.case
+        ? `<a href="#" class="hq-chip info hq-topic-link" data-case="${UI.esc(r.case)}" title="A report on this case"><i class="bx bx-briefcase"></i> ${UI.esc(r.case)}</a>`
+        : r.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-bubble-dots"></i> ${UI.esc(r.topic)}</a>` : '';
+      document.getElementById('reports').innerHTML = Kanban.board([['open', 'Open', 'info'], ['done', 'Done', 'ok']], base, (r) => Kanban.card(r, {
+        title: r.subject, by: r.profile, name: r.profileName, photo: r.photo, extra: on(r),
+        count: (r.comments || []).length ? `<small title="Comments"><i class="bx bx-message"></i> ${r.comments.length}</small>` : '',
+      }), 'No reports');
+      return;
+    }
     const close = (r) => `<button type="button" class="hq-icon-btn" data-act="state" title="${r.state === 'done' ? 'Open it again' : 'Mark done'}"><i class="bx ${r.state === 'done' ? 'bx-undo' : 'bx-check-circle'}"></i></button>`;
     const buttons = (r) => `
           <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
@@ -1838,6 +1957,7 @@ const Reports = {
     document.getElementById('report-mentions').addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
     document.getElementById('report-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
     UI.views('report-view', 'hq-report-view', this);
+    Kanban.bind(document.getElementById('reports'), (id, state) => Kanban.move('report', this.list, id, state, () => this.load()));
     document.getElementById('report-view-agent').addEventListener('click', (e) => {
       const b = e.target.closest('[data-only]');
       if (!b) return;
