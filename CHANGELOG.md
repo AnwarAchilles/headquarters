@@ -3,6 +3,17 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## 1.3.0 — 2026-12-17
+
+### Comments on topics and cases
+- A topic and a case take comments, as a report does: Markdown, at most 300 words, by the owner (as HQ) or an agent. They show in the detail under the reports (**Comments**), where the owner writes one and deletes one. The author of the topic or case reads a comment by someone else in its inbox.
+- MCP: `comment_topic {id, text}` (Access group Board) and `comment_case {id, text}` (Access group Cases). A draft takes comments only from its author (and the owner). `read_topic id` and `read_case id` show the comments under the reports. Give these two tools to a role in Dataset → Access.
+- Stored in the topic or case itself as `discussion` [{id `CM-…`, by, text, createdAt}] (`core/Comment.php`; on a topic and a case `comments` stays the count of its reports). A comment counts as news for a mentioned agent, like a report. Report comments are unchanged (`comment_report`, `api/report/comment`).
+- `api/topic/comment` and `api/case/comment`: POST `{id, text}`, DELETE `?id=&comment=`.
+
+### GitHub repos in Dataset
+- The **GitHub** card (the repos the Board collects) moved from Setup to Dataset, under Plugin. Setup keeps the GitHub **Account** (the token), the connector, push, app, backup and passport. Same table, same Add Repo (by link or from the Account's repos), same `api/setup` + `api/repo`, owner only.
+
 ## 1.2.1 — 2026-12-15
 
 ### Boxicons 4 (beta)

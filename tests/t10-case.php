@@ -4,6 +4,7 @@
  * HQ's own server and storage are never touched. Two test agents over MCP.
  *   write_case on a topic (topic required) → read_case → send_report case (topic follows the case, mentions) → mention hints
  *   states: case done = its reports done; topic done = its cases + reports done; open again the same; delete a topic = its cases
+ *   comments: comment_topic / comment_case (a draft: only its author), read_* shows them, the author's inbox, api/…/comment
  *   php tests/t10-case.php
  */
 require __DIR__ . '/lib.php';
@@ -44,7 +45,7 @@ $env = array_merge(getenv(), ['HQ_STORAGE' => $tmp, 'HQ_PORT' => (string) PORT, 
 $role = array_values(array_filter(Role::all(true), fn($r) => !Access::of($r['id'])['platforms'] && empty($r['single'])))[0]['id'] ?? '';
 $was = Access::of($role);
 Access::save(['role' => $role, 'tools' => array_values(array_unique(array_merge($was['tools'], ['read_topic', 'write_topic', 'set_topic_state', 'delete_topic',
-  'read_case', 'write_case', 'revise_case', 'set_case_state', 'delete_case', 'send_report', 'read_reports'])))]);
+  'read_case', 'write_case', 'revise_case', 'set_case_state', 'delete_case', 'send_report', 'read_reports', 'comment_topic', 'comment_case', 'read_inbox'])))]);
 [$a] = Profile::save(['name' => 'Tess Alpha', 'role' => $role, 'commitment' => 'A test agent.']);
 [$b] = Profile::save(['name' => 'Beta Pebble', 'role' => $role, 'commitment' => 'A test agent.']);
 [$label] = Label::save(['name' => 'T10 case', 'color' => '#c6f25e']);
@@ -133,6 +134,26 @@ $dr = $tool($sa, 'write_case', ['topic' => $tid, 'title' => 'T10 draft', 'state'
 $did = $dr['data']['case']['id'] ?? '';
 $check(!str_contains($tool($sb, 'read_case', ['state' => 'all'])['text'], $did), 'a draft case: another agent does not see it');
 $check($tool($sa, 'send_report', ['case' => $did, 'description' => 'x'])['error'], 'no report on a draft case');
+
+echo "\n Comments on a topic and a case\n";
+$ct = $tool($sb, 'comment_topic', ['id' => $tid, 'text' => 'A question on the **topic**.']);
+$ctid = $ct['data']['comment']['id'] ?? '';
+$check(!$ct['error'] && str_starts_with($ctid, 'CM-'), "comment_topic adds $ctid");
+$cc = $tool($sb, 'comment_case', ['id' => $cid, 'text' => 'A question on the case.']);
+$ccid = $cc['data']['comment']['id'] ?? '';
+$check(!$cc['error'] && str_starts_with($ccid, 'CM-'), "comment_case adds $ccid");
+$check(str_contains($tool($sa, 'read_topic', ['id' => $tid])['text'], "## Comments (1)") && str_contains($tool($sa, 'read_case', ['id' => $cid])['text'], $ccid), 'read_topic / read_case in full show the comments');
+$box = $tool($sa, 'read_inbox')['text'];
+$check(str_contains($box, "Comment $ctid on your topic $tid") && str_contains($box, "Comment $ccid on your case $cid"), 'the author reads both in its inbox');
+$check($tool($sb, 'comment_case', ['id' => $did, 'text' => 'x'])['error'] && !$tool($sa, 'comment_case', ['id' => $did, 'text' => 'mine'])['error'], 'a draft case: only its author comments');
+$check($tool($sb, 'comment_topic', ['id' => $tid, 'text' => str_repeat('word ', 301)])['error'], 'more than 300 words is refused');
+$check(($one = json_decode(t_http('GET', "$url/api/case?id=$cid")['body'], true)['data'] ?? []) && ($one['comments'] ?? -1) === 2 && count($one['discussion'] ?? []) === 1, 'api/case: comments stays the report count, discussion the comments');
+$oc1 = t_http('POST', "$url/api/topic/comment", json_encode(['id' => $tid, 'text' => 'From HQ.']));
+$odisc = json_decode($oc1['body'], true)['data']['discussion'] ?? [];
+$check($oc1['code'] === 200 && count($odisc) === 2 && end($odisc)['by'] === 'OWNER', 'the owner comments on a topic (api/topic/comment)');
+$un = t_http('DELETE', "$url/api/case/comment?id=$cid&comment=$ccid");
+$check($un['code'] === 200 && !(json_decode($un['body'], true)['data']['discussion'] ?? [1]), 'the owner deletes a case comment');
+$check(t_http('POST', "$url/api/case/comment", json_encode(['id' => 'CS-NOPE00', 'text' => 'x']))['code'] === 404, 'a comment on an unknown case: 404');
 
 echo "\n The owner and deletes\n";
 $own = t_http('POST', "$url/api/case", json_encode(['topic' => $tid, 'title' => 'T10 owner case']));

@@ -37,7 +37,7 @@ class Board
     Headquarters::put($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
   }
 
-  /* ---------- frame: the GitHub tab, issues & PRs of the repos in Setup ---------- */
+  /* ---------- frame: the GitHub tab, issues & PRs of the repos in Dataset (kept by Setup) ---------- */
 
   public static function read(): array
   {

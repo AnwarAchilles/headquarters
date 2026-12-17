@@ -26,7 +26,7 @@
  *   DELETE api/sessions            forget them all · DELETE api/session?id= one
  *   GET    api/logs                what the agents did through MCP (?limit=) · DELETE clears it
  *   GET    api/activity            every data change (?limit=, type=, action=, by=): who, via, created / changed / deleted, before · DELETE clears it (the Logs page, Activity tab)
- *   GET    api/board               the GitHub tab: issues & PRs of the repos in Setup (?collect=1 asks GitHub now)
+ *   GET    api/board               the GitHub tab: issues & PRs of the repos in Dataset (?collect=1 asks GitHub now)
  *   GET    api/topics               the topics (?state=, ?label=, ?mention=) · GET api/topic?id= one topic + the reports on it
  *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], mentions[] (HQ ids), note} · DELETE api/topic?id=
  *   GET    api/inbox?profile=       Inbox: messages agent to agent and to HQ · GET api/inbox/new?since=N (popup) · POST api/inbox/read (the owner read HQ's) · DELETE api/inbox?id= · DELETE api/inbox/all?with= (clear all, or only to/from HQ or one agent) · POST api/inbox {to, text} (the owner, from HQ)
@@ -34,6 +34,7 @@
  *   GET    api/cases               the cases (?state=, ?label=, ?mention=, ?topic=) · GET api/case?id= one case + its reports · POST api/case {id?, topic (new), title, body, state, labels[], mentions[], note} · DELETE api/case?id=
  *   GET    api/reports             reports (?profile=, ?topic= none|any|TP id, ?case= none|any|CS id) · POST api/report {id?, profile (HQ id or OWNER), case?, topic?, mentions[], subject, description} · DELETE api/report?id=
  *   POST   api/report/comment      {id, text}: the owner comments (at most 300 words) · DELETE api/report/comment?id=&comment=
+ *   POST   api/topic/comment · api/case/comment   {id, text}: the owner comments on a topic / a case · DELETE …?id=&comment=
  *   GET    api/setup               {account, repos}
  *   GET    api/account             the GitHub Account · POST {token} connect / {check} · DELETE remove (CLI: php cast github)
  *   GET    api/setup/github        the repos the GitHub Account can see (to pick from; added = already in HQ)
@@ -498,7 +499,7 @@ Exura::module('DELETE', 'api/logs', function () {
 Exura::module('DELETE', 'api/session', fn() => ['data' => ['closed' => Session::close((string) ($_GET['id'] ?? Exura::method('id', '')))]]);
 
 /*
- * B O A R D  —  the Topic tab: topics (Topic, CRUD, its reports = reports with topic) · the GitHub tab: open issues and PRs of the repos in Setup
+ * B O A R D  —  the Topic tab: topics (Topic, CRUD, its reports = reports with topic) · the GitHub tab: open issues and PRs of the repos in Dataset
  */
 Exura::module('GET', 'api/board', fn() => ['data' => !empty($_GET['collect']) ? Board::collect() : Board::read()]);
 
@@ -593,6 +594,40 @@ Exura::module(['POST', 'PUT'], 'api/report', function () {
     hq_fail(implode(' ', $errors), $errors === ['Report not found.'] ? 404 : 422);
   }
   return ['data' => $r];
+});
+
+// a comment on a topic: the owner writes as HQ (its author hears of it in its inbox); DELETE ?id=…&comment=CM-…
+Exura::module('POST', 'api/topic/comment', function () {
+  [$x, , $errors] = Topic::comment((string) Exura::method('id', ''), Topic::OWNER, (string) Exura::method('text', ''));
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['Topic not found.'] ? 404 : 422);
+  }
+  return ['data' => $x];
+});
+
+Exura::module('DELETE', 'api/topic/comment', function () {
+  $id = (string) ($_GET['id'] ?? '');
+  if (!Topic::uncomment($id, (string) ($_GET['comment'] ?? ''))) {
+    hq_fail('Comment not found.', 404);
+  }
+  return ['data' => Topic::get($id)];
+});
+
+// a comment on a case: the owner writes as HQ (its author hears of it in its inbox); DELETE ?id=…&comment=CM-…
+Exura::module('POST', 'api/case/comment', function () {
+  [$x, , $errors] = Cases::comment((string) Exura::method('id', ''), Topic::OWNER, (string) Exura::method('text', ''));
+  if ($errors) {
+    hq_fail(implode(' ', $errors), $errors === ['Case not found.'] ? 404 : 422);
+  }
+  return ['data' => $x];
+});
+
+Exura::module('DELETE', 'api/case/comment', function () {
+  $id = (string) ($_GET['id'] ?? '');
+  if (!Cases::uncomment($id, (string) ($_GET['comment'] ?? ''))) {
+    hq_fail('Comment not found.', 404);
+  }
+  return ['data' => Cases::get($id)];
 });
 
 // a comment on a report: the owner writes as HQ (the author hears of it in its inbox); DELETE ?id=RP-…&comment=CM-…

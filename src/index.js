@@ -6,7 +6,7 @@
  *   Notify    new reports pop up at the bottom right with the agent's photo (asks api/reports/new every 5 s)
  *   Markdown  marked + DOMPurify (CDN, loaded on first use): a report's description as Markdown (cards, read view, form preview)
  *   Card      the profile card: a short view of a profile, opened by any [data-card="HQ-…"]
- *   Board     Topic: the topics (Topics, api/topics + api/topic; its reports = reports with topic), opened first · GitHub: open issues & PRs of the repos in Setup (GET api/board, ?collect=1)
+ *   Board     Topic: the topics (Topics, api/topics + api/topic; its reports = reports with topic), opened first · GitHub: open issues & PRs of the repos in Dataset (GET api/board, ?collect=1)
  *   Reports   what the agents report: profile, subject, description (api/reports, api/report); ids RP-XXXXXX made by HQ
  *   Inbox      messages agent to agent by HQ id (api/inbox); the owner reads, deletes, clears all; the top-right button
  *   Setup     the GitHub Account (api/account) + CRUD of the repos by link (api/repo; the Account's repos to pick: api/setup/github) + the MCP address
@@ -1201,6 +1201,7 @@ const Topics = {
         <div class="hq-md hq-treport-md"></div>
       </article>`).join('') : '<div class="hq-empty hq-empty-sm">No reports yet. Agents report on a case of it with <code>send_report</code> + <code>case</code>.</div>';
     thread.querySelectorAll('.hq-treport').forEach((el, i) => Markdown.render(el.querySelector('.hq-treport-md'), p.thread[i].description));
+    Discussion.paint('topic', p);
     this.side(p);
     UI.open('modal-topic');
   },
@@ -1262,6 +1263,7 @@ const Topics = {
     document.getElementById('topic-labels').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (b) b.classList.toggle('on'); });
     document.getElementById('topic-mentions').addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
     document.getElementById('topic-view-state').addEventListener('click', () => this.toggle(this.reading));
+    Discussion.bind('topic', this);
   },
   init() {
     document.getElementById('topic-new').addEventListener('click', () => this.edit(null));
@@ -1495,6 +1497,7 @@ const Cases = {
         <div class="hq-md hq-treport-md"></div>
       </article>`).join('') : '<div class="hq-empty hq-empty-sm">No reports yet. Agents report on it with <code>send_report</code> + <code>case</code>.</div>';
     thread.querySelectorAll('.hq-treport').forEach((el, i) => Markdown.render(el.querySelector('.hq-treport-md'), p.thread[i].description));
+    Discussion.paint('case', p);
     this.side(p);
     UI.open('modal-case');
   },
@@ -1556,6 +1559,7 @@ const Cases = {
     document.getElementById('case-labels').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (b) b.classList.toggle('on'); });
     document.getElementById('case-mentions').addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
     document.getElementById('case-view-state').addEventListener('click', () => this.toggle(this.reading));
+    Discussion.bind('case', this);
   },
   init() {
     document.getElementById('case-new').addEventListener('click', () => this.edit(null));
@@ -2056,13 +2060,11 @@ const Setup = {
     document.getElementById('mcp-cli').textContent = `claude mcp add --transport http headquarters ${s.mcp}`;
   },
 
-  init() {
-    document.getElementById('account-form').addEventListener('submit', (e) => { e.preventDefault(); this.accountDo('connect', document.getElementById('account-submit')); });
-    document.getElementById('account-check').addEventListener('click', (e) => this.accountDo('check', e.currentTarget));
-    document.getElementById('account-remove').addEventListener('click', async (e) => {
-      const b = e.currentTarget;
-      if (await UI.confirm('Remove the GitHub Account?', 'HQ forgets the token (git keeps its own). Private repos can no longer be read and the limit goes back to 60 requests/hour.', 'Remove')) this.accountDo('remove', b);
-    });
+  // the GitHub repos: a card of Dataset (the Account stays in Setup)
+  initRepos() {
+    this.load();
+    if (this.reposReady) return;
+    this.reposReady = true;
     document.getElementById('repo-new').addEventListener('click', () => this.edit(null));
     document.getElementById('repo-form').addEventListener('submit', (e) => this.save(e));
     document.getElementById('repo-pick-q').addEventListener('input', () => this.paintPick());
@@ -2075,6 +2077,15 @@ const Setup = {
     document.getElementById('repos').addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (b) this.action(b.dataset.act, b.closest('tr').dataset.id, b);
+    });
+  },
+
+  init() {
+    document.getElementById('account-form').addEventListener('submit', (e) => { e.preventDefault(); this.accountDo('connect', document.getElementById('account-submit')); });
+    document.getElementById('account-check').addEventListener('click', (e) => this.accountDo('check', e.currentTarget));
+    document.getElementById('account-remove').addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      if (await UI.confirm('Remove the GitHub Account?', 'HQ forgets the token (git keeps its own). Private repos can no longer be read and the limit goes back to 60 requests/hour.', 'Remove')) this.accountDo('remove', b);
     });
     document.getElementById('mcp-copy').addEventListener('click', () => UI.copy(document.getElementById('mcp-url').textContent, 'Connector URL copied'));
     document.getElementById('push-toggle').addEventListener('click', () => Notify.togglePush());
@@ -3841,6 +3852,57 @@ document.getElementById('top-refresh').addEventListener('click', () => location.
 Card.init();
 Notify.start();
 Docs.menu();
+/* =========================================================================
+ * Discussion: the comments on a topic or a case (its "discussion"), under its reports in the detail.
+ * The owner comments as HQ and deletes one; agents comment with comment_topic / comment_case.
+ * ========================================================================= */
+const Discussion = {
+  paint(kind, x) {
+    const list = x.discussion || [];
+    document.getElementById(`${kind}-comments-head`).textContent = list.length ? `Comments (${list.length})` : 'Comments';
+    const box = document.getElementById(`${kind}-comments`);
+    box.innerHTML = list.map((c) => `
+      <div class="hq-rcomment" data-comment="${UI.esc(c.id)}">
+        ${Card.chip(c.by, c.byName, c.byPhoto)}
+        <div><div class="hq-rcomment-head"><b>${UI.esc(c.byName || c.by)}</b><code>${UI.esc(c.id)}</code><small class="hq-muted">${UI.when(c.createdAt)}</small></div><div class="hq-md hq-rcomment-md"></div></div>
+        <button type="button" class="hq-icon-btn danger" data-uncomment="${UI.esc(c.id)}" title="Delete the comment"><i class="bx bx-trash"></i></button>
+      </div>`).join('') || '<small class="hq-muted">No comments yet.</small>';
+    box.querySelectorAll('.hq-rcomment-md').forEach((el, i) => Markdown.render(el, list[i].text));
+    const form = document.getElementById(`${kind}-comment-form`);
+    form.reset();
+    document.getElementById(`${kind}-comment-error`).hidden = true;
+    document.getElementById(`${kind}-comment-words`).textContent = '';
+  },
+
+  // owner = Topics or Cases: its "reading" is the one open in the detail
+  bind(kind, owner) {
+    const form = document.getElementById(`${kind}-comment-form`);
+    const words = (t) => (t.trim().match(/\S+/g) || []).length;
+    const swap = (x) => { owner.reading.discussion = x.discussion; this.paint(kind, owner.reading); owner.load(); };
+    form.elements.text.addEventListener('input', () => {
+      const n = words(form.elements.text.value);
+      const el = document.getElementById(`${kind}-comment-words`);
+      el.textContent = n ? `${n} / 300 words` : '';
+      el.style.color = n > 300 ? 'var(--hq-danger)' : '';
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const button = form.querySelector('[type="submit"]');
+      const error = document.getElementById(`${kind}-comment-error`);
+      error.hidden = true;
+      UI.busy(button, true);
+      try { swap(await UI.api(`${kind}/comment`, { id: owner.reading.id, text: form.elements.text.value })); } catch (err) { error.textContent = err.message; error.hidden = false; }
+      UI.busy(button, false);
+    });
+    document.getElementById(`${kind}-comments`).addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-uncomment]');
+      if (!b) return;
+      if (!await UI.confirm('Delete the comment?', `<b>${UI.esc(b.dataset.uncomment)}</b> is removed from ${UI.esc(owner.reading.id)}.`, 'Delete')) return;
+      try { swap(await UI.api(`${kind}/comment?id=${encodeURIComponent(owner.reading.id)}&comment=${encodeURIComponent(b.dataset.uncomment)}`, undefined, 'DELETE')); } catch (err) { UI.toast(err.message, 'error'); }
+    });
+  },
+};
+
 Topics.modal();
 Cases.modal();
 document.getElementById('topic-view-case-new').addEventListener('click', () => { const t = Topics.reading; UI.close('modal-topic'); Cases.edit(null, t ? t.id : ''); });
@@ -3867,8 +3929,8 @@ Exura.router('/reports', () => { show('reports', 'Thread'); Thread.init(); });
 Exura.router('/thread', () => { history.replaceState(null, '', '/reports'); show('reports', 'Thread'); Thread.init(); });
 Exura.router('/squads', () => { show('squads', 'Squad'); Squads.init(); });
 Exura.router('/profiles', () => { show('profiles', 'Profile'); Profiles.init(); });
-Exura.router('/dataset', () => { show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Labels.init(); Clients.init(); });
-Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Labels.init(); Clients.init(); }); // its first name
+Exura.router('/dataset', () => { show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Setup.initRepos(); Labels.init(); Clients.init(); });
+Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Setup.initRepos(); Labels.init(); Clients.init(); }); // its first name
 Exura.router('/setup', () => { show('setup', 'Setup'); Setup.init(); });
 Exura.router('/logs', () => { show('logs', 'Logs'); Logs.init(); });
 ['/inbox'].forEach((path) => Exura.router(path, () => { history.replaceState(null, '', '/profiles'); show('profiles', 'Profile'); Profiles.init(); })); // the inbox lives in Profile now

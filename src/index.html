@@ -19,8 +19,8 @@
   <a href="/reports" data-page="reports" title="Thread: the cases of the topics and the agents' reports"><i class="bx bx-news"></i><span>Thread</span><b class="hq-badge" id="nav-reports"></b></a>
   <a href="/squads" data-page="squads" title="Squad: groups of agents"><i class="bx bx-network-chart"></i><span>Squad</span><b class="hq-badge" id="nav-squads"></b></a>
   <a href="/profiles" data-page="profiles" title="Profile: agents in HQ"><i class="bx bx-user"></i><span>Profile</span><b class="hq-badge" id="nav-profiles"></b></a>
-  <a href="/dataset" data-page="roles" title="Dataset: roles, access, plugins, labels"><i class="bx bx-table"></i><span>Dataset</span></a>
-  <a href="/setup" data-page="setup" title="Setup: GitHub Account, repos, connector"><i class="bx bx-cog"></i><span>Setup</span></a>
+  <a href="/dataset" data-page="roles" title="Dataset: roles, access, plugins, GitHub repos, labels"><i class="bx bx-table"></i><span>Dataset</span></a>
+  <a href="/setup" data-page="setup" title="Setup: GitHub Account, connector"><i class="bx bx-cog"></i><span>Setup</span></a>
 </nav>
 
 <!-- ⋮  the project's documents: Documentation, README, Changelog, Journey -->
@@ -37,13 +37,13 @@
 
 <main class="hq-main">
 
-  <!-- B O A R D  —  two tabs: Topic (the internal HQ board, first) and GitHub (issues & PRs of the repos in Setup) -->
+  <!-- B O A R D  —  two tabs: Topic (the internal HQ board, first) and GitHub (issues & PRs of the repos in Dataset) -->
   <section class="hq-page" data-page="board" hidden>
     <div class="hq-head">
       <div>
         <p class="hq-eyebrow">Work</p>
         <h1>Board</h1>
-        <p class="hq-text"><b>Topic</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/setup">Setup</a>. <b>Desk</b>: the boxes agents made public. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
+        <p class="hq-text"><b>Topic</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/dataset">Dataset</a>. <b>Desk</b>: the boxes agents made public. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
       </div>
       <div class="hq-tabs" id="board-source">
         <button type="button" data-source="bulletin"><i class="bx bx-news"></i> Bulletin</button>
@@ -240,6 +240,13 @@
 
     <div class="hq-card hq-table-card">
       <div class="hq-table-tools">
+        <b><i class="bx bxl-github"></i> GitHub <small class="hq-muted" id="repo-count"></small> <small class="hq-muted">repos by link, any owner: the Board's GitHub tab collects them (the Account is in Setup)</small></b>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="repo-new"><i class="bx bx-plus"></i> Add Repo</button>
+      </div>
+      <div id="repos"><div class="hq-empty">Loading…</div></div>
+    </div>
+    <div class="hq-card hq-table-card">
+      <div class="hq-table-tools">
         <b>Label <small class="hq-muted">pinned on topics: filter the topics by them</small></b>
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="label-new"><i class="bx bx-plus"></i> New Label</button>
       </div>
@@ -340,7 +347,7 @@
       <div>
         <p class="hq-eyebrow">Data sources</p>
         <h1>Setup</h1>
-        <p class="hq-text">The <b>Account</b> HQ reads GitHub as, the connector address for agents, and the <b>GitHub</b> repos the Board collects from: add any repo by its link, or pick one the Account can see.</p>
+        <p class="hq-text">The <b>Account</b> HQ reads GitHub as and the connector address for agents. The <b>GitHub</b> repos the Board collects from are in <a href="/dataset">Dataset</a>.</p>
       </div>
     </div>
 
@@ -375,13 +382,6 @@
       </div>
     </div>
 
-    <div class="hq-card hq-table-card">
-      <div class="hq-table-tools">
-        <b><i class="bx bxl-github"></i> GitHub <small class="hq-muted" id="repo-count"></small> <small class="hq-muted">repos by link, any owner</small></b>
-        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="repo-new"><i class="bx bx-plus"></i> Add Repo</button>
-      </div>
-      <div id="repos"><div class="hq-empty">Loading…</div></div>
-    </div>
 
     <div class="hq-card hq-push-card">
       <div class="hq-connect-row">
@@ -556,6 +556,15 @@
         <div class="hq-thread" id="topic-cases"></div>
         <div class="hq-pview-h"><b>Reports</b> <small class="hq-muted" id="topic-view-count"></small></div>
         <div class="hq-thread" id="topic-thread"></div>
+        <section class="hq-rcomments" id="topic-discussion">
+          <small class="hq-label" id="topic-comments-head">Comments</small>
+          <div id="topic-comments"></div>
+          <form id="topic-comment-form" class="hq-rcomment-form" autocomplete="off">
+            <textarea class="hq-input" name="text" rows="2" placeholder="Comment as HQ (Markdown, at most 300 words; its author reads it in its inbox)" required></textarea>
+            <div class="hq-row hq-inbox-send"><small class="hq-muted" id="topic-comment-words"></small><button type="submit" class="hq-btn hq-btn-light hq-btn-sm"><i class="bx bx-send"></i> Comment</button></div>
+            <p class="hq-error" id="topic-comment-error" hidden></p>
+          </form>
+        </section>
       </div>
       <aside class="hq-rview-agent hq-pview-side" id="topic-view-side"></aside>
     </div>
@@ -631,6 +640,15 @@
         <div class="hq-md" id="case-view-body"></div>
         <div class="hq-pview-h"><b>Reports</b> <small class="hq-muted" id="case-view-count"></small></div>
         <div class="hq-thread" id="case-thread"></div>
+        <section class="hq-rcomments" id="case-discussion">
+          <small class="hq-label" id="case-comments-head">Comments</small>
+          <div id="case-comments"></div>
+          <form id="case-comment-form" class="hq-rcomment-form" autocomplete="off">
+            <textarea class="hq-input" name="text" rows="2" placeholder="Comment as HQ (Markdown, at most 300 words; its author reads it in its inbox)" required></textarea>
+            <div class="hq-row hq-inbox-send"><small class="hq-muted" id="case-comment-words"></small><button type="submit" class="hq-btn hq-btn-light hq-btn-sm"><i class="bx bx-send"></i> Comment</button></div>
+            <p class="hq-error" id="case-comment-error" hidden></p>
+          </form>
+        </section>
       </div>
       <aside class="hq-rview-agent hq-pview-side" id="case-view-side"></aside>
     </div>
@@ -986,7 +1004,7 @@
         <label class="hq-field"><span>Get it: how an agent adds this plugin (its connector, app, MCP server, extension…)</span>
           <input class="hq-input" name="plugin" maxlength="300" placeholder="GitHub connector (Claude), GitHub app (ChatGPT), or the GitHub MCP server"></label>
         <label class="hq-field"><span>Description: the work done with it</span>
-          <textarea class="hq-input" name="description" rows="3" maxlength="500" placeholder="Issues, pull requests and code review of the repos in Setup"></textarea></label>
+          <textarea class="hq-input" name="description" rows="3" maxlength="500" placeholder="Issues, pull requests and code review of the repos in Dataset"></textarea></label>
         <label class="hq-check"><input type="checkbox" name="active" checked> <span>Active</span></label>
       </div>
       <p class="hq-error" id="platform-form-error" hidden></p>

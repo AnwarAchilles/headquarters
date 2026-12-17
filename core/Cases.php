@@ -70,6 +70,7 @@ class Cases
       'readBy' => array_filter((array) ($p['readBy'] ?? []), 'is_string'),
       'author' => strtoupper(trim((string) ($p['author'] ?? Topic::OWNER))) ?: Topic::OWNER,
       'log' => array_values(array_filter((array) ($p['log'] ?? []), 'is_array')),
+      'discussion' => Comment::clean($p['discussion'] ?? []),
       'createdAt' => (string) ($p['createdAt'] ?? ''),
       'updatedAt' => (string) ($p['updatedAt'] ?? ''),
     ];
@@ -106,13 +107,14 @@ class Cases
         continue;
       }
       $p['log'] = array_map(fn($l) => $l + ['byName' => Topic::who((string) ($l['by'] ?? ''), $names)], $p['log']);
+      $p['discussion'] = Comment::named($p['discussion'], $profiles);
       $list[] = $p + [
         'topicTitle' => $titles[$p['topic']] ?? '',
         'mentionNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['mentions']),
         'authorName' => Topic::who($p['author'], $names),
         'authorPhoto' => $p['author'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($profiles[$p['author']]['photo'] ?? ''),
         'comments' => count($comments[$p['id']] ?? []),
-        'lastCommentAt' => isset($comments[$p['id']]) ? max($comments[$p['id']]) : '',
+        'lastCommentAt' => max(isset($comments[$p['id']]) ? max($comments[$p['id']]) : '', Comment::last($p['discussion'])),
       ];
     }
     usort($list, fn($a, $b) => strcmp(max($b['updatedAt'], $b['lastCommentAt']), max($a['updatedAt'], $a['lastCommentAt'])));
@@ -289,6 +291,56 @@ class Cases
         return;
       }
     }
+  }
+
+  /** A comment on a case {by (HQ id or OWNER), text (Markdown, at most Inbox::WORDS words)}: [case, comment, errors]. */
+  public static function comment(string $id, string $by, string $text): array
+  {
+    $id = self::key($id);
+    $list = self::read();
+    foreach ($list as $i => $p) {
+      if (self::key((string) ($p['id'] ?? '')) !== $id) {
+        continue;
+      }
+      $old = self::normalize($p);
+      [$c, $errors] = Comment::make($old['discussion'], $by, $text);
+      if ($errors) {
+        return [null, null, $errors];
+      }
+      $list[$i]['discussion'] = array_merge($old['discussion'], [$c]);
+      self::write($list);
+      Activity::add('created', 'comment', $c['id'], "on {$old['id']}", [], $c + ['case' => $old['id']]);
+      Comment::tell($old['author'], $c, "your case {$old['id']} ({$old['title']})");
+      return [self::get($old['id']), $c, []];
+    }
+    return [null, null, ['Case not found.']];
+  }
+
+  /** Delete one comment of a case. */
+  public static function uncomment(string $id, string $comment): bool
+  {
+    $id = self::key($id);
+    $comment = strtoupper(trim($comment));
+    $list = self::read();
+    foreach ($list as $i => $p) {
+      if (self::key((string) ($p['id'] ?? '')) !== $id) {
+        continue;
+      }
+      $old = Comment::clean($p['discussion'] ?? []);
+      $kept = array_values(array_filter($old, fn($c) => $c['id'] !== $comment));
+      if (count($kept) === count($old)) {
+        return false;
+      }
+      $list[$i]['discussion'] = $kept;
+      self::write($list);
+      foreach ($old as $c) {
+        if ($c['id'] === $comment) {
+          Activity::add('deleted', 'comment', $c['id'], "on $id", $c + ['case' => $id]);
+        }
+      }
+      return true;
+    }
+    return false;
   }
 
   /** Delete a case and the reports on it. */

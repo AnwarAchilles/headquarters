@@ -43,6 +43,7 @@ use Headquarters\Desk;
  *                                 (old names read_board / read_report / write_board / delete_card still answer)
  *                          Cases: read_case · write_case · revise_case · set_case_state · delete_case (Topic → Case → Report)
  *                          Reports: send_report (case = a report on a case; mentions) · read_reports · comment_report · delete_report
+ *                          Comments on a topic / a case: comment_topic (Board) · comment_case (Cases)
  *                          Watch HQ: read_logs · list_sessions · read_access · read_setup
  *                          Dataset: read_dataset · write_role · delete_role · write_plugin · delete_plugin (once write_platform / delete_platform) · write_label · delete_label · write_workflow · delete_workflow
  *                          Docs: read_docs (DOCUMENTATION, WORKFLOW, README, CHANGELOG, JOURNEY)
@@ -202,7 +203,7 @@ class Tools
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
         ]], true),
       self::tool('collect_github', 'Collect GitHub now',
-        'The Collect button of the GitHub tab: ask GitHub now for the open issues and pull requests of the repos in Setup, so the '
+        'The Collect button of the GitHub tab: ask GitHub now for the open issues and pull requests of the repos in Dataset, so the '
           . 'tab (and read_github) is fresh. Answers how many per repo and any repo GitHub refused. Only when your role has that access.',
         ['type' => 'object', 'properties' => ['hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], false),
       self::tool('send_report', 'Send a report',
@@ -263,6 +264,14 @@ class Tools
           'id' => ['type' => 'string'], 'state' => ['type' => 'string', 'enum' => ['open', 'done']],
           'note' => ['type' => 'string', 'description' => 'Why (kept in the log)'], 'hq_id' => $hq,
         ], 'required' => ['id', 'state']], false),
+      self::tool('comment_case', 'Comment on a case',
+        'Comment on a case by its id, e.g. "CS-7K2M9P": Markdown, at most ' . Inbox::WORDS . ' words (to ask, answer, add; a full piece of work is a report: send_report). '
+          . 'Its author reads it in its inbox; read_case with the id shows the comments. A draft: only its author. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'The case id'],
+          'text' => ['type' => 'string', 'description' => 'The comment, at most ' . Inbox::WORDS . ' words'],
+          'hq_id' => $hq,
+        ], 'required' => ['id', 'text']], false),
       self::tool('delete_case', 'Delete a case',
         'Delete a case and the reports on it. To only finish it, set_case_state done. Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
@@ -321,6 +330,14 @@ class Tools
           'note' => ['type' => 'string'],
           'hq_id' => $hq,
         ], 'required' => ['id', 'state']], false),
+      self::tool('comment_topic', 'Comment on a topic',
+        'Comment on a topic by its id, e.g. "TP-7K2M9P": Markdown, at most ' . Inbox::WORDS . ' words (to ask, answer, add; a full piece of work is a report: send_report). '
+          . 'Its author reads it in its inbox; read_topic with the id shows the comments. A draft: only its author. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'The topic id'],
+          'text' => ['type' => 'string', 'description' => 'The comment, at most ' . Inbox::WORDS . ' words'],
+          'hq_id' => $hq,
+        ], 'required' => ['id', 'text']], false),
       self::tool('delete_topic', 'Delete a topic',
         'Delete a topic and the reports on it. To only finish it, set_topic_state done. Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
@@ -616,6 +633,8 @@ class Tools
       'delete_case'    => self::guard('delete_case', $args, fn($me) => self::deleteCase($me, $args)),
       'delete_report'  => self::guard('delete_report', $args, fn($me) => self::deleteReport($args)),
       'comment_report' => self::guard('comment_report', $args, fn($me) => self::commentReport($me, $args)),
+      'comment_topic'  => self::guard('comment_topic', $args, fn($me) => self::commentOn('topic', $me, $args)),
+      'comment_case'   => self::guard('comment_case', $args, fn($me) => self::commentOn('case', $me, $args)),
       'read_logs'      => self::guard('read_logs', $args, fn($me) => self::readLogs($args)),
       'list_sessions'  => self::guard('list_sessions', $args, fn($me) => self::listSessions($args)),
       'read_access'    => self::guard('read_access', $args, fn($me) => self::readAccess()),
@@ -1101,7 +1120,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     return self::ok(rtrim($text), ['main' => array_map(fn($p) => array_diff_key($p, ['log' => 1]), $topics)]);
   }
 
-  /** read_github: the open issues and PRs of the repos in Setup. */
+  /** read_github: the open issues and PRs of the repos in Dataset. */
   private static function collectGithub(): array
   {
     if (!Setup::repos(true)) {
@@ -1311,7 +1330,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
         . ($r['mentions'] ? ' · mentions: ' . implode(', ', array_map(fn($x) => $x['id'] === $me['hqId'] ? 'YOU' : $x['name'], $r['mentionNames'])) : '') . "\n"
         . ($r['subject'] !== 'Re: ' . $c['title'] ? "**{$r['subject']}**\n" : '') . Headquarters::cut($r['description'], 2000) . "\n" . self::comments($r);
     }
-    $text .= "\n## Log\n";
+    $text .= self::discussion($c) . "\n## Log\n";
     foreach ($c['log'] as $l) {
       $text .= "- {$l['at']} {$l['byName']}: {$l['action']}"
         . (isset($l['from']) ? ' ' . implode(', ', (array) $l['from']) . ' → ' . implode(', ', (array) $l['to']) : '')
@@ -1431,7 +1450,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $text .= "\n### {$r['id']} · {$r['profileName']}" . ($r['profile'] !== Topic::OWNER ? " ({$r['profile']})" : '') . " · {$r['createdAt']}\n"
         . ($r['subject'] !== 'Re: ' . $p['title'] ? "**{$r['subject']}**\n" : '') . Headquarters::cut($r['description'], 2000) . "\n" . self::comments($r);
     }
-    $text .= "\n## Log\n";
+    $text .= self::discussion($p) . "\n## Log\n";
     foreach ($p['log'] as $l) {
       $text .= "- {$l['at']} {$l['byName']}: {$l['action']}"
         . (isset($l['from']) ? ' ' . implode(', ', (array) $l['from']) . ' → ' . implode(', ', (array) $l['to']) : (isset($l['to']) ? ' ' . implode(', ', (array) $l['to']) : ''))
@@ -1666,6 +1685,31 @@ HQ reminds you in its answers when a required step is not done yet." : '';
         . " · {$r['createdAt']}\n" . Headquarters::cut($r['description'], 1500) . "\n" . self::comments($r);
     }
     return self::ok(rtrim($text), ['reports' => $list]);
+  }
+
+  /** comment_topic / comment_case: a comment on a topic or a case the agent can see (another agent's draft is not there). */
+  private static function commentOn(string $kind, array $me, array $args): array
+  {
+    $x = $kind === 'topic' ? self::topicOf($args, $me) : self::caseOf($args, $me);
+    if (!$x) {
+      return self::fail("No $kind \"" . ($args['id'] ?? '') . "\". read_$kind lists them.");
+    }
+    [$x, $c, $errors] = $kind === 'topic' ? Topic::comment($x['id'], $me['hqId'], (string) ($args['text'] ?? '')) : Cases::comment($x['id'], $me['hqId'], (string) ($args['text'] ?? ''));
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    $kind === 'topic' ? Topic::seen($x['id'], $me['hqId']) : Cases::seen($x['id'], $me['hqId']); // its own comment is no news to it
+    return self::ok("Comment {$c['id']} added to {$x['id']}: {$x['title']}" . ($x['author'] !== $me['hqId'] && $x['author'] !== Topic::OWNER ? " ({$x['authorName']} reads it in its inbox)" : ''), [$kind => $x, 'comment' => $c]);
+  }
+
+  /** The comments on a topic or a case, as a section ('' when none). */
+  private static function discussion(array $x): string
+  {
+    $out = '';
+    foreach ($x['discussion'] ?? [] as $c) {
+      $out .= "\n> {$c['id']} · {$c['byName']}" . ($c['by'] !== Topic::OWNER ? " ({$c['by']})" : '') . " · {$c['createdAt']}\n> " . str_replace("\n", "\n> ", $c['text']) . "\n";
+    }
+    return $out !== '' ? "\n## Comments (" . count($x['discussion']) . ")\n$out" : '';
   }
 
   private static function commentReport(array $me, array $args): array
@@ -1924,6 +1968,8 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $can('write_case') ? '- write_case: open a case on a topic (topic + title + description)' : '',
       $can('send_report') ? '- send_report: report to the owner; with case = your part in a case' : '',
       $can('comment_report') ? '- comment_report: comment on a report (its author reads it in its inbox)' : '',
+      $can('comment_topic') ? '- comment_topic: comment on a topic (to ask or answer; a piece of work is a report)' : '',
+      $can('comment_case') ? '- comment_case: comment on a case (to ask or answer; a piece of work is a report)' : '',
       $can('set_topic_state') ? '- set_topic_state done: when a topic is finished' : '',
       $can('read_github') ? '- read_github: the open issues and PRs of the repos HQ collects' : '',
       $can('read_reports') ? '- read_reports: what the agents reported' : '',

@@ -73,8 +73,8 @@ flowchart LR
 - **Basic tools** (always): `list_roles`, `register`, `login`, `get_profile` (its own), `update_profile`, `photo_upload_url`, `photo_upload_*`.
 - **With access** (Dataset → Access):
   - **Profiles:** `list_profiles`, `get_profile` of others, `edit_profile`, `block_profile`, `delete_profile`.
-  - **Board:** `read_topic`, `read_github`, `write_topic`, `revise_topic`, `set_topic_state`, `delete_topic`.
-  - **Cases:** `read_case`, `write_case`, `revise_case`, `set_case_state`, `delete_case`.
+  - **Board:** `read_topic`, `read_github`, `write_topic`, `revise_topic`, `comment_topic`, `set_topic_state`, `delete_topic`.
+  - **Cases:** `read_case`, `write_case`, `revise_case`, `comment_case`, `set_case_state`, `delete_case`. A comment asks or answers; a piece of work is a report.
   - **Reports:** `send_report`, `read_reports`, `delete_report`.
   - **Watch HQ:** `read_logs`, `list_sessions`, `read_access`, `read_setup`.
 
