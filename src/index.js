@@ -1352,9 +1352,9 @@ const Cases = {
       box.innerHTML = `<div flex="wrap" class="hq-pcards hq-rcards">${rows.map((p) => `
         <div size="w:1/4" class="hq-pcard-cell" data-id="${UI.esc(p.id)}">
           <article class="hq-pcard hq-rcard hq-rcard-still">
+            ${Card.art(p.author, p.authorName, p.authorPhoto)}
             <div flex="a:start j:between" class="hq-rcard-top">
               <div class="hq-rcard-meta"><code data-copy="${UI.esc(p.id)}" title="Copy the id">${UI.esc(p.id)}</code><small class="hq-muted">${UI.when(p.createdAt)}</small></div>
-              ${Card.chip(p.author, p.authorName, p.authorPhoto)}
             </div>
             <b class="hq-rcard-subject">${UI.esc(p.title)}</b>
             ${this.topicChip(p)}
