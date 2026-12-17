@@ -9,6 +9,9 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - The dashboard icons come from Boxicons 4.0.0 (beta, `@boxicons/core` on jsDelivr), no longer 2.1.4: the basic font, and the filled font for the solid ones (`bxs-dashboard`, `bxs-note`). v4 has no brands font yet, so the GitHub logo comes from the v3 brands font (jsDelivr; `cdn.boxicons.com` sends no CORS header for fonts).
 - 24 icons renamed to their v4 names (e.g. `bx-edit-alt` → `bx-edit`, `bx-grid-alt` → `bx-grid`, `bx-refresh` → `bx-refresh-cw`, `bx-error-circle` → `bx-exclamation-circle`). `bx-spin` (gone in v4) is an animation of HQ (`src/index.css`).
 
+### Dashboard fixes
+- Thread: the case and report lists stand 18 px off their filter row (Open / Done / All), as on the Board; before, the first card touched it.
+
 ## 1.2.0 — 2026-12-15
 
 ### Topic → Case → Report
