@@ -15,6 +15,7 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - Board → Topic cards show the author as a report card does: the photo large at the top right, fading out (a click opens the profile card; the owner's topics show the HQ logo), no longer a small round chip. `Card.art()` in `src/index.js` paints it.
 - Thread → a report's comments: a thin line and 14 px between one comment and the next (before, they ran together), a little more room under the name line and above the comment box.
 - Thread → a report's comments are Markdown, as the report itself (bold, lists, links, code; sanitized by DOMPurify; the plain text while the libraries load or when they cannot).
+- Photos load once: `src/index.php` sends `/assets/photos/` and `/assets/brand/` itself, no longer through `php -S` (which sent no cache header, so every page load fetched every photo again). A photo link carries `?v=<when it was stored>` (a new photo = a new link), so the browser keeps it for a year (`immutable`); the brand files for a day; an `ETag` answers a check with 304, without the bytes.
 
 ## 1.2.0 — 2026-12-15
 

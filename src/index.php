@@ -27,9 +27,32 @@ if ($favicon !== '' && is_file(__DIR__ . '/assets/brand/' . $favicon)) {
   return;
 }
 
-// the logo, favicons and profile photos are public (login page, browsers, agents reading a card)
-if (PHP_SAPI === 'cli-server' && (str_starts_with($path, '/assets/brand/') || str_starts_with($path, '/assets/photos/')) && is_file(__DIR__ . $path)) {
-  return false;
+// the logo, favicons and profile photos are public (login page, browsers, agents reading a card).
+// Sent here, not by php -S (which sends no cache header, so every page load fetched every photo again):
+// a photo link carries ?v=<when it was stored>, a new photo = a new link, so the browser keeps it for good;
+// the rest for a day; an ETag answers a check with 304, without the bytes.
+if (preg_match('~^/assets/(brand|photos)/[A-Za-z0-9][A-Za-z0-9._-]*$~', $path) && !str_contains($path, '..') && is_file(__DIR__ . $path)) {
+  $file = __DIR__ . $path;
+  $types = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'gif' => 'image/gif', 'svg' => 'image/svg+xml', 'ico' => 'image/x-icon'];
+  $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+  if (!isset($types[$ext])) {
+    return false; // not an image: as before
+  }
+  $etag = '"' . dechex((int) filemtime($file)) . '-' . dechex((int) filesize($file)) . '"';
+  header('Content-Type: ' . $types[$ext]);
+  header('Cache-Control: public, ' . (isset($_GET['v']) ? 'max-age=31536000, immutable' : 'max-age=86400'));
+  header('ETag: ' . $etag);
+  header('Last-Modified: ' . gmdate('D, d M Y H:i:s', (int) filemtime($file)) . ' GMT');
+  if ($ext === 'svg') {
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox"); // an SVG opened alone runs nothing
+  }
+  if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+    http_response_code(304);
+    return;
+  }
+  header('Content-Length: ' . filesize($file));
+  readfile($file);
+  return;
 }
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
