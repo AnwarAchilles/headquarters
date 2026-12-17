@@ -645,7 +645,12 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-rcomment + .hq-rcomment { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hq-line); }
 .hq-rcomment-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
 .hq-rcomment-head b { color: var(--hq-text); }
-.hq-rcomment p { margin: 6px 0 0; color: var(--hq-text-2); font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hq-rcomment-md { margin-top: 6px; max-height: none; overflow: visible; font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.hq-rcomment-md p, .hq-rcomment-md ul, .hq-rcomment-md ol, .hq-rcomment-md blockquote, .hq-rcomment-md table, .hq-rcomment-md pre { margin: 0 0 .6em; }
+.hq-rcomment-md > :last-child { margin-bottom: 0; }
+.hq-rcomment-md h1, .hq-rcomment-md h2, .hq-rcomment-md h3, .hq-rcomment-md h4 { font-size: 14.5px; margin: .8em 0 .3em; padding: 0; border: 0; }
+/* the plain text while the Markdown libraries load (or cannot): as text, not a code box */
+.hq-rcomment-md > .hq-pre { padding: 0; border: 0; background: none; max-height: none; font: inherit; color: inherit; }
 .hq-rcomment-form { display: grid; gap: 8px; margin-top: 8px; }
 .hq-rcard-comments { display: inline-flex; gap: 4px; align-items: center; color: var(--hq-faint); font-size: 12px; }
 

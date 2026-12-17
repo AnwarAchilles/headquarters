@@ -1730,9 +1730,11 @@ const Reports = {
     document.getElementById('report-comments').innerHTML = list.map((c) => `
       <div class="hq-rcomment" data-comment="${UI.esc(c.id)}">
         ${Card.chip(c.by, c.byName, c.byPhoto)}
-        <div><div class="hq-rcomment-head"><b>${UI.esc(c.byName || c.by)}</b><code>${UI.esc(c.id)}</code><small class="hq-muted">${UI.when(c.createdAt)}</small></div><p>${UI.esc(c.text)}</p></div>
+        <div><div class="hq-rcomment-head"><b>${UI.esc(c.byName || c.by)}</b><code>${UI.esc(c.id)}</code><small class="hq-muted">${UI.when(c.createdAt)}</small></div><div class="hq-md hq-rcomment-md"></div></div>
         <button type="button" class="hq-icon-btn danger" data-uncomment="${UI.esc(c.id)}" title="Delete the comment"><i class="bx bx-trash"></i></button>
       </div>`).join('') || '<small class="hq-muted">No comments yet.</small>';
+    // the text of each comment as Markdown, as the report itself (plain text while the libraries load or when they cannot)
+    document.querySelectorAll('#report-comments .hq-rcomment-md').forEach((el, i) => Markdown.render(el, list[i].text));
   },
 
   // a report changed (a comment): keep the list and the open view in step
