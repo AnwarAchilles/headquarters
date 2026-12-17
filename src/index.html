@@ -7,7 +7,7 @@
 <header class="hq-top">
   <a class="hq-brand" href="/"><img src="/assets/brand/headquarters.svg" alt="">HEADQUARTERS</a>
   <div class="hq-top-right">
-    <button type="button" class="hq-top-btn" id="top-refresh" title="Refresh: load this page again (the app has no browser bar)"><i class="bx bx-refresh"></i></button>
+    <button type="button" class="hq-top-btn" id="top-refresh" title="Refresh: load this page again (the app has no browser bar)"><i class="bx bx-refresh-cw"></i></button>
     <a class="hq-top-btn" href="/logs" data-page="logs" title="Logs: the MCP connections and what the agents did"><i class="bx bx-pulse"></i> Logs <b id="nav-online"></b></a>
     <div class="hq-status"><span class="hq-dot" id="api-dot"></span><small id="api-text">Connecting…</small><small class="hq-muted" id="api-version"></small></div>
   </div>
@@ -31,7 +31,7 @@
     <a href="/workflow" data-doc="workflow"><i class="bx bx-git-branch"></i> Workflow</a>
     <a href="/readme" data-doc="readme"><i class="bx bx-file"></i> README</a>
     <a href="/changelog" data-doc="changelog"><i class="bx bx-history"></i> Changelog</a>
-    <a href="/journey" data-doc="journey"><i class="bx bx-map-alt"></i> Journey</a>
+    <a href="/journey" data-doc="journey"><i class="bx bx-map"></i> Journey</a>
   </div>
 </div>
 
@@ -47,7 +47,7 @@
       </div>
       <div class="hq-tabs" id="board-source">
         <button type="button" data-source="bulletin"><i class="bx bx-news"></i> Bulletin</button>
-        <button type="button" data-source="hq" class="active"><i class="bx bx-buildings"></i> Topic <b id="n-hq">0</b></button>
+        <button type="button" data-source="hq" class="active"><i class="bx bx-building"></i> Topic <b id="n-hq">0</b></button>
         <button type="button" data-source="frame"><i class="bx bxl-github"></i> GitHub</button>
         <button type="button" data-source="desk"><i class="bx bx-box"></i> Desk <b id="n-desk">0</b></button>
       </div>
@@ -95,10 +95,10 @@
         <div class="hq-row hq-push">
           <small class="hq-muted" id="board-when"></small>
           <div class="hq-tabs" id="gh-view">
-            <button type="button" data-view="card" title="Cards"><i class="bx bx-grid-alt"></i></button>
+            <button type="button" data-view="card" title="Cards"><i class="bx bx-grid"></i></button>
             <button type="button" data-view="table" title="Table"><i class="bx bx-list-ul"></i></button>
           </div>
-          <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="board-collect"><i class="bx bx-refresh"></i> Collect</button>
+          <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="board-collect"><i class="bx bx-refresh-cw"></i> Collect</button>
         </div>
       </div>
       <div class="hq-tags" id="board-repos"></div>
@@ -118,7 +118,7 @@
         <input type="search" class="hq-input hq-input-sm" id="topic-search" placeholder="Search title, description, author…">
         <div class="hq-row hq-push">
           <div class="hq-tabs" id="topic-view">
-            <button type="button" data-view="card" title="Cards"><i class="bx bx-grid-alt"></i></button>
+            <button type="button" data-view="card" title="Cards"><i class="bx bx-grid"></i></button>
             <button type="button" data-view="table" title="Table"><i class="bx bx-list-ul"></i></button>
           </div>
           <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="topic-new"><i class="bx bx-plus"></i> New Topic</button>
@@ -158,7 +158,7 @@
         <input type="search" class="hq-input hq-input-sm" id="case-search" placeholder="Search title, description, topic…">
         <div class="hq-row hq-push">
           <div class="hq-tabs" id="case-view">
-            <button type="button" data-view="card" title="Cards"><i class="bx bx-grid-alt"></i></button>
+            <button type="button" data-view="card" title="Cards"><i class="bx bx-grid"></i></button>
             <button type="button" data-view="table" title="Table"><i class="bx bx-list-ul"></i></button>
           </div>
           <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="case-new"><i class="bx bx-plus"></i> New Case</button>
@@ -171,7 +171,7 @@
     <div class="hq-tools">
       <div class="hq-row hq-push">
         <div class="hq-tabs" id="report-view">
-          <button type="button" data-view="card" title="Cards"><i class="bx bx-grid-alt"></i> Card</button>
+          <button type="button" data-view="card" title="Cards"><i class="bx bx-grid"></i> Card</button>
           <button type="button" data-view="table" title="Table"><i class="bx bx-list-ul"></i> Table</button>
         </div>
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="report-new"><i class="bx bx-plus"></i> New Report</button>
@@ -269,9 +269,9 @@
       <div class="hq-row hq-head-side">
         <span id="mf-status"></span>
         <input class="hq-input hq-input-sm hq-mf-title" id="mf-title" maxlength="120" placeholder="Title (optional)" title="The title: set it before Open; on an open one, change it and press Enter">
-        <button type="button" class="hq-btn hq-btn-ghost" id="mf-end" title="Take every agent out: the session is over (the room stays open)" hidden><i class="bx bx-exit"></i> End session</button>
+        <button type="button" class="hq-btn hq-btn-ghost" id="mf-end" title="Take every agent out: the session is over (the room stays open)" hidden><i class="bx bx-arrow-out-right-rectangle"></i> End session</button>
         <button type="button" class="hq-btn hq-btn-ghost" id="mf-invite" title="Copy the invite to paste in an agent's chat" hidden><i class="bx bx-copy"></i> Copy invite</button>
-        <button type="button" class="hq-btn hq-btn-light" id="mf-toggle"><i class="bx bx-power-off"></i> Open</button>
+        <button type="button" class="hq-btn hq-btn-light" id="mf-toggle"><i class="bx bx-power"></i> Open</button>
       </div>
     </div>
     <div class="hq-mf-tiles" id="mf-tiles"></div>
@@ -318,7 +318,7 @@
       </div>
       <div class="hq-row hq-head-side">
         <div class="hq-tabs" id="profile-view">
-          <button type="button" data-view="card" title="Cards"><i class="bx bx-grid-alt"></i> Card</button>
+          <button type="button" data-view="card" title="Cards"><i class="bx bx-grid"></i> Card</button>
           <button type="button" data-view="table" title="Table"><i class="bx bx-list-ul"></i> Table</button>
         </div>
         <button type="button" class="hq-btn hq-btn-light" id="profile-new"><i class="bx bx-plus"></i> New Profile</button>
@@ -401,7 +401,7 @@
           <b id="app-state">Not installed</b>
           <small class="hq-muted" id="app-note">Install Headquarters as an app (PWA): its own window and icon, opened like any program on this machine.</small>
         </div>
-        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="app-install" hidden><i class="bx bx-download"></i> Install</button>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="app-install" hidden><i class="bx bx-arrow-to-bottom"></i> Install</button>
       </div>
     </div>
 
@@ -412,7 +412,7 @@
           <b id="backup-state">No backup yet</b>
           <small class="hq-muted">Each backup is a zip of HQ's data (storage/: roles, profiles, topics, reports, inbox, notes, logs) and the agents' photos, kept in backups/ next to the project. It holds the notes, so the credentials in them too: keep the zip safe.</small>
         </div>
-        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="backup-new"><i class="bx bx-archive-in"></i> Back up now</button>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="backup-new"><i class="bx bx-archive"></i> Back up now</button>
       </div>
       <div id="backups"></div>
     </div>
@@ -424,7 +424,7 @@
           <b id="passport-state">On</b>
           <small class="hq-muted">HQ vouches for its agents on other websites. An agent calls <code>issue_passport</code> and sends <code>X-Headquarters-Passport</code> + <code>X-Headquarters-Info</code>; the website keeps this Verify URL (never from a header) and checks the code once.</small>
         </div>
-        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="passport-toggle"><i class="bx bx-power-off"></i> Turn off</button>
+        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="passport-toggle"><i class="bx bx-power"></i> Turn off</button>
       </div>
       <div class="hq-passport-set">
         <label><small class="hq-label">Verify URL</small><code id="passport-url" data-copy="" title="Copy">–</code></label>
@@ -453,7 +453,7 @@
         <a href="/workflow" data-doc="workflow"><i class="bx bx-git-branch"></i><span><b>Workflow</b><small>the MCP flow of an agent</small></span></a>
         <a href="/readme" data-doc="readme"><i class="bx bx-file"></i><span><b>README</b><small>start, tools, commands</small></span></a>
         <a href="/changelog" data-doc="changelog"><i class="bx bx-history"></i><span><b>Changelog</b><small>what changed</small></span></a>
-        <a href="/journey" data-doc="journey"><i class="bx bx-map-alt"></i><span><b>Journey</b><small>how HQ was built</small></span></a>
+        <a href="/journey" data-doc="journey"><i class="bx bx-map"></i><span><b>Journey</b><small>how HQ was built</small></span></a>
       </nav>
     </div>
   </section>
@@ -731,7 +731,7 @@
       </div>
       <textarea class="hq-input hq-mono" id="note-text" rows="14" maxlength="20000" placeholder="Markdown: keys, credentials, where things are, standing instructions…" spellcheck="false"></textarea>
       <div class="hq-md" id="note-preview" hidden></div>
-      <small class="hq-muted"><i class="bx bx-lock-alt"></i> Kept in storage/notes/ (git-ignored); the logs keep only that it changed. A backup zip holds it too.</small>
+      <small class="hq-muted"><i class="bx bx-lock"></i> Kept in storage/notes/ (git-ignored); the logs keep only that it changed. A backup zip holds it too.</small>
     </div>
     <div class="hq-modal-foot">
       <button type="button" class="hq-btn hq-btn-ghost" id="note-clear"><i class="bx bx-trash"></i> Clear</button>
@@ -818,8 +818,8 @@
         <small class="hq-muted" id="desk-meta"></small>
       </div>
       <div class="hq-row">
-        <a class="hq-btn hq-btn-ghost hq-btn-sm" id="desk-tab" target="_blank" rel="noopener" hidden><i class="bx bx-link-external"></i> New tab</a>
-        <button type="button" class="hq-icon-btn" id="desk-reload" title="Reload"><i class="bx bx-refresh"></i></button>
+        <a class="hq-btn hq-btn-ghost hq-btn-sm" id="desk-tab" target="_blank" rel="noopener" hidden><i class="bx bx-arrow-out-up-right-square"></i> New tab</a>
+        <button type="button" class="hq-icon-btn" id="desk-reload" title="Reload"><i class="bx bx-refresh-cw"></i></button>
         <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
       </div>
     </div>
@@ -856,9 +856,9 @@
       <aside class="hq-rview-agent" id="report-view-agent"></aside>
     </div>
     <div class="hq-modal-foot">
-      <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="report-view-raw"><i class="bx bx-code-alt"></i> Raw</button>
+      <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="report-view-raw"><i class="bx bx-code"></i> Raw</button>
       <div class="hq-row">
-        <button type="button" class="hq-btn hq-btn-ghost" id="report-view-edit"><i class="bx bx-edit-alt"></i> Edit</button>
+        <button type="button" class="hq-btn hq-btn-ghost" id="report-view-edit"><i class="bx bx-edit"></i> Edit</button>
         <button type="button" class="hq-btn hq-btn-light" data-close>Close</button>
       </div>
     </div>
@@ -982,7 +982,7 @@
       <div class="hq-grid hq-grid-1">
         <label class="hq-field"><span>Name <em>*</em></span><input class="hq-input" name="name" maxlength="60" placeholder="GitHub"></label>
         <div class="hq-field"><span>Icon: a link to the image, or a site link and Get icon</span>
-          <div class="hq-row hq-icon-field"><span class="hq-icon-preview" id="platform-icon-preview"></span><input class="hq-input" name="icon" maxlength="500" placeholder="https://github.com"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-get-icon="platform"><i class="bx bx-download"></i> Get icon</button></div></div>
+          <div class="hq-row hq-icon-field"><span class="hq-icon-preview" id="platform-icon-preview"></span><input class="hq-input" name="icon" maxlength="500" placeholder="https://github.com"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-get-icon="platform"><i class="bx bx-arrow-to-bottom"></i> Get icon</button></div></div>
         <label class="hq-field"><span>Get it: how an agent adds this plugin (its connector, app, MCP server, extension…)</span>
           <input class="hq-input" name="plugin" maxlength="300" placeholder="GitHub connector (Claude), GitHub app (ChatGPT), or the GitHub MCP server"></label>
         <label class="hq-field"><span>Description: the work done with it</span>
@@ -1013,7 +1013,7 @@
       <div class="hq-grid hq-grid-1">
         <label class="hq-field"><span>Name <em>*</em></span><input class="hq-input" name="name" maxlength="60" placeholder="Claude"></label>
         <div class="hq-field"><span>Icon: a link to the image, or a site link and Get icon</span>
-          <div class="hq-row hq-icon-field"><span class="hq-icon-preview" id="client-icon-preview"></span><input class="hq-input" name="icon" maxlength="500" placeholder="https://github.com"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-get-icon="client"><i class="bx bx-download"></i> Get icon</button></div></div>
+          <div class="hq-row hq-icon-field"><span class="hq-icon-preview" id="client-icon-preview"></span><input class="hq-input" name="icon" maxlength="500" placeholder="https://github.com"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-get-icon="client"><i class="bx bx-arrow-to-bottom"></i> Get icon</button></div></div>
         <label class="hq-field"><span>Codes: the MCP client names it connects with, by comma (Profile → the agent's client)</span>
           <input class="hq-input" name="codes" maxlength="500" placeholder="claude-code, claude-ai"></label>
       </div>

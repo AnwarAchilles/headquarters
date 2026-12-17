@@ -736,3 +736,14 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-desk-card { display: flex; flex-direction: column; gap: 8px; }
 .hq-desk-card h3 { margin: 0; font-size: 15px; }
 .hq-desk-card .hq-text { margin: 0; }
+
+/* Boxicons 4 (beta): one font per style; the class names of HQ stay "bx …".
+   GitHub comes from the brands font of v3 (v4 ships none yet), the solid ones from the filled font of v4,
+   and bx-spin (gone in v4) is our own animation. */
+.bx.bxl-github { font-family: "boxicons-brands" !important; }
+.bx.bxl-github::before { content: "\f163"; }
+.bx.bxs-dashboard, .bx.bxs-note { font-family: "boxicons-filled" !important; }
+.bx.bxs-dashboard { --bx-icon: "\e074"; }
+.bx.bxs-note { --bx-icon: "\e117"; }
+.bx-spin { animation: hq-bx-spin 1s linear infinite; }
+@keyframes hq-bx-spin { to { transform: rotate(360deg); } }

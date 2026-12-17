@@ -3,6 +3,12 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## 1.2.1 — 2026-12-15
+
+### Boxicons 4 (beta)
+- The dashboard icons come from Boxicons 4.0.0 (beta, `@boxicons/core` on jsDelivr), no longer 2.1.4: the basic font, and the filled font for the solid ones (`bxs-dashboard`, `bxs-note`). v4 has no brands font yet, so the GitHub logo comes from the v3 brands font (jsDelivr; `cdn.boxicons.com` sends no CORS header for fonts).
+- 24 icons renamed to their v4 names (e.g. `bx-edit-alt` → `bx-edit`, `bx-grid-alt` → `bx-grid`, `bx-refresh` → `bx-refresh-cw`, `bx-error-circle` → `bx-exclamation-circle`). `bx-spin` (gone in v4) is an animation of HQ (`src/index.css`).
+
 ## 1.2.0 — 2026-12-15
 
 ### Topic → Case → Report

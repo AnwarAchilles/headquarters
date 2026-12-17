@@ -393,7 +393,7 @@ const Passports = {
   paint() {
     const s = this.s;
     document.getElementById('passport-state').textContent = s.enabled ? `On · ${s.days} day${s.days > 1 ? 's' : ''}` : 'Off: every check answers not valid';
-    document.getElementById('passport-toggle').innerHTML = `<i class="bx bx-power-off"></i> Turn ${s.enabled ? 'off' : 'on'}`;
+    document.getElementById('passport-toggle').innerHTML = `<i class="bx bx-power"></i> Turn ${s.enabled ? 'off' : 'on'}`;
     const url = document.getElementById('passport-url');
     url.textContent = s.verifyUrl;
     url.dataset.copy = s.verifyUrl;
@@ -481,7 +481,7 @@ const Backups = {
           <td class="hq-muted">${this.size(b.size)}</td>
           <td class="hq-muted">${UI.when(b.createdAt)}</td>
           <td class="hq-actions">
-            <a class="hq-icon-btn" href="/api/backup?name=${encodeURIComponent(b.name)}" download title="Download"><i class="bx bx-download"></i></a>
+            <a class="hq-icon-btn" href="/api/backup?name=${encodeURIComponent(b.name)}" download title="Download"><i class="bx bx-arrow-to-bottom"></i></a>
             <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
           </td>
         </tr>`).join('')}</tbody></table></div>` : '';
@@ -589,7 +589,7 @@ const Notify = {
     state.textContent = on ? 'On' : blocked ? 'Blocked' : 'Off';
     state.className = on ? 'hq-ok-text' : '';
     if (blocked) note.textContent = 'The browser blocks notifications for this site: allow them in the site settings (the lock in the address bar), then turn on.';
-    button.innerHTML = on ? '<i class="bx bx-bell-off"></i> Turn off' : '<i class="bx bx-bell"></i> Turn on';
+    button.innerHTML = on ? '<i class="bx bx-bell-slash"></i> Turn off' : '<i class="bx bx-bell"></i> Turn on';
     button.className = 'hq-btn hq-btn-sm ' + (on ? 'hq-btn-ghost' : 'hq-btn-light');
   },
 
@@ -835,7 +835,7 @@ const Card = {
       </div>`;
     // Go to (opens its chat on this computer) and Wake (opens it and sends the note): small, above the card
     document.getElementById('card-drive').innerHTML = `
-      <button type="button" class="hq-btn hq-btn-light hq-btn-xs" data-drive="goto" data-id="${UI.esc(p.hqId)}" title="Go to: HQ opens this chat on this computer (Ctrl+K, its title), sends nothing"><i class="bx bx-log-in-circle"></i> Go to</button>
+      <button type="button" class="hq-btn hq-btn-light hq-btn-xs" data-drive="goto" data-id="${UI.esc(p.hqId)}" title="Go to: HQ opens this chat on this computer (Ctrl+K, its title), sends nothing"><i class="bx bx-arrow-in-right-circle"></i> Go to</button>
       <button type="button" class="hq-btn hq-btn-ghost hq-btn-xs" data-drive="wake" data-id="${UI.esc(p.hqId)}" title="Wake: HQ opens this chat and tells it to read its inbox"><i class="bx bx-alarm"></i> Wake up</button>`;
     UI.open('modal-card');
   },
@@ -898,7 +898,7 @@ const Board = {
     if (!repos.includes(this.repo)) this.repo = '';
     select.value = this.repo;
     document.getElementById('board-repos').innerHTML = d.repos.map((r) => r.error
-      ? `<span class="hq-chip bad" title="${UI.esc(r.error)}"><i class="bx bx-error"></i> ${UI.esc(r.full)}: ${UI.esc(r.error)}</span>`
+      ? `<span class="hq-chip bad" title="${UI.esc(r.error)}"><i class="bx bx-exclamation-triangle"></i> ${UI.esc(r.full)}: ${UI.esc(r.error)}</span>`
       : `<span class="hq-chip">${UI.esc(r.full)} · ${r.issues} issue · ${r.prs} PR</span>`).join('');
 
     const q = this.q.toLowerCase();
@@ -919,7 +919,7 @@ const Board = {
       return;
     }
     UI.viewTabs('gh-view', this.layout);
-    const icon = (i) => `<i class="bx ${i.type === 'pr' ? 'bx-git-pull-request' : 'bx-error-circle'} hq-gh-icon ${i.type}" title="${i.type === 'pr' ? 'Pull request' : 'Issue'}"></i>`;
+    const icon = (i) => `<i class="bx ${i.type === 'pr' ? 'bx-git-pull-request' : 'bx-exclamation-circle'} hq-gh-icon ${i.type}" title="${i.type === 'pr' ? 'Pull request' : 'Issue'}"></i>`;
     const text = (s) => String(s || '').replace(/[#>*_`|~-]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (this.layout === 'card') {
       // like the Report cards: four per row, a summary; a click opens the detail
@@ -933,7 +933,7 @@ const Board = {
             <a href="#" data-act="read" class="hq-rcard-subject">${UI.esc(i.title)}</a>
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(text(i.body)) || '<span class="hq-muted">No description.</span>'}</p>
             ${i.labels.length ? `<div class="hq-tags">${i.labels.slice(0, 3).map((l) => `<span class="hq-chip">${UI.esc(l)}</span>`).join('')}</div>` : ''}
-            <div flex="a:middle j:between" class="hq-pcard-foot"><small class="hq-muted">${i.draft ? 'draft · ' : ''}by ${UI.esc(i.author)}</small><small class="hq-muted">${i.comments ? `<i class="bx bx-comment"></i> ${i.comments}` : ''}</small></div>
+            <div flex="a:middle j:between" class="hq-pcard-foot"><small class="hq-muted">${i.draft ? 'draft · ' : ''}by ${UI.esc(i.author)}</small><small class="hq-muted">${i.comments ? `<i class="bx bx-message"></i> ${i.comments}` : ''}</small></div>
           </article>
         </div>`).join('')}</div>`;
       return;
@@ -945,7 +945,7 @@ const Board = {
         <td>${UI.esc(i.author)}</td>
         <td><div class="hq-tags">${i.labels.map((l) => `<span class="hq-chip">${UI.esc(l)}</span>`).join('') || '–'}</div></td>
         <td>${UI.when(i.updatedAt)}</td>
-        <td class="hq-actions"><a class="hq-icon-btn" href="${UI.esc(i.url)}" target="_blank" rel="noopener" title="Open on GitHub"><i class="bx bx-link-external"></i></a></td>
+        <td class="hq-actions"><a class="hq-icon-btn" href="${UI.esc(i.url)}" target="_blank" rel="noopener" title="Open on GitHub"><i class="bx bx-arrow-out-up-right-square"></i></a></td>
       </tr>`).join('')}</tbody></table></div>`);
   },
 
@@ -1054,7 +1054,7 @@ const Topics = {
           <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
           <button type="button" class="hq-icon-btn" data-act="log" title="Log"><i class="bx bx-history"></i></button>
           <button type="button" class="hq-icon-btn" data-act="done" title="${this.next(p)[1]}"><i class="bx ${this.next(p)[2]}"></i></button>
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
     const foot = (p) => `${p.state !== 'open' ? this.chip(p.state) + ' ' : ''}<small class="hq-muted" title="Reports"><i class="bx bx-file"></i> ${p.comments}</small>`;
     if (this.layout === 'card') {
@@ -1339,7 +1339,7 @@ const Cases = {
           <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
           <button type="button" class="hq-icon-btn" data-act="log" title="Log"><i class="bx bx-history"></i></button>
           <button type="button" class="hq-icon-btn" data-act="done" title="${this.next(p)[1]}"><i class="bx ${this.next(p)[2]}"></i></button>
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
     const foot = (p) => `${p.state !== 'open' ? this.chip(p.state) + ' ' : ''}<small class="hq-muted" title="Reports"><i class="bx bx-file"></i> ${p.comments}</small>`;
     if (this.layout === 'card') {
@@ -1374,7 +1374,7 @@ const Cases = {
 
   // the topic a case is on: a chip that opens the topic
   topicChip(p) {
-    return p.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(p.topic)}" title="${UI.esc(p.topicTitle || p.topic)}"><i class="bx bx-buildings"></i> ${UI.esc(p.topic)}</a>` : '';
+    return p.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(p.topic)}" title="${UI.esc(p.topicTitle || p.topic)}"><i class="bx bx-building"></i> ${UI.esc(p.topic)}</a>` : '';
   },
 
   // the topic filter (the topics), the label filter (the labels of Dataset) and the mention filter (the agents)
@@ -1632,7 +1632,7 @@ const Reports = {
     const buttons = (r) => `
           <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
           ${close(r)}
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
     if (rows.length && this.layout === 'card') {
       // cards, four per row (Exura: flex wrap + size w:1/4; two, then one on smaller screens): a summary only; a click opens the detail
@@ -1647,7 +1647,7 @@ const Reports = {
             <b class="hq-rcard-subject">${UI.esc(r.subject)}</b>
             <small class="hq-muted hq-rcard-when">${UI.when(r.createdAt)}</small>
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(r.description.replace(/[#>*_`|~-]+/g, ' ').replace(/\s+/g, ' ').trim())}</p>
-            <div flex="a:middle j:between" class="hq-pcard-foot"><div>${r.case ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-case="${UI.esc(r.case)}" title="A report on this case (topic ${UI.esc(r.topic)})"><i class="bx bx-briefcase"></i> ${UI.esc(r.case)}</a>` : r.topic ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-rounded-dots"></i> ${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' ' + Cases.mentions(r) : ''}${(r.comments || []).length ? ` <span class="hq-rcard-comments" title="Comments"><i class="bx bx-comment"></i> ${r.comments.length}</span>` : ''}</div><div class="hq-actions">${buttons(r)}</div></div>
+            <div flex="a:middle j:between" class="hq-pcard-foot"><div>${r.case ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-case="${UI.esc(r.case)}" title="A report on this case (topic ${UI.esc(r.topic)})"><i class="bx bx-briefcase"></i> ${UI.esc(r.case)}</a>` : r.topic ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-bubble-dots"></i> ${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' ' + Cases.mentions(r) : ''}${(r.comments || []).length ? ` <span class="hq-rcard-comments" title="Comments"><i class="bx bx-message"></i> ${r.comments.length}</span>` : ''}</div><div class="hq-actions">${buttons(r)}</div></div>
           </article>
         </div>`).join('')}</div>`;
       return;
@@ -1659,7 +1659,7 @@ const Reports = {
         <td>${UI.when(r.createdAt)}${r.state === 'done' ? ' ' + Topics.chip('done') : ''}</td>
         <td class="hq-actions">
           ${close(r)}
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -1761,8 +1761,8 @@ const Reports = {
       ${p.commitment || p.capability ? `<p class="hq-rview-cap" title="${UI.esc(p.commitment || p.capability)}">${UI.esc(p.commitment || p.capability)}</p>` : ''}
       <small class="hq-muted">${mine} report${mine === 1 ? '' : 's'} in HQ${p.client && p.client.name ? ' · ' + UI.esc(p.client.name) : ''}</small>
       <div class="hq-row hq-rview-acts">
-        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-card="${UI.esc(p.hqId)}"><i class="bx bx-id-card"></i> Profile card</button>
-        ${mine > 1 ? `<button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-only="${UI.esc(p.hqId)}"><i class="bx bx-filter-alt"></i> Its reports</button>` : ''}
+        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-card="${UI.esc(p.hqId)}"><i class="bx bx-user-id-card"></i> Profile card</button>
+        ${mine > 1 ? `<button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-only="${UI.esc(p.hqId)}"><i class="bx bx-filter"></i> Its reports</button>` : ''}
       </div>`;
   },
 
@@ -1939,7 +1939,7 @@ const Setup = {
         <td>${UI.when(r.updatedAt)}</td>
         <td class="hq-actions">
           <button type="button" class="hq-icon-btn" data-act="toggle" title="${r.active ? 'Deactivate' : 'Activate'}"><i class="bx ${r.active ? 'bx-pause-circle' : 'bx-play-circle'}"></i></button>
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -1982,7 +1982,7 @@ const Setup = {
     document.getElementById('repo-pick').innerHTML = rows.slice(0, 80).map((r) => {
       const added = have.includes(r.full.toLowerCase());
       return `<button type="button" class="hq-repo-pick-row" data-full="${UI.esc(r.full)}" ${added ? 'disabled' : ''}>
-        <i class="bx ${r.private ? 'bx-lock-alt' : 'bxl-github'}"></i>
+        <i class="bx ${r.private ? 'bx-lock' : 'bxl-github'}"></i>
         <span><b>${UI.esc(r.full)}</b>${r.description ? `<small>${UI.esc(r.description)}</small>` : ''}</span>
         ${added ? '<span class="hq-chip ok">added</span>' : ''}</button>`;
     }).join('') || '<div class="hq-muted hq-small">No repo matches.</div>';
@@ -2149,7 +2149,7 @@ const MainFrames = {
     document.getElementById('nav-main-frame').textContent = this.data.list.some((m) => m.open) ? '●' : '';
     // the head: Open / Close (only the open one, never an archived one)
     const toggle = document.getElementById('mf-toggle');
-    toggle.innerHTML = this.view ? '<i class="bx bx-arrow-back"></i> Back to live' : (open ? '<i class="bx bx-stop-circle"></i> Close' : '<i class="bx bx-power-off"></i> Open');
+    toggle.innerHTML = this.view ? '<i class="bx bx-arrow-left"></i> Back to live' : (open ? '<i class="bx bx-stop-circle"></i> Close' : '<i class="bx bx-power"></i> Open');
     toggle.className = 'hq-btn ' + (open && !this.view ? 'hq-btn-ghost danger' : 'hq-btn-light');
     toggle.dataset.act = this.view ? 'live' : (open ? 'close' : 'open');
     // the title: typed before Open; an open one shows its own (changed: Enter)
@@ -2326,8 +2326,8 @@ const Squads = {
         </div>
         <div class="hq-squad-strip">${s.members.length ? s.members.slice(0, 7).map((m, i) => this.slice(m, i)).join('') : '<div class="hq-squad-empty">No members yet</div>'}</div>
         <div class="hq-squad-btns">
-          <button type="button" class="hq-icon-btn" data-act="view" title="View the squad"><i class="bx bx-show"></i></button>
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="view" title="View the squad"><i class="bx bx-eye"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </div>
       </article>`).join('')
@@ -2487,12 +2487,12 @@ const Profiles = {
     badge.hidden = !hq;
     UI.viewTabs('profile-view', this.layout);
     const buttons = (p) => `
-          <button type="button" class="hq-icon-btn" data-act="card" title="View card"><i class="bx bx-id-card"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="card" title="View card"><i class="bx bx-user-id-card"></i></button>
           <button type="button" class="hq-icon-btn hq-badge-btn" data-act="inbox" title="Inbox: ${p.inbox.to} received (${p.inbox.unread} unread), ${p.inbox.from} sent${p.inbox.hq ? `, ${p.inbox.hq} new to HQ` : ''}"><i class="bx bx-envelope"></i>${p.inbox.hq ? `<b>${p.inbox.hq}</b>` : ''}</button>
           <button type="button" class="hq-icon-btn" data-act="desk" title="Desk: its workspace (static web files)"><i class="bx bx-desktop"></i></button>
           <button type="button" class="hq-icon-btn${p.hasNote ? ' on' : ''}" data-act="note" title="${p.hasNote ? 'Note: the owner wrote one' : 'Note: none yet'} (keys, instructions; only you write it)"><i class="bx ${p.hasNote ? 'bxs-note' : 'bx-note'}"></i></button>
-          <button type="button" class="hq-icon-btn${p.handover ? ' on' : ''}" data-act="handover" title="${p.handover ? 'Hand-over: waiting for a new chat (the message again)' : 'Hand-over: let its chat go, give the work to a new chat'}"><i class="bx bx-transfer-alt"></i></button>
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn${p.handover ? ' on' : ''}" data-act="handover" title="${p.handover ? 'Hand-over: waiting for a new chat (the message again)' : 'Hand-over: let its chat go, give the work to a new chat'}"><i class="bx bx-swap-horizontal"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn" data-act="toggle" title="${p.active ? 'Block: its sessions cannot enter' : 'Allow in again'}"><i class="bx ${p.active ? 'bx-block' : 'bx-check-circle'}"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>`;
     const tools = (p) => p.tools.length ? `<span title="${UI.esc(p.tools.join(', '))}">${p.tools.length} tool${p.tools.length > 1 ? 's' : ''}</span>` : 'basics only';
@@ -2782,7 +2782,7 @@ const PlatformBadge = {
 
   html(x, title = '', extra = '') {
     const s = typeof x === 'string' ? (this.map[x] || { id: x, name: x, icon: '' }) : x;
-    return `<span class="hq-chip hq-pbadge${extra ? ' ' + extra : ''}" title="${UI.esc(title || s.name)}">${s.icon ? `<img src="${UI.esc(s.icon)}" alt="" referrerpolicy="no-referrer">` : '<i class="bx bx-grid-alt"></i>'}${UI.esc(s.name)}</span>`;
+    return `<span class="hq-chip hq-pbadge${extra ? ' ' + extra : ''}" title="${UI.esc(title || s.name)}">${s.icon ? `<img src="${UI.esc(s.icon)}" alt="" referrerpolicy="no-referrer">` : '<i class="bx bx-grid"></i>'}${UI.esc(s.name)}</span>`;
   },
 };
 
@@ -2810,7 +2810,7 @@ const Clients = {
         <td><div class="hq-tags">${c.codes.length ? c.codes.map((x) => `<code>${UI.esc(x)}</code>`).join('') : '<span class="hq-muted">–</span>'}</div></td>
         <td>${c.agents.length ? `<div class="hq-tags">${c.agents.map((a) => `<span class="hq-chip">${UI.esc(a.name)}</span>`).join('')}</div>` : '<span class="hq-muted">none yet</span>'}</td>
         <td class="hq-actions">
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -2893,7 +2893,7 @@ const Platforms = {
         <td>${who(s.roles, '–')}</td>
         <td>${!s.active ? '<span class="hq-chip draft">inactive</span>' : (s.roles.length && !s.agents.length ? '<span class="hq-chip warn">no agent can</span>' : '<span class="hq-chip ok">active</span>')}</td>
         <td class="hq-actions">
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -2989,7 +2989,7 @@ const Labels = {
         <td>${l.topics}</td>
         <td>${UI.when(l.updatedAt)}</td>
         <td class="hq-actions">
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -3085,7 +3085,7 @@ const Accesses = {
         <td><div class="hq-tags">${a.tools.map((t) => `<span class="hq-chip${this.STRONG.includes(t) ? ' warn' : ''}">${UI.esc(t)}</span>`).join('') || '<span class="hq-muted">basics only</span>'}</div></td>
         <td>${UI.when(a.updatedAt)}</td>
         <td class="hq-actions">
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -3202,7 +3202,7 @@ const Workflows = {
         <td class="hq-wf-steps-cell"><ol class="hq-wf-list">${w.steps.map((s) => `<li><code>${UI.esc(s.tool || 'Work')}</code>${s.required ? ' <span class="hq-chip warn">required</span>' : ' <span class="hq-muted">optional</span>'}${s.note ? ` <span class="hq-muted">· ${UI.esc(s.note)}</span>` : ''}</li>`).join('')}</ol></td>
         <td>${UI.when(w.updatedAt)}</td>
         <td class="hq-actions">
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -3337,7 +3337,7 @@ const Roles = {
         <td>${UI.when(p.updatedAt)}</td>
         <td class="hq-actions">
           <button type="button" class="hq-icon-btn" data-act="toggle" title="${p.active ? 'Deactivate' : 'Activate'}"><i class="bx ${p.active ? 'bx-pause-circle' : 'bx-play-circle'}"></i></button>
-          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit-alt"></i></button>
+          <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
           <button type="button" class="hq-icon-btn danger" data-act="delete" title="Delete"><i class="bx bx-trash"></i></button>
         </td>
       </tr>`).join('')}</tbody></table></div>`
@@ -3475,7 +3475,7 @@ const Inbox = {
       <div class="hq-msg${m.readAt ? '' : ' unread'}" data-id="${UI.esc(m.id)}">
         <div class="hq-msg-who">
           ${Card.chip(m.from, m.fromName, m.fromPhoto)}<b>${UI.esc(m.fromName)}</b>
-          <i class="bx bx-right-arrow-alt hq-muted"></i>
+          <i class="bx bx-arrow-right hq-muted"></i>
           ${Card.chip(m.to, m.toName, m.toPhoto)}<b>${UI.esc(m.toName)}</b>
           <code data-copy="${UI.esc(m.id)}" title="Copy the id">${UI.esc(m.id)}</code>
           <small class="hq-muted">${UI.when(m.createdAt)}</small>
@@ -3623,7 +3623,7 @@ const Desk = {
       <div class="hq-desk-file${f.path === this.shown ? ' on' : ''}" data-path="${UI.esc(f.path)}"${shut ? ' hidden' : ''}>
         <button type="button" class="hq-desk-name" data-desk="show" title="${UI.esc(f.path)} · ${UI.esc(f.modified)}"><i class="bx ${/\.html?$/.test(f.path) ? 'bx-window' : 'bx-file'}"></i> ${UI.esc(f.path.slice(name.length + 1))}</button>
         <small class="hq-muted">${(f.size / 1024).toFixed(1)} KB</small>
-        <a class="hq-icon-btn" href="${UI.esc(this.url(f.path))}" target="_blank" rel="noopener" title="Open in a new tab"><i class="bx bx-link-external"></i></a>
+        <a class="hq-icon-btn" href="${UI.esc(this.url(f.path))}" target="_blank" rel="noopener" title="Open in a new tab"><i class="bx bx-arrow-out-up-right-square"></i></a>
         <button type="button" class="hq-icon-btn danger" data-desk="delete" title="Delete"><i class="bx bx-trash"></i></button>
       </div>`).join('') : `<div class="hq-desk-file" data-path="${UI.esc(name)}/"${shut ? ' hidden' : ''}><small class="hq-muted">empty</small></div>`);
     }).join('') : '<div class="hq-empty">An empty desk: the agent opens a box with desk_box, then writes with desk_write.</div>';
@@ -3662,7 +3662,7 @@ const Desk = {
     tab.hidden = false;
     const page = /\.html?$/i.test(path);
     as = as || (page ? 'preview' : 'code');
-    const bar = page ? `<div class="hq-desk-bar">${['preview', 'code'].map((k) => `<button type="button" class="hq-desk-as${k === as ? ' on' : ''}" data-as="${k}">${k === 'preview' ? '<i class="bx bx-show"></i> Preview' : '<i class="bx bx-code-alt"></i> Code'}</button>`).join('')}</div>` : '';
+    const bar = page ? `<div class="hq-desk-bar">${['preview', 'code'].map((k) => `<button type="button" class="hq-desk-as${k === as ? ' on' : ''}" data-as="${k}">${k === 'preview' ? '<i class="bx bx-eye"></i> Preview' : '<i class="bx bx-code"></i> Code'}</button>`).join('')}</div>` : '';
     if (as === 'preview') {
       view.innerHTML = `${bar}<iframe class="hq-desk-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" referrerpolicy="no-referrer" src="${UI.esc(this.url(path))}"></iframe>`;
       return;
@@ -3746,7 +3746,7 @@ const DeskBoard = {
       <h3><i class="bx ${x.index ? 'bx-window' : 'bx-box'}"></i> ${UI.esc(x.title || x.box)}</h3>
       <small class="hq-muted">${UI.esc(x.owner)}/${UI.esc(x.box)} · ${UI.esc((x.updatedAt || '').slice(0, 16).replace('T', ' '))}</small>
       ${x.description ? `<p class="hq-text">${UI.esc(x.description)}</p>` : ''}
-      <div class="hq-row"><button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open="${i}"><i class="bx bx-folder-open"></i> Open</button>${x.index ? `<a class="hq-btn hq-btn-ghost hq-btn-sm" href="/desk/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.box)}/" target="_blank" rel="noopener"><i class="bx bx-link-external"></i> Page</a>` : ''}</div>
+      <div class="hq-row"><button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open="${i}"><i class="bx bx-folder-open"></i> Open</button>${x.index ? `<a class="hq-btn hq-btn-ghost hq-btn-sm" href="/desk/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.box)}/" target="_blank" rel="noopener"><i class="bx bx-arrow-out-up-right-square"></i> Page</a>` : ''}</div>
     </div>`).join('') : `<div class="hq-empty">${this.list.length ? 'Nothing matches.' : 'No public box yet: an agent makes one public with desk_box {box, public: true}.'}</div>`;
   },
 };
@@ -3778,7 +3778,7 @@ const Note = {
           ${Card.chip(p.hqId, p.name, p.photo)}<b>${UI.esc(p.name)}</b>
           <code>${UI.esc(p.hqId)}</code>
           <span class="hq-chip">${p.hasNote ? 'note' : 'none'}</span>
-          <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm hq-push" data-act="note"><i class="bx ${p.hasNote ? 'bx-edit-alt' : 'bx-plus'}"></i> ${p.hasNote ? 'Open' : 'Write'}</button>
+          <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm hq-push" data-act="note"><i class="bx ${p.hasNote ? 'bx-edit' : 'bx-plus'}"></i> ${p.hasNote ? 'Open' : 'Write'}</button>
         </div>
       </div>`).join('') : '<div class="hq-empty">No agents yet.</div>';
     UI.open('modal-all-notes');
