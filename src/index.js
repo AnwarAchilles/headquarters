@@ -808,7 +808,7 @@ const Card = {
   // the author's photo as a card's art (top right, fading out), as on a report card; a click opens the profile card (the owner: the HQ logo)
   art(hqId, name = '', photo = '') {
     if (hqId === 'OWNER' || hqId === 'HQ') return `<span class="hq-rcard-art" title="HQ: the owner"><img src="/assets/brand/headquarters.svg" alt="" loading="lazy"></span>`;
-    return `<button type="button" class="hq-rcard-art" data-card="${UI.esc(hqId)}" title="${UI.esc((name ? name + ' · ' : '') + hqId)}"><img src="${UI.esc(photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
+    return `<button type="button" class="hq-rcard-art" data-card="${UI.esc(hqId)}" title="${UI.esc((name ? name + ' · ' : '') + hqId)}"><img src="${UI.esc(Photo.src(photo || Profiles.NOPHOTO))}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`;
   },
 
   async open(hqId, fresh = false) {
@@ -1649,7 +1649,7 @@ const Reports = {
       box.innerHTML = `<div flex="wrap" class="hq-pcards hq-rcards">${rows.map((r) => `
         <div size="w:1/4" class="hq-pcard-cell" data-id="${UI.esc(r.id)}">
           <article class="hq-pcard hq-rcard hq-rcard-still">
-            <button type="button" class="hq-rcard-art" data-card="${UI.esc(r.profile)}" title="${UI.esc(r.profileName || r.profile)}"><img src="${UI.esc(r.photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
+            <button type="button" class="hq-rcard-art" data-card="${UI.esc(r.profile)}" title="${UI.esc(r.profileName || r.profile)}"><img src="${UI.esc(Photo.src(r.photo || Profiles.NOPHOTO))}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
             <div flex="a:start j:between" class="hq-rcard-top">
               <div class="hq-rcard-meta"><div class="hq-rcard-id"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.state === 'done' ? Topics.chip('done') : ''}</div></div>
             </div>
@@ -2193,7 +2193,7 @@ const MainFrames = {
       const talking = last[m.by] && Date.now() - new Date(last[m.by]).getTime() < 8000;
       const working = m.holding;
       return `<button type="button" class="hq-mf-tile${talking ? ' talking' : ''}${working ? ' working' : ''}" data-card="${UI.esc(m.by)}" title="Open the profile card">
-        <img src="${UI.esc(m.photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+        <img src="${UI.esc(Photo.src(m.photo || Profiles.NOPHOTO))}" alt="" loading="lazy" referrerpolicy="no-referrer">
         <span class="hq-mf-tile-foot"><b>${UI.esc(m.name)}</b><span class="hq-mf-role">${UI.esc(m.role)}</span></span>
         <small class="hq-mf-tile-state" title="${UI.esc(m.holdNote || '')}">${talking ? 'speaking' : working ? 'typing…' + (m.holdNote ? ' ' + UI.esc(m.holdNote) : '') : 'waiting'} · seen ${UI.when(m.seenAt)}</small>
       </button>`;
@@ -2325,7 +2325,7 @@ const Squads = {
   // one slanted slice: the photo (or a bot), the name on hover; a click opens the profile card
   slice(m, i) {
     return `<button type="button" class="hq-squad-slice" style="--i:${i}" data-card="${UI.esc(m.hqId)}" title="${UI.esc(m.name + ' · ' + m.roleName)}">
-      <img src="${UI.esc(m.photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+      <img src="${UI.esc(Photo.src(m.photo || Profiles.NOPHOTO))}" alt="" loading="lazy" referrerpolicy="no-referrer">
       <span class="hq-squad-slice-name">${UI.esc(m.name)}</span></button>`;
   },
 
@@ -2449,6 +2449,54 @@ const Squads = {
   },
 };
 
+/* ---------------------------------------------------------------------------
+ * PHOTO — the light copy of profile photos (?min: <name>_min.jpg|png, core/Thumb.php) and their cache: when HQ opens,
+ * Photo.boot loads every agent's photo once and keeps it in sessionStorage (a data: URL); every <img> of a photo
+ * takes Photo.src(url): the kept copy, else the light link. A new photo = a new ?v= link = a new key; old keys go.
+ * ------------------------------------------------------------------------- */
+const Photo = {
+  KEY: 'hq-photo:',
+  MAX: 400 * 1024, // a copy bigger than this is not kept (the browser cache keeps it)
+
+  // the link to show: our PNG / JPEG photos as the light copy; others as they are
+  link(url) {
+    if (!url || !/^\/assets\/photos\/[^?#]+\.(png|jpe?g)(\?|$)/i.test(url)) return url;
+    return url + (url.includes('?') ? '&' : '?') + 'min';
+  },
+
+  src(url) {
+    const link = this.link(url);
+    if (!link || !link.startsWith('/assets/')) return link;
+    try { return sessionStorage.getItem(this.KEY + link) || link; } catch (e) { return link; }
+  },
+
+  // once per page load: every agent's photo (and the default avatar) into sessionStorage
+  async boot() {
+    if (this.booted) return;
+    this.booted = true;
+    let list = Profiles.list.length ? Profiles.list : await UI.api('profiles').catch(() => []);
+    if (!Profiles.list.length && Array.isArray(list)) Profiles.list = list;
+    const links = new Set([Profiles.NOPHOTO, ...(list || []).map((p) => this.link(p.photo)).filter((u) => u && u.startsWith('/assets/'))]);
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(this.KEY) && !links.has(k.slice(this.KEY.length))) sessionStorage.removeItem(k);
+      }
+    } catch (e) { return; }
+    await Promise.all([...links].map(async (link) => {
+      try {
+        if (sessionStorage.getItem(this.KEY + link)) return;
+        const r = await fetch(link, { credentials: 'same-origin' });
+        if (!r.ok) return;
+        const blob = await r.blob();
+        if (!blob.type.startsWith('image/') || blob.size > this.MAX) return;
+        const data = await new Promise((done, fail) => { const f = new FileReader(); f.onload = () => done(f.result); f.onerror = fail; f.readAsDataURL(blob); });
+        sessionStorage.setItem(this.KEY + link, data);
+      } catch (e) { /* full or offline: the link stays */ }
+    }));
+  },
+};
+
 const Profiles = {
   NOPHOTO: '/assets/brand/avatar.webp', // an agent without a photo
   list: [],
@@ -2456,7 +2504,7 @@ const Profiles = {
   layout: 'card', // card | table (UI.views)
 
   avatar(p, cls = '') {
-    return `<span class="hq-avatar ${cls}"><img src="${UI.esc(p.photo || Profiles.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+    return `<span class="hq-avatar ${cls}"><img src="${UI.esc(Photo.src(p.photo || Profiles.NOPHOTO))}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
   },
 
   // the capability as a list: "platform:area - note" lines; a line without the format shows as it is
@@ -2520,7 +2568,7 @@ const Profiles = {
       document.getElementById('profiles').innerHTML = `<div flex="wrap" class="hq-pcards hq-agentcards">${rows.map((p) => `
         <div size="w:1/3" class="hq-pcard-cell" data-id="${UI.esc(p.id)}">
           <article class="hq-pcard hq-artcard">
-            <button type="button" class="hq-rcard-art hq-agent-art" data-card="${UI.esc(p.hqId)}" title="${UI.esc(p.name)}"><img src="${UI.esc(p.photo || this.NOPHOTO)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
+            <button type="button" class="hq-rcard-art hq-agent-art" data-card="${UI.esc(p.hqId)}" title="${UI.esc(p.name)}"><img src="${UI.esc(Photo.src(p.photo || this.NOPHOTO))}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
             <div flex="a:start" class="hq-pcard-top">
               <div flex="1" class="hq-pcard-who">
                 <div><code data-copy="${UI.esc(p.hqId)}" title="Copy the id">${UI.esc(p.hqId)}</code></div>
@@ -3940,6 +3988,7 @@ Exura.router('/readme', () => Docs.open('readme'));
 Exura.router('/changelog', () => Docs.open('changelog'));
 Exura.router('/journey', () => Docs.open('journey'));
 if (!document.querySelector('.hq-page:not([hidden])')) location.replace('/');
+Photo.boot(); // every agent photo once, then from sessionStorage
 
 // any [data-copy] (the ids on the cards and tables) copies its value on a click
 document.addEventListener('click', (e) => {

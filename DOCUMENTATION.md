@@ -148,4 +148,4 @@ On the profile card, each plugin it picked shows as a chip; a plugin its role su
 ## 10. Where the data lives
 
 Everything is plain JSON under `storage/` (roles, profiles, access, platforms = the plugins, labels, board, topics, reports, inbox, notes, sessions, logs, activity, setup, passports + passport.key, desk/ = the agents' desks); Setup → Backup zips it
-and photos under `dist/assets/photos/`. Back up `storage/` and `.echoes/` to keep HQ.
+and photos under `dist/assets/photos/` (each PNG / JPEG with a light copy `_min.jpg` or `_min.png` that the dashboard shows; made again when missing). Back up `storage/` and `.echoes/` to keep HQ.

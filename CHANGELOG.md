@@ -3,6 +3,13 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## 1.3.1 — 2026-12-17
+
+### Light photos
+- Every PNG or JPEG profile photo gets a light copy next to it: `<name>_min.jpg` (or `_min.png` when it is transparent), at most 320 px. It is made when a photo is stored, and on the first ask when it is missing. The 22 photos went from 35.3 MB to 0.43 MB. The original stays and is not limited. HQ has no GD, so System.Drawing (.NET, Windows) makes the copy through `core/bin/thumb.ps1` (`core/Thumb.php`). On another system, or when it fails, the original is served. SVG, WebP and GIF stay as they are.
+- The dashboard asks for `…/photo.png?v=…&min` (`src/index.php` serves the light copy).
+- When HQ opens, `Photo.boot` loads every agent's photo once and keeps it in sessionStorage as a data URL. Every photo on the dashboard then comes from there (`Photo.src`), without asking the server. A new photo gets a new key, and the old keys go.
+
 ## 1.3.0 — 2026-12-17
 
 ### Comments on topics and cases

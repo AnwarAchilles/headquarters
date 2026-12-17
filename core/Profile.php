@@ -671,8 +671,10 @@ class Profile
     foreach (glob(self::photos() . '/' . Headquarters::slug($p['id']) . '.*') ?: [] as $old) {
       @unlink($old);
     }
+    Thumb::drop(self::photos(), Headquarters::slug($p['id']));
     $name = Headquarters::slug($p['id']) . '.' . self::PHOTO_TYPES[$type];
     file_put_contents(self::photos() . '/' . $name, $bytes);
+    Thumb::of(self::photos() . '/' . $name); // the light copy the dashboard shows (?min)
     $before = $p;
     $p['photo'] = '/assets/photos/' . $name . '?v=' . time();
     $p['updatedAt'] = date('c');
@@ -891,6 +893,7 @@ class Profile
     foreach (glob(self::photos() . '/' . Headquarters::slug($p['id']) . '.*') ?: [] as $photo) {
       @unlink($photo);
     }
+    Thumb::drop(self::photos(), Headquarters::slug($p['id']));
     Activity::add('deleted', 'profile', $p['hqId'], $p['name'], $p);
     Note::delete($p['id']);
     return @unlink(self::file($p['id']));

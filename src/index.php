@@ -38,6 +38,12 @@ if (preg_match('~^/assets/(brand|photos)/[A-Za-z0-9][A-Za-z0-9._-]*$~', $path) &
   if (!isset($types[$ext])) {
     return false; // not an image: as before
   }
+  // ?min = the light copy of a profile photo (core/Thumb.php: <name>_min.jpg|png, made on the first ask; else the photo)
+  if (isset($_GET['min']) && str_starts_with($path, '/assets/photos/')) {
+    require_once dirname(__DIR__) . '/vendor/autoload.php';
+    $file = \Headquarters\Thumb::of($file);
+    $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+  }
   $etag = '"' . dechex((int) filemtime($file)) . '-' . dechex((int) filesize($file)) . '"';
   header('Content-Type: ' . $types[$ext]);
   header('Cache-Control: public, ' . (isset($_GET['v']) ? 'max-age=31536000, immutable' : 'max-age=86400'));
