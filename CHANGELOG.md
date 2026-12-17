@@ -3,6 +3,11 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## Unreleased
+
+### Dashboard fixes
+- Thread: the case and report lists stand 18 px off their filter row (Open / Done / All), as on the Board; before, the first card touched it.
+
 ## 1.2.0 — 2026-12-15
 
 ### Topic → Case → Report
