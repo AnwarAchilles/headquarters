@@ -473,6 +473,9 @@ select.hq-input:disabled { opacity: .6; }
 #board-hq > .hq-tools #topic-search { flex: 1; min-width: 220px; }
 /* Thread: the list stands off its filter row, like the Board's */
 #cases, #reports { margin-top: 18px; }
+/* Board → GitHub: the repo chips stand off the cards under them */
+#board-repos { margin-bottom: 18px; gap: 6px; }
+#board-repos:empty { display: none; }
 
 /* tabs: the buttons fill the pill (the base button style adds a bottom margin) */
 .hq-tabs > button, .hq-tabs > a { margin: 0; }

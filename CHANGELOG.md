@@ -11,6 +11,7 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ### Dashboard fixes
 - Thread: the case and report lists stand 18 px off their filter row (Open / Done / All), as on the Board; before, the first card touched it.
+- Board → GitHub: the repo chips (`owner/repo · N issue · N PR`) stand 18 px off the cards under them, with a little more room between chips; the row is hidden when there are no repos.
 
 ## 1.2.0 — 2026-12-15
 
