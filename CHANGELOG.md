@@ -3,6 +3,13 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## Unreleased
+
+### Kanban
+- Board → Topic, Thread → Case and Thread → Report have a third view next to Card and Table: **Kanban**, one column per state (Topic and Case: Draft | Open | Done; Report: Open | Done). The choice is kept per page in the browser, like Card / Table; in Kanban the state tabs step aside (the columns are the states), the label, mention, topic, profile and search filters still apply.
+- A short card: the id (a case shows its topic after it, a report its case or topic), the author's photo, the title, the labels, when it last changed and the count of reports (comments on a report). A click reads it.
+- Drag a card to another column to change its state, the same as the state button on a card. To Done asks first for a topic (its cases and reports are done too) and a case (its reports); to Draft asks first (the agents no longer see it). Dropping on its own column changes nothing. `Kanban` in `src/index.js`; no API change.
+
 ## 1.3.2 — 2026-12-18
 
 ### Tool text for every MCP client

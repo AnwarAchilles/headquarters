@@ -762,3 +762,20 @@ button.hq-top-btn i { font-size: 17px; }
 .bx.bxs-note { --bx-icon: "\e117"; }
 .bx-spin { animation: hq-bx-spin 1s linear infinite; }
 @keyframes hq-bx-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Kanban (Topic, Case, Report): one column per state; drag a card to another column ---------- */
+.hq-kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(280px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 6px; align-items: start; }
+.hq-kcol { display: flex; flex-direction: column; gap: 10px; min-height: 160px; padding: 12px; border-radius: 16px; background: var(--hq-surface); border: 1px solid var(--hq-line); transition: border-color .15s, background .15s; }
+.hq-kcol.over { border-color: var(--hq-primary); background: rgba(198, 242, 94, .05); }
+.hq-kcol-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 4px; }
+.hq-kcol-body { display: flex; flex-direction: column; gap: 10px; min-height: 60px; }
+.hq-kcol-empty { padding: 18px 8px; border: 1px dashed var(--hq-line); border-radius: 12px; color: var(--hq-faint); font-size: 12.5px; text-align: center; }
+.hq-kcard { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--hq-line); background: var(--hq-surface-2); cursor: grab; transition: border-color .15s, opacity .15s; }
+.hq-kcard:hover { border-color: var(--hq-line-strong); }
+.hq-kcard.dragging { opacity: .45; cursor: grabbing; }
+.hq-kcard-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hq-kcard-id { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.hq-kcard-id .hq-topic-link { margin-top: 0; }
+.hq-kcard-title { color: var(--hq-text); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.hq-kcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--hq-faint); font-size: 12px; }
+.hq-kcard-foot small { display: inline-flex; align-items: center; gap: 4px; }
