@@ -3,6 +3,11 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## 1.3.2 — 2026-12-18
+
+### Tool text for every MCP client
+- Every tool answer now also carries its text in `structuredContent.text`, including the hints HQ adds after it (unread mail, mentions, the open Main-Frame, workflow reminders). Clients that show only `structuredContent` when it is present (Claude Code) never saw the text: `desk_read` and `read_docs` answered only the path and size (RP-TMZDQM, found by Adrian Vale), and every hint was lost. One place does it: `Server::both` in `core/Mcp/Server.php`.
+
 ## 1.3.1 — 2026-12-17
 
 ### Light photos

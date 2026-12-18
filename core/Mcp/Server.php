@@ -90,7 +90,7 @@ class Server
         'initialize'                => self::initialize((array) $params),
         'ping'                      => new \stdClass(),
         'tools/list'                => ['tools' => Tools::definitions()],
-        'tools/call'                => Tools::call((string) ($params['name'] ?? ''), (array) ($params['arguments'] ?? [])),
+        'tools/call'                => self::both(Tools::call((string) ($params['name'] ?? ''), (array) ($params['arguments'] ?? []))),
         'resources/list'            => ['resources' => []],
         'resources/templates/list'  => ['resourceTemplates' => []],
         'prompts/list'              => ['prompts' => []],
@@ -144,6 +144,21 @@ class Server
       $meta[(string) $k] = $hash($v);
     }
     return ['headers' => $headers, 'meta' => $meta];
+  }
+
+  /**
+   * A tool answer for every client: the text (and the hints Tools::guard adds after it) also goes into
+   * structuredContent.text. Clients that show only structuredContent when it is there (Claude Code) never saw the
+   * text: desk_read and read_docs answered only path/size, and the unread-mail / mention hints were lost.
+   */
+  private static function both($result)
+  {
+    if (!is_array($result) || !isset($result['content'])) {
+      return $result;
+    }
+    $text = implode("\n\n", array_filter(array_map(fn($c) => (string) ($c['text'] ?? ''), (array) $result['content']), 'strlen'));
+    $result['structuredContent'] = ['text' => $text] + (array) ($result['structuredContent'] ?? []);
+    return $result;
   }
 
   /** One line in the Logs: who (session, client, profile) did what (initialize, a tool) and how it ended. */
