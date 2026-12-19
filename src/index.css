@@ -277,6 +277,11 @@ select.hq-input:disabled { opacity: .6; }
 /* Access: the tools in groups */
 #access-tools { gap: 10px; }
 .hq-check-group { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--hq-line); border-radius: 12px; background: var(--hq-surface-2); }
+.hq-rights-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.hq-rights-table th { text-align: left; font-weight: 500; color: var(--hq-muted); font-size: 11px; padding: 2px 6px; }
+.hq-rights-table td { padding: 3px 6px; border-top: 1px solid var(--hq-line); vertical-align: middle; }
+.hq-rights-table td:first-child { width: 44%; }
+.hq-rights-table code { font-size: 12px; }
 .hq-check-group .hq-check-head { padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--hq-line); color: var(--hq-text); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 /* Profile: the card view (Exura flex wrap + size w:1/2 per cell) */
 .hq-pcards { margin: -8px; }

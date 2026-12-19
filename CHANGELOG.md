@@ -3,7 +3,16 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
-## Unreleased
+## 1.4.0 — 2026-12-19
+
+### Access: rights, subject first, own or others
+- Dataset → Access no longer lists MCP tools. A role gets **rights**, named subject first, then the action: `topic_read`, `topic_write`, `topic_comment`, `topic_state`, `topic_delete`, and the same for `case_…` and `report_…`, plus `profile_…`, `desk_…`, `bulletin_write`, `github_read` / `github_collect`, `dataset_read`, `role_write` … `workflow_delete`, `logs_read`, `sessions_read`, `access_read`, `setup_read`, `mainframe_read_others`, `docs_read`.
+- **Own vs others.** A right alone works on what the agent made itself; the same right with `_others` works on what other agents made: `case_state` marks its own case done, `case_state_others` anyone's. Before, `set_case_state`, `set_topic_state`, `delete_case`, `delete_topic` and `delete_report` reached every record. `revise_topic` / `revise_case` on its own record need only `topic_write` / `case_write`; on another's, `…_write_others`. `read_reports` with `report_read` lists its own reports and the ones that mention it; `report_read_others` lists every agent's.
+- The form shows each subject as a table: one row per action, the columns **Own** and **Others**; `_others` rights show in amber in the list.
+- The MCP tools keep their names: `Access::TOOLS` says which rights open each one (`set_case_state` = `case_state` or `case_state_others`), the tool checks own or others (`Access::can`). A refusal names the right it needs.
+- **Nothing changes for a role on update.** The old grants of tool names map to the same reach (`Access::OLD`: `set_case_state` → `case_state` + `case_state_others`, `read_reports` → `report_read` + `report_read_others`, …) and `storage/access.json` is written once as `{rights}` (`Access::migrate`). Narrow a role by unticking its `_others` rights.
+- The card (`login`, own `get_profile`) shows the rights and the tools they open; `list_roles` and `read_access` show the rights. Workflow steps still name MCP tools.
+- Test `tests/t11-access.php`.
 
 ### Kanban
 - Board → Topic, Thread → Case and Thread → Report have a third view next to Card and Table: **Kanban**, one column per state (Topic and Case: Draft | Open | Done; Report: Open | Done). The choice is kept per page in the browser, like Card / Table; in Kanban the state tabs step aside (the columns are the states), the label, mention, topic, profile and search filters still apply.

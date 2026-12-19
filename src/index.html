@@ -1157,7 +1157,7 @@
     <div class="hq-modal-body">
       <div class="hq-grid hq-grid-1">
         <label class="hq-field"><span>Role <em>*</em></span><select class="hq-input" name="role"></select></label>
-        <div class="hq-field"><span>Tools (every agent always has list_roles, register, login, its own get_profile and update_profile; roles, access, plugins and setup stay with the owner)</span><div class="hq-checks" id="access-tools"></div></div>
+        <div class="hq-field"><span>Rights: subject first, then the action. <b>Own</b> = on what the agent made itself; <b>Others</b> (<code>_others</code>) = on what other agents made. Every agent always has the basics (list_roles, register, login, its own profile, inbox, desk); access, setup and notes stay with the owner.</span><div class="hq-checks" id="access-tools"></div></div>
         <label class="hq-field"><span>Note</span><input class="hq-input" name="note" maxlength="300" placeholder="Why this role gets this"></label>
       </div>
       <p class="hq-error" id="access-form-error" hidden></p>

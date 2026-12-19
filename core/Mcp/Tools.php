@@ -631,7 +631,7 @@ class Tools
       'revise_case'    => self::guard('revise_case', $args, fn($me) => self::reviseCase($me, $args)),
       'set_case_state' => self::guard('set_case_state', $args, fn($me) => self::setCaseState($me, $args)),
       'delete_case'    => self::guard('delete_case', $args, fn($me) => self::deleteCase($me, $args)),
-      'delete_report'  => self::guard('delete_report', $args, fn($me) => self::deleteReport($args)),
+      'delete_report'  => self::guard('delete_report', $args, fn($me) => self::deleteReport($me, $args)),
       'comment_report' => self::guard('comment_report', $args, fn($me) => self::commentReport($me, $args)),
       'comment_topic'  => self::guard('comment_topic', $args, fn($me) => self::commentOn('topic', $me, $args)),
       'comment_case'   => self::guard('comment_case', $args, fn($me) => self::commentOn('case', $me, $args)),
@@ -668,8 +668,8 @@ class Tools
     if (!$me['active']) {
       return self::fail("Your profile {$me['hqId']} is blocked by the owner. Ask the user to allow it again (Profile page).");
     }
-    if ($tool !== null && !Access::allows($me['role'], $tool)) {
-      return self::fail("Your role \"" . (Role::get($me['role'])['name'] ?? $me['role']) . "\" has no access to $tool. The user can give it in Dataset → Access.");
+    if ($tool !== null && !Access::tool($me['role'], $tool)) {
+      return self::fail("Your role \"" . (Role::get($me['role'])['name'] ?? $me['role']) . "\" has no access to $tool (it needs " . implode(' or ', Access::TOOLS[$tool] ?? [$tool]) . '). The user can give it in Dataset → Access.');
     }
     Profile::seen($me);
     Activity::as($me['hqId'], 'mcp'); // the changes it makes are its own
@@ -683,18 +683,18 @@ class Tools
       $result['content'][] = ['type' => 'text', 'text' => "🟢 The Main-Frame {$frame['id']} is open (" . count($frame['members']) . ' agent(s) in it): join_main_frame when the user asks you to.'];
     }
     // topics that mention this agent and that it has not read since their last change
-    if (!($result['isError'] ?? false) && self::$calling !== 'read_topic' && Access::allows($me['role'], 'read_topic') && ($called = Topic::unread($me['hqId']))) {
+    if (!($result['isError'] ?? false) && self::$calling !== 'read_topic' && Access::allows($me['role'], 'topic_read') && ($called = Topic::unread($me['hqId']))) {
       $result['content'][] = ['type' => 'text', 'text' => '📌 You are mentioned in ' . implode(', ', array_map(fn($p) => "{$p['id']} ({$p['title']})", array_slice($called, 0, 3)))
         . (count($called) > 3 ? ' and ' . (count($called) - 3) . ' more' : '') . ': read_topic id=… (mention="me" lists them).'];
     }
     // cases and reports that mention this agent and that it has not read yet
-    if (!($result['isError'] ?? false) && self::$calling !== 'read_case' && Access::allows($me['role'], 'read_case') && ($called = Cases::unread($me['hqId']))) {
+    if (!($result['isError'] ?? false) && self::$calling !== 'read_case' && Access::allows($me['role'], 'case_read') && ($called = Cases::unread($me['hqId']))) {
       $result['content'][] = ['type' => 'text', 'text' => '📌 You are mentioned in case ' . implode(', ', array_map(fn($c) => "{$c['id']} ({$c['title']})", array_slice($called, 0, 3)))
         . (count($called) > 3 ? ' and ' . (count($called) - 3) . ' more' : '') . ': read_case id=… (mention="me" lists them).'];
     }
-    if (!($result['isError'] ?? false) && !in_array(self::$calling, ['read_case', 'read_reports'], true) && (Access::allows($me['role'], 'read_reports') || Access::allows($me['role'], 'read_case')) && ($called = Report::unread($me['hqId']))) {
+    if (!($result['isError'] ?? false) && !in_array(self::$calling, ['read_case', 'read_reports'], true) && (Access::tool($me['role'], 'read_reports') || Access::allows($me['role'], 'case_read')) && ($called = Report::unread($me['hqId']))) {
       $result['content'][] = ['type' => 'text', 'text' => '📌 You are mentioned in report ' . implode(', ', array_map(fn($r) => "{$r['id']} ({$r['subject']})", array_slice($called, 0, 3)))
-        . (count($called) > 3 ? ' and ' . (count($called) - 3) . ' more' : '') . ': ' . (Access::allows($me['role'], 'read_reports') ? 'read_reports mention="me"' : 'read_case id=<its case>') . '.'];
+        . (count($called) > 3 ? ' and ' . (count($called) - 3) . ' more' : '') . ': ' . (Access::tool($me['role'], 'read_reports') ? 'read_reports mention="me"' : 'read_case id=<its case>') . '.'];
     }
     // the role's workflow: HQ cannot force it, it reminds of a required step not done yet
     if (!($result['isError'] ?? false) && ($hint = Workflow::reminder($me, self::$calling)) !== '') {
@@ -718,7 +718,7 @@ class Tools
       }
       return "- {$r['id']}: {$r['name']}" . ($r['role'] ? " — {$r['role']}" : '') . $single
         . ($r['description'] ? "\n  {$r['description']}" : '') . ($r['skills'] ? "\n  skills: " . implode(', ', $r['skills']) : '')
-        . "\n  access: " . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only')
+        . "\n  access: " . ($a['rights'] ? implode(', ', $a['rights']) : 'basics only')
         . ($a['platforms'] ? "\n  suggested plugins: " . implode(', ', $a['platforms']) : '');
     }, $list);
     [$me] = Profile::me(Server::current());
@@ -786,7 +786,7 @@ class Tools
     if (!$target) {
       return self::fail("No profile with the HQ id or agent id \"$id\".");
     }
-    if ($target['id'] !== $me['id'] && !Access::allows($me['role'], 'get_profile') && !Squad::mates($me['hqId'], $target['hqId'])) {
+    if ($target['id'] !== $me['id'] && !Access::allows($me['role'], 'profile_read_others') && !Squad::mates($me['hqId'], $target['hqId'])) {
       return self::fail("Your role \"" . (Role::get($me['role'])['name'] ?? $me['role']) . "\" has no access to other agents' profiles. The user can give it in Dataset → Access.");
     }
     $card = Profile::card($target);
@@ -1046,7 +1046,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       if (!$t) {
         return self::fail('No profile "' . trim((string) $args['id']) . '".');
       }
-      if ($t['id'] !== $me['id'] && !Access::allows($me['role'], 'upload_photo') && !Access::allows($me['role'], 'edit_profile')) {
+      if ($t['id'] !== $me['id'] && !Access::allows($me['role'], 'profile_photo_others') && !Access::allows($me['role'], 'profile_write_others')) {
         return self::fail('Your role "' . (Role::get($me['role'])['name'] ?? $me['role']) . '" has no access to upload another agent\'s photo (upload_photo). The user can give it in Dataset → Access.');
       }
       $target = $t['id'];
@@ -1139,7 +1139,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     }
     $type = (string) ($args['type'] ?? '');
     // collect only with the collect_github access (the Collect button); else the tab as last collected
-    $can = Access::allows($me['role'], 'collect_github');
+    $can = Access::allows($me['role'], 'github_collect');
     $board = !$can ? Board::read() : (!empty($args['refresh']) ? Board::collect() : Board::get());
     // "repo#12" or "12": the repo part narrows like repo
     $number = trim((string) ($args['number'] ?? ''));
@@ -1201,10 +1201,10 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       return self::fail(implode(' ', $errors));
     }
     if ($r['case'] !== '') {
-      return self::ok("Report {$r['id']} added to case {$r['case']} (topic {$r['topic']}): {$r['subject']}" . (Access::allows($me['role'], 'set_case_state') ? "\nWhen {$r['case']} is finished: set_case_state done." : ''), ['report' => $r]);
+      return self::ok("Report {$r['id']} added to case {$r['case']} (topic {$r['topic']}): {$r['subject']}" . (Access::tool($me['role'], 'set_case_state') ? "\nWhen {$r['case']} is finished: set_case_state done." : ''), ['report' => $r]);
     }
     return self::ok($r['topic'] !== ''
-      ? "Report {$r['id']} added to {$r['topic']}: {$r['subject']}" . (Access::allows($me['role'], 'set_topic_state') ? "\nWhen {$r['topic']} is finished: set_topic_state done." : '')
+      ? "Report {$r['id']} added to {$r['topic']}: {$r['subject']}" . (Access::tool($me['role'], 'set_topic_state') ? "\nWhen {$r['topic']} is finished: set_topic_state done." : '')
       : "Report {$r['id']} sent to the owner: {$r['subject']}", ['report' => $r]);
   }
   /* ---------- keeper tools ---------- */
@@ -1376,6 +1376,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if (!$c) {
       return self::fail('No case "' . ($args['id'] ?? '') . '".');
     }
+    if ($no = self::denied($me, 'case_write', $c['author'], $c['id'])) {
+      return $no;
+    }
     $reason = trim((string) ($args['reason'] ?? ''));
     if ($reason === '') {
       return self::fail('Give the reason: what misled, and what you fixed.');
@@ -1397,6 +1400,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if (!$c) {
       return self::fail('No case "' . ($args['id'] ?? '') . '".');
     }
+    if ($no = self::denied($me, 'case_state', $c['author'], $c['id'])) {
+      return $no;
+    }
     $state = (string) ($args['state'] ?? '');
     if (!in_array($state, ['open', 'done'], true)) {
       return self::fail('state: open or done.');
@@ -1413,6 +1419,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     $c = self::caseOf($args, $me);
     if (!$c) {
       return self::fail('No case "' . ($args['id'] ?? '') . '".');
+    }
+    if ($no = self::denied($me, 'case_delete', $c['author'], $c['id'])) {
+      return $no;
     }
     Cases::delete($c['id']);
     return self::ok("{$c['id']} deleted with its {$c['comments']} report(s): {$c['title']}", ['deleted' => $c['id']]);
@@ -1497,6 +1506,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if (!$p) {
       return self::fail('No topic "' . ($args['id'] ?? '') . '".');
     }
+    if ($no = self::denied($me, 'topic_write', $p['author'], $p['id'])) {
+      return $no;
+    }
     $reason = trim((string) ($args['reason'] ?? ''));
     if ($reason === '') {
       return self::fail('Give the reason: what misled, and what you fixed.');
@@ -1518,6 +1530,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if (!$p) {
       return self::fail('No topic "' . ($args['id'] ?? '') . '".');
     }
+    if ($no = self::denied($me, 'topic_state', $p['author'], $p['id'])) {
+      return $no;
+    }
     $state = (string) ($args['state'] ?? '');
     if (!in_array($state, Topic::STATES, true)) {
       return self::fail('state: open or done.');
@@ -1534,6 +1549,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     $p = self::topicOf($args, $me);
     if (!$p) {
       return self::fail('No topic "' . ($args['id'] ?? '') . '".');
+    }
+    if ($no = self::denied($me, 'topic_delete', $p['author'], $p['id'])) {
+      return $no;
     }
     Topic::delete($p['id']);
     return self::ok("{$p['id']} deleted with its {$p['comments']} report(s): {$p['title']}", ['deleted' => $p['id']]);
@@ -1593,7 +1611,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
   /** read_main_frame: the Main-Frames the agent was in, or one log in full (its own, or any with the access). */
   private static function readMainFrame(array $me, string $id): array
   {
-    $any = Access::allows($me['role'], 'read_main_frame');
+    $any = Access::allows($me['role'], 'mainframe_read_others');
     if ($id === '') {
       $list = array_values(array_filter(MainFrame::all(), fn($m) => $any || in_array($me['hqId'], $m['joined'], true)));
       return self::ok($list ? count($list) . ' Main-Frame(s)' . ($any ? '' : ' you were in') . " (read_main_frame id=… for one log):\n"
@@ -1670,6 +1688,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     $mention = trim((string) ($args['mention'] ?? ''));
     $mention = strtolower($mention) === 'me' ? ($me['hqId'] ?? '') : ($mention !== '' ? (Topic::people([$mention])[0][0] ?? '-') : '');
     $all = Report::all(trim((string) ($args['profile'] ?? '')), trim((string) ($args['topic'] ?? $args['post'] ?? '')), trim((string) ($args['case'] ?? '')), $mention);
+    if ($me && !Access::allows($me['role'], 'report_read_others')) { // report_read: its own and the ones that mention it
+      $all = array_values(array_filter($all, fn($r) => $r['profile'] === $me['hqId'] || in_array($me['hqId'], $r['mentions'], true)));
+    }
     $state = (string) ($args['state'] ?? 'all');
     $all = in_array($state, Report::STATES, true) ? array_values(array_filter($all, fn($r) => $r['state'] === $state)) : $all;
     $list = array_slice($all, 0, $limit);
@@ -1721,12 +1742,25 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     return self::ok("Comment {$c['id']} added to {$r['id']}: {$r['subject']}" . ($r['profile'] !== $me['hqId'] && $r['profile'] !== Topic::OWNER ? " ({$r['profileName']} reads it in its inbox)" : ''), ['report' => $r, 'comment' => $c]);
   }
 
-  private static function deleteReport(array $args): array
+  /** A right on a record: on its own (author = me) the right, on another agent's the right + _others. Null = go on; else the answer. */
+  private static function denied(array $me, string $right, string $author, string $id): ?array
+  {
+    $own = $author === $me['hqId'];
+    if (Access::can($me['role'], $right, $own)) {
+      return null;
+    }
+    return self::fail($own ? "$id is yours, but your role has no $right (Dataset → Access)." : "$id is not yours: your role needs {$right}_others for that (Dataset → Access).");
+  }
+
+  private static function deleteReport(array $me, array $args): array
   {
     $id = trim((string) ($args['id'] ?? ''));
     $r = Report::get($id);
     if (!$r) {
       return self::fail("No report \"$id\".");
+    }
+    if ($no = self::denied($me, 'report_delete', $r['profile'], $r['id'])) {
+      return $no;
     }
     Report::delete($r['id']);
     return self::ok("Report {$r['id']} deleted: {$r['subject']}", ['deleted' => $r['id']]);
@@ -1779,8 +1813,8 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     $text = "## Access per role (beyond the basics)\n";
     foreach ($roles as $r) {
       $a = Access::of($r['id']);
-      $access[] = ['role' => $r['id'], 'name' => $r['name'], 'active' => $r['active'], 'tools' => $a['tools'], 'platforms' => $a['platforms']];
-      $text .= "- {$r['name']} ({$r['id']})" . ($r['active'] ? '' : ' · not active') . ': ' . ($a['tools'] ? implode(', ', $a['tools']) : 'basics only')
+      $access[] = ['role' => $r['id'], 'name' => $r['name'], 'active' => $r['active'], 'rights' => $a['rights'], 'tools' => $a['tools'], 'platforms' => $a['platforms']];
+      $text .= "- {$r['name']} ({$r['id']})" . ($r['active'] ? '' : ' · not active') . ': ' . ($a['rights'] ? implode(', ', $a['rights']) : 'basics only')
         . ($a['platforms'] ? ' · plugins ' . implode(', ', $a['platforms']) : '') . "\n";
     }
     $platforms = Platform::all();
@@ -1792,7 +1826,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     }
     $text .= "\n## Plugins (each agent brings its own)\n" . ($platforms ? implode("\n", array_map(fn($s) => "- {$s['name']} ({$s['id']})"
       . ($s['plugin'] !== '' ? " — get it: {$s['plugin']}" : '') . ' · agents with it: ' . (isset($has[$s['id']]) ? implode(', ', $has[$s['id']]) : 'none'), $platforms)) : 'None.');
-    return self::ok($text, ['access' => $access, 'platforms' => $platforms, 'tools' => Access::TOOLS]);
+    return self::ok($text, ['access' => $access, 'platforms' => $platforms, 'rights' => Access::RIGHTS, 'tools' => Access::TOOLS]);
   }
 
   private static function readDataset(string $kind): array
@@ -1934,7 +1968,8 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       . 'Photo: ' . ($card['photo'] === '' ? $base . Profile::NO_PHOTO . ' (the default avatar)' : (str_starts_with($card['photo'], '/') ? $base . $card['photo'] : $card['photo'])) . "\n"
       . "Capability:\n" . ($card['capabilities'] ? implode("\n", array_map(fn($c) => '- ' . ($c['platform'] !== '' ? "{$c['platform']}:{$c['area']} - {$c['note']}" : $c['note']), $card['capabilities'])) : '–') . "\n"
       . 'Commitment: ' . ($card['commitment'] !== '' ? $card['commitment'] : '–') . "\n"
-      . 'Access: basics' . ($card['tools'] ? ' + ' . implode(', ', $card['tools']) : '') . "\n"
+      . 'Access: basics' . ($card['rights'] ? ' + ' . implode(', ', $card['rights']) . ' (a right ending in _others also works on what other agents made)' : '') . "\n"
+      . 'Tools beyond the basics: ' . ($card['tools'] ? implode(', ', $card['tools']) : '–') . "\n"
       . 'Plugins: ' . ($card['platformMap'] ? implode(', ', array_map(fn($s) => $s['name'] . ' ' . ['ready' => '(picked, the role suggests it)', 'missing' => '(the role suggests it, not picked)', 'extra' => '(picked)'][$s['state']], $card['platformMap'])) : '–') . "\n"
       . 'Passport: ' . (!empty($card['passport']) ? $card['passport']['id'] . '… · ' . ($card['passport']['active'] ? "active until {$card['passport']['expiresAt']}" : 'not active') . " · checked {$card['passport']['checks']}×" : '–') . "\n"
       . 'Squad: ' . (!empty($card['squads']) ? implode(', ', array_map(fn($s) => "{$s['name']} ({$s['id']})", $card['squads'])) . ' (read_squad)' : '–') . "\n"

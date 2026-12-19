@@ -411,7 +411,7 @@ Exura::module('DELETE', 'api/label', function () {
 /*
  * A C C E S S  —  what each role may use: tools (Access::TOOLS), and the platforms it needs
  */
-Exura::module('GET', 'api/access', fn() => ['data' => ['list' => Access::all(), 'tools' => Access::TOOLS, 'groups' => Access::GROUPS]]);
+Exura::module('GET', 'api/access', fn() => ['data' => ['list' => Access::all(), 'rights' => Access::RIGHTS, 'tools' => Access::TOOLS, 'groups' => Access::GROUPS]]);
 
 Exura::module(['POST', 'PUT'], 'api/access', function () {
   [$a, $errors] = Access::save(Exura::method());

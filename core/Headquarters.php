@@ -9,7 +9,7 @@ namespace Headquarters;
  */
 class Headquarters
 {
-  public const VERSION = '1.3.2';
+  public const VERSION = '1.4.0';
 
   public const NAME = 'headquarters';
 

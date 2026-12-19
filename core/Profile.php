@@ -908,7 +908,7 @@ class Profile
       'roleName' => $role['name'] ?? $p['role'], 'roleTitle' => $role['role'] ?? '', 'roleActive' => (bool) ($role['active'] ?? false),
       'instructions' => $role['instructions'] ?? '', 'skills' => $role['skills'] ?? [], 'roleDescription' => $role['description'] ?? '',
       'capabilities' => self::capabilities($p['capability']), 'needs' => $access['platforms'],
-      'tools' => $access['tools'], 'platformMap' => Platform::map($access['platforms'], $p['platforms']),
+      'rights' => $access['rights'], 'tools' => $access['tools'], 'platformMap' => Platform::map($access['platforms'], $p['platforms']),
       'squads' => Squad::of($p['hqId']), // [{id, name}]
       'faction' => self::faction($p),
       'passport' => Passport::of($p['hqId']), // the latest, without its code

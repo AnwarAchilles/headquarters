@@ -48,7 +48,7 @@ class Workflow
   /** Every tool a step may name. */
   public static function tools(): array
   {
-    return array_values(array_unique(array_merge(self::BASIC, array_filter(array_keys(Access::TOOLS), fn($t) => !str_ends_with($t, '_others'))))); // desk_*_others: a right, not a tool
+    return array_values(array_unique(array_merge(self::BASIC, ['read_main_frame'], array_keys(Access::TOOLS)))); // MCP tools, never rights
   }
 
   private static function normalize(array $w): array
@@ -148,7 +148,7 @@ class Workflow
         continue;
       }
       foreach (in_array($s['tool'], self::BASIC, true) ? [] : $w['roles'] as $r) {
-        if (!Access::allows($r, $s['tool'])) {
+        if (!Access::tool($r, $s['tool'])) {
           $errors[] = 'Step ' . ($n + 1) . ': ' . (Role::get($r)['name'] ?? $r) . " has no access to {$s['tool']} (Dataset → Access).";
         }
       }

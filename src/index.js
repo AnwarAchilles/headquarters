@@ -3242,22 +3242,23 @@ const Labels = {
 
 
 /* ============================================================
- * ACCESSES — what each role may use: its HQ tools (GET/POST/DELETE api/access); its plugins are on the Role
+ * ACCESSES — what each role may use: its rights, subject first (topic_read, case_state; _others = on what another agent made)
+ *            (GET/POST/DELETE api/access); its plugins are on the Role
  * ============================================================ */
 
 const Accesses = {
   list: [],
-  tools: {},
+  rights: {},
   groups: {},
-  STRONG: ['edit_profile', 'block_profile', 'delete_profile', 'revise_topic', 'set_topic_state', 'delete_topic', 'revise_case', 'set_case_state', 'delete_case', 'delete_report'], // they change, judge or remove what others made
+  strong: (r) => r.endsWith('_others'), // they reach what other agents made
 
   async load() {
     try {
       const [d, platforms] = await Promise.all([UI.api('access'), UI.api('platforms')]);
       PlatformBadge.set(platforms);
       this.list = d.list;
-      this.tools = d.tools;
-      this.groups = d.groups || { Tools: d.tools };
+      this.rights = d.rights || {};
+      this.groups = d.groups || {};
       this.paint();
     } catch (err) {
       document.getElementById('access').innerHTML = `<div class="hq-empty"><b>Could not load</b>${UI.esc(err.message)}</div>`;
@@ -3265,10 +3266,10 @@ const Accesses = {
   },
 
   paint() {
-    document.getElementById('access').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Role</th><th>Tools</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((a) => `
+    document.getElementById('access').innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Role</th><th>Rights</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((a) => `
       <tr data-id="${UI.esc(a.role)}">
         <td><b>${UI.esc(a.roleName)}</b>${a.roleExists ? '' : '<small>role deleted</small>'}<small>${UI.esc(a.note)}</small></td>
-        <td><div class="hq-tags">${a.tools.map((t) => `<span class="hq-chip${this.STRONG.includes(t) ? ' warn' : ''}">${UI.esc(t)}</span>`).join('') || '<span class="hq-muted">basics only</span>'}</div></td>
+        <td><div class="hq-tags">${a.rights.map((t) => `<span class="hq-chip${this.strong(t) ? ' warn' : ''}">${UI.esc(t)}</span>`).join('') || '<span class="hq-muted">basics only</span>'}</div></td>
         <td>${UI.when(a.updatedAt)}</td>
         <td class="hq-actions">
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
@@ -3289,16 +3290,22 @@ const Accesses = {
     f.role.disabled = !!a;
     if (a) form.dataset.role = a.role;
     f.note.value = a ? a.note : '';
-    const box = (name, value, label, hint, checked) => `<label class="hq-check"><input type="checkbox" name="${name}" value="${UI.esc(value)}" ${checked ? 'checked' : ''}> <span><b>${UI.esc(label)}</b>${hint ? ' <span class="hq-muted">' + UI.esc(hint) + '</span>' : ''}</span></label>`;
-    // the tools in their groups; the box by a group's name ticks the whole group
+    // each subject a table: one row per action, the columns Own (its own things) and Others (what other agents made)
+    const has = (r) => a && a.rights.includes(r);
+    const cell = (r) => this.rights[r] ? `<label class="hq-check" title="${UI.esc(this.rights[r])}"><input type="checkbox" name="rights" value="${UI.esc(r)}" ${has(r) ? 'checked' : ''}> <code>${UI.esc(r)}</code></label>` : '<span class="hq-muted">—</span>';
     const tools = document.getElementById('access-tools');
-    tools.innerHTML = Object.entries(this.groups).map(([group, list]) => `
-      <div class="hq-check-group" data-group="${UI.esc(group)}">
+    tools.innerHTML = Object.entries(this.groups).map(([group, list]) => {
+      const actions = [...new Set(Object.keys(list).map((r) => r.replace(/_others$/, '')))];
+      return `
+      <div class="hq-check-group hq-rights" data-group="${UI.esc(group)}">
         <label class="hq-check hq-check-head"><input type="checkbox" data-all> <span>${UI.esc(group)}</span></label>
-        ${Object.entries(list).map(([t, hint]) => box('tools', t, t, hint + (this.STRONG.includes(t) ? ' · changes what others made' : ''), a && a.tools.includes(t))).join('')}
-      </div>`).join('');
+        <table class="hq-rights-table"><thead><tr><th>Action</th><th>Own</th><th>Others</th></tr></thead><tbody>
+        ${actions.map((x) => `<tr><td><b>${UI.esc(x.replace(/_/g, ' '))}</b></td><td>${cell(x)}</td><td>${cell(x + '_others')}</td></tr>`).join('')}
+        </tbody></table>
+      </div>`;
+    }).join('');
     const sync = (g) => {
-      const all = [...g.querySelectorAll('input[name="tools"]')];
+      const all = [...g.querySelectorAll('input[name="rights"]')];
       const head = g.querySelector('[data-all]');
       head.checked = all.every((x) => x.checked);
       head.indeterminate = !head.checked && all.some((x) => x.checked);
@@ -3306,7 +3313,7 @@ const Accesses = {
     tools.querySelectorAll('.hq-check-group').forEach((g) => {
       sync(g);
       g.addEventListener('change', (e) => {
-        if (e.target.matches('[data-all]')) g.querySelectorAll('input[name="tools"]').forEach((x) => { x.checked = e.target.checked; });
+        if (e.target.matches('[data-all]')) g.querySelectorAll('input[name="rights"]').forEach((x) => { x.checked = e.target.checked; });
         sync(g);
       });
     });
@@ -3324,7 +3331,7 @@ const Accesses = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      await UI.api('access', { role: form.elements.role.value || form.dataset.role, tools: picked('tools'), note: form.elements.note.value });
+      await UI.api('access', { role: form.elements.role.value || form.dataset.role, rights: picked('rights'), note: form.elements.note.value });
       UI.close('modal-access');
       UI.toast('Access saved');
       await this.load();
