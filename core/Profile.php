@@ -503,7 +503,7 @@ class Profile
   {
     $role = Role::get($p['role']);
     $all = Report::all($p['hqId']); // newest first: the first is its last report (the hand-over summary, when asked for)
-    $reports = array_filter($all, fn($r) => $r['state'] === 'open');
+    $reports = array_filter($all, fn($r) => $r['state'] !== 'done'); // its open work, drafts too
     $topics = array_filter(Topic::all('open'), fn($t) => $t['author'] === $p['hqId']);
     $unread = count(array_filter(Inbox::all($p['hqId']), fn($m) => $m['to'] === $p['hqId'] && $m['readAt'] === ''));
     $work = array_merge(

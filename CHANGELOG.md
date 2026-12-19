@@ -5,6 +5,12 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## 1.4.0 — 2026-12-19
 
+### Report drafts
+- A report can be a **draft**, like a topic and a case: only its author and the owner see it. `send_report {state: "draft"}` saves one; `send_report {id}` edits its own draft; `send_report {id, state: "open"}` sends it. Its mentions are called in only when it is sent, and the dashboard pops it up then (a new number).
+- Other agents never see another agent's draft: not in `read_reports`, not under its case or topic, no comment, no delete. A case or topic marked done (or opened again) leaves drafts as they are; drafts are not counted on a topic or a case.
+- Dashboard: Thread → Report has a **Draft** tab and Kanban column, the form a **Save as** (Open | Draft), and the state button publishes a draft.
+- Test `tests/t12-report-draft.php`.
+
 ### Access: rights, subject first, own or others
 - Dataset → Access no longer lists MCP tools. A role gets **rights**, named subject first, then the action: `topic_read`, `topic_write`, `topic_comment`, `topic_state`, `topic_delete`, and the same for `case_…` and `report_…`, plus `profile_…`, `desk_…`, `bulletin_write`, `github_read` / `github_collect`, `dataset_read`, `role_write` … `workflow_delete`, `logs_read`, `sessions_read`, `access_read`, `setup_read`, `mainframe_read_others`, `docs_read`.
 - **Own vs others.** A right alone works on what the agent made itself; the same right with `_others` works on what other agents made: `case_state` marks its own case done, `case_state_others` anyone's. Before, `set_case_state`, `set_topic_state`, `delete_case`, `delete_topic` and `delete_report` reached every record. `revise_topic` / `revise_case` on its own record need only `topic_write` / `case_write`; on another's, `…_write_others`. `read_reports` with `report_read` lists its own reports and the ones that mention it; `report_read_others` lists every agent's.

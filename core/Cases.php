@@ -89,7 +89,7 @@ class Cases
     $names = array_map(fn($p) => $p['name'], $profiles);
     $comments = [];
     foreach (Report::all() as $r) {
-      if ($r['case'] !== '') {
+      if ($r['case'] !== '' && $r['state'] !== 'draft') {
         $comments[$r['case']][] = $r['createdAt'];
       }
     }

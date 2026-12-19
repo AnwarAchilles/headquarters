@@ -209,8 +209,10 @@ class Tools
       self::tool('send_report', 'Send a report',
         'Report to the owner of HQ as yourself: a subject and the description (what you did, found, or need; Markdown shows formatted). '
           . 'With case (a case id) it is your part in that case (Topic → Case → Report; it is on the case\'s topic too; the subject may be left out). '
-          . 'mentions call agents in: they are asked to read it. It shows on the dashboard (Thread → Report, and under the case). Only when your role has that access.',
+          . 'mentions call agents in: they are asked to read it (a draft calls no one until it is sent). state draft keeps it as a draft: only you and the owner see it. It shows on the dashboard (Thread → Report, and under the case). Only when your role has that access.',
         ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'Your own draft (RP-…): edit it, or send it with state open; empty = a new report'],
+          'state' => ['type' => 'string', 'enum' => ['draft', 'open'], 'description' => 'open (default: send it now) or draft (still being written: only you and the owner see it, until you send it with id + state open)'],
           'case' => ['type' => 'string', 'description' => 'Report on this case (e.g. "CS-7K2M9P"); empty = a report to the owner'],
           'topic' => ['type' => 'string', 'description' => 'Older: report straight on a topic (a case is the way now)'],
           'mentions' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Agents to call in (HQ ids or full names): they are asked to read it'],
@@ -218,7 +220,7 @@ class Tools
           'description' => ['type' => 'string', 'description' => 'The report itself, Markdown welcome (headings, lists, tables)'],
           'message' => ['type' => 'string', 'description' => 'The old name of description, still taken'],
           'hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents'],
-        ], 'required' => ['description']], false),
+        ]], false),
 
       self::tool('read_case', 'Read the cases',
         'The cases of HQ: the layer between a topic and its reports (Topic → Case → Report). A case is opened on a topic, revised '
@@ -1192,13 +1194,36 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if ($k !== '' && ($c = Cases::get($k)) && $c['state'] === 'draft') {
       return self::fail($c['author'] === $me['hqId'] ? "{$c['id']} is still your draft: set_case_state open first." : "No case \"$k\".");
     }
-    $in = ['profile' => $me['hqId'], 'case' => $k, 'topic' => (string) ($args['topic'] ?? $args['post'] ?? ''), 'subject' => (string) ($args['subject'] ?? ''), 'description' => (string) ($args['description'] ?? $args['message'] ?? '')];
+    $id = trim((string) ($args['id'] ?? ''));
+    $state = (string) ($args['state'] ?? '');
+    if ($state !== '' && !in_array($state, ['draft', 'open'], true)) {
+      return self::fail('state: draft (only you and the owner see it) or open (send it).');
+    }
+    if ($id !== '') {
+      // its own draft: edit it, or send it (state open)
+      $old = Report::get($id);
+      if (!$old || !Report::visible($old, $me['hqId'])) {
+        return self::fail("No report \"$id\".");
+      }
+      if ($old['profile'] !== $me['hqId'] || $old['state'] !== 'draft') {
+        return self::fail("{$old['id']} is " . ($old['profile'] !== $me['hqId'] ? 'not yours' : 'sent already') . ': only your own draft is edited with send_report id (a sent report takes comments: comment_report).');
+      }
+      $in = ['id' => $old['id']] + array_filter(['case' => $k, 'topic' => $t, 'subject' => (string) ($args['subject'] ?? ''), 'description' => (string) ($args['description'] ?? $args['message'] ?? '')], fn($v) => $v !== '');
+    } else {
+      $in = ['profile' => $me['hqId'], 'case' => $k, 'topic' => $t, 'subject' => (string) ($args['subject'] ?? ''), 'description' => (string) ($args['description'] ?? $args['message'] ?? '')];
+    }
     if (isset($args['mentions'])) {
       $in['mentions'] = $args['mentions'];
+    }
+    if ($state !== '') {
+      $in['state'] = $state;
     }
     [$r, $errors] = Report::save($in);
     if ($errors) {
       return self::fail(implode(' ', $errors));
+    }
+    if ($r['state'] === 'draft') {
+      return self::ok("Draft {$r['id']} saved: {$r['subject']}\nOnly you and the owner see it. Edit it with send_report id={$r['id']}; send it with send_report id={$r['id']} state=open.", ['report' => $r]);
     }
     if ($r['case'] !== '') {
       return self::ok("Report {$r['id']} added to case {$r['case']} (topic {$r['topic']}): {$r['subject']}" . (Access::tool($me['role'], 'set_case_state') ? "\nWhen {$r['case']} is finished: set_case_state done." : ''), ['report' => $r]);
@@ -1314,7 +1339,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       return self::fail("No case \"$id\".");
     }
     Cases::seen($c['id'], $me['hqId']);
-    $thread = array_reverse(Report::all('', '', $c['id']));
+    $thread = array_values(array_filter(array_reverse(Report::all('', '', $c['id'])), fn($r) => Report::visible($r, $me['hqId'])));
     foreach ($thread as $r) {
       Report::seen($r['id'], $me['hqId']);
     }
@@ -1435,7 +1460,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       return self::fail("No topic \"$id\".");
     }
     Topic::seen($p['id'], $me['hqId']);
-    $thread = array_reverse(Report::all('', $p['id']));
+    $thread = array_values(array_filter(array_reverse(Report::all('', $p['id'])), fn($r) => Report::visible($r, $me['hqId'])));
     $text = "# {$p['id']} {$p['title']}\n"
       . 'State: ' . strtoupper($p['state']) . ($p['labels'] ? ' · labels: ' . implode(', ', $p['labels']) : '') . " · by {$p['authorName']}" . ($p['author'] !== Topic::OWNER ? " ({$p['author']})" : '')
       . " · created {$p['createdAt']}\n"
@@ -1688,6 +1713,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     $mention = trim((string) ($args['mention'] ?? ''));
     $mention = strtolower($mention) === 'me' ? ($me['hqId'] ?? '') : ($mention !== '' ? (Topic::people([$mention])[0][0] ?? '-') : '');
     $all = Report::all(trim((string) ($args['profile'] ?? '')), trim((string) ($args['topic'] ?? $args['post'] ?? '')), trim((string) ($args['case'] ?? '')), $mention);
+    $all = $me ? array_values(array_filter($all, fn($r) => Report::visible($r, $me['hqId']))) : $all; // another agent's draft is not there
     if ($me && !Access::allows($me['role'], 'report_read_others')) { // report_read: its own and the ones that mention it
       $all = array_values(array_filter($all, fn($r) => $r['profile'] === $me['hqId'] || in_array($me['hqId'], $r['mentions'], true)));
     }
@@ -1735,6 +1761,9 @@ HQ reminds you in its answers when a required step is not done yet." : '';
 
   private static function commentReport(array $me, array $args): array
   {
+    if (($x = Report::get((string) ($args['id'] ?? ''))) && !Report::visible($x, $me['hqId'])) {
+      return self::fail('Report not found. read_reports lists them.');
+    }
     [$r, $c, $errors] = Report::comment((string) ($args['id'] ?? ''), $me['hqId'], (string) ($args['text'] ?? ''));
     if ($errors) {
       return self::fail(implode(' ', $errors) . ($errors === ['Report not found.'] ? ' read_reports lists them.' : ''));
@@ -1756,7 +1785,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
   {
     $id = trim((string) ($args['id'] ?? ''));
     $r = Report::get($id);
-    if (!$r) {
+    if (!$r || !Report::visible($r, $me['hqId'])) {
       return self::fail("No report \"$id\".");
     }
     if ($no = self::denied($me, 'report_delete', $r['profile'], $r['id'])) {

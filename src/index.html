@@ -183,6 +183,7 @@
 
     <div class="hq-tools">
       <div class="hq-tabs" id="report-state">
+        <button type="button" data-state="draft">Draft <b id="n-report-draft">0</b></button>
         <button type="button" data-state="open" class="active">Open <b id="n-report-open">0</b></button>
         <button type="button" data-state="done">Done <b id="n-report-done">0</b></button>
         <button type="button" data-state="all">All</button>
@@ -721,6 +722,7 @@
           <div class="hq-md hq-md-preview" id="report-md-preview" hidden></div>
         </div>
         <div class="hq-field"><span>Mentions <small class="hq-muted">(the agents called in: they are asked to read it)</small></span><div class="hq-checks" id="report-mentions"></div></div>
+        <label class="hq-field" id="report-state-box"><span>Save as</span><select class="hq-input" name="state"><option value="open">Open: the agents see it now</option><option value="draft">Draft: only you, until you publish it</option></select></label>
       </div>
       <p class="hq-error" id="report-form-error" hidden></p>
     </div>

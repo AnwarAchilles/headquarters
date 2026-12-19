@@ -1706,7 +1706,7 @@ const Cases = {
 
 const Reports = {
   list: [],
-  state: 'open', // open | done | all (like the topics)
+  state: 'open', // draft | open | done | all (like the topics)
   kind: '', // '' every report, none = on no topic, any = on a topic
   layout: 'card', // card | table (UI.views; not "view": that is the detail)
   profiles: null,
@@ -1739,7 +1739,7 @@ const Reports = {
   paint() {
     const q = this.q.toLowerCase();
     const base = this.list.filter((r) => (!this.profile || r.profile === this.profile) && (!this.kind || (this.kind === 'case') === !!r.case) && (!q || [r.id, r.subject, r.description, r.profileName, r.profile, r.topic, r.case].join(' ').toLowerCase().includes(q)));
-    ['open', 'done'].forEach((s) => { document.getElementById('n-report-' + s).textContent = base.filter((r) => r.state === s).length; });
+    ['draft', 'open', 'done'].forEach((s) => { document.getElementById('n-report-' + s).textContent = base.filter((r) => r.state === s).length; });
     const rows = base.filter((r) => this.state === 'all' || r.state === this.state);
     document.getElementById('report-count').textContent = `${rows.length} of ${this.list.length}`;
     document.getElementById('nav-reports').textContent = this.list.length || '';
@@ -1750,13 +1750,15 @@ const Reports = {
       const on = (r) => r.case
         ? `<a href="#" class="hq-chip info hq-topic-link" data-case="${UI.esc(r.case)}" title="A report on this case"><i class="bx bx-briefcase"></i> ${UI.esc(r.case)}</a>`
         : r.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-bubble-dots"></i> ${UI.esc(r.topic)}</a>` : '';
-      document.getElementById('reports').innerHTML = Kanban.board([['open', 'Open', 'info'], ['done', 'Done', 'ok']], base, (r) => Kanban.card(r, {
+      document.getElementById('reports').innerHTML = Kanban.board([['draft', 'Draft', 'warn'], ['open', 'Open', 'info'], ['done', 'Done', 'ok']], base, (r) => Kanban.card(r, {
         title: r.subject, by: r.profile, name: r.profileName, photo: r.photo, extra: on(r),
         count: (r.comments || []).length ? `<small title="Comments"><i class="bx bx-message"></i> ${r.comments.length}</small>` : '',
       }), 'No reports');
       return;
     }
-    const close = (r) => `<button type="button" class="hq-icon-btn" data-act="state" title="${r.state === 'done' ? 'Open it again' : 'Mark done'}"><i class="bx ${r.state === 'done' ? 'bx-undo' : 'bx-check-circle'}"></i></button>`;
+    // the next state: draft → open (publish), open → done, done → open again
+    const next = (r) => ({ draft: ['Publish', 'bx-send'], done: ['Open it again', 'bx-undo'] }[r.state] || ['Mark done', 'bx-check-circle']);
+    const close = (r) => `<button type="button" class="hq-icon-btn" data-act="state" title="${next(r)[0]}"><i class="bx ${next(r)[1]}"></i></button>`;
     const buttons = (r) => `
           <button type="button" class="hq-icon-btn" data-act="read" title="Read"><i class="bx bx-book-open"></i></button>
           ${close(r)}
@@ -1770,7 +1772,7 @@ const Reports = {
           <article class="hq-pcard hq-rcard hq-rcard-still">
             <button type="button" class="hq-rcard-art" data-card="${UI.esc(r.profile)}" title="${UI.esc(r.profileName || r.profile)}"><img src="${UI.esc(Photo.src(r.photo || Profiles.NOPHOTO))}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>
             <div flex="a:start j:between" class="hq-rcard-top">
-              <div class="hq-rcard-meta"><div class="hq-rcard-id"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.state === 'done' ? Topics.chip('done') : ''}</div></div>
+              <div class="hq-rcard-meta"><div class="hq-rcard-id"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.state !== 'open' ? Topics.chip(r.state) : ''}</div></div>
             </div>
             <b class="hq-rcard-subject">${UI.esc(r.subject)}</b>
             <small class="hq-muted hq-rcard-when">${UI.when(r.createdAt)}</small>
@@ -1784,7 +1786,7 @@ const Reports = {
       <tr data-id="${UI.esc(r.id)}">
         <td><div class="hq-who">${Profiles.avatar(r)}<div><a href="#" data-card="${UI.esc(r.profile)}"><b>${UI.esc(r.profileName || 'Unknown profile')}</b></a><small><code>${UI.esc(r.profile)}</code></small></div></div></td>
         <td><a href="#" data-act="read"><b>${UI.esc(r.subject)}</b></a><small class="hq-clip"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.case ? ` · on <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''} · ${UI.esc(r.description)}</small></td>
-        <td>${UI.when(r.createdAt)}${r.state === 'done' ? ' ' + Topics.chip('done') : ''}</td>
+        <td>${UI.when(r.createdAt)}${r.state !== 'open' ? ' ' + Topics.chip(r.state) : ''}</td>
         <td class="hq-actions">
           ${close(r)}
           <button type="button" class="hq-icon-btn" data-act="edit" title="Edit"><i class="bx bx-edit"></i></button>
@@ -1805,6 +1807,7 @@ const Reports = {
     f.id.value = r ? r.id : '';
     document.getElementById('report-form-from').innerHTML = r && r.profile !== 'OWNER' ? `${UI.esc(r.profileName || r.profile)} <code>${UI.esc(r.profile)}</code> (you edit an agent's report; it stays theirs)` : 'HQ (you). Agents send their own with <code>send_report</code>.';
     f.case.value = r ? r.case || '' : '';
+    document.getElementById('report-state-box').hidden = !!r; // a new one: open or draft; an existing one moves with its state button
     f.topic.value = r ? r.topic : ''; // an old report straight on a topic keeps it
     f.subject.value = r ? r.subject : '';
     f.description.value = r ? r.description : '';
@@ -1905,7 +1908,7 @@ const Reports = {
     UI.busy(button, true);
     try {
       const mentions = [...document.querySelectorAll('#report-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const r = await UI.api('report', { id: f.id.value, case: f.case.value, topic: f.case.value ? '' : f.topic.value, mentions, subject: f.subject.value, description: f.description.value });
+      const r = await UI.api('report', { id: f.id.value, case: f.case.value, topic: f.case.value ? '' : f.topic.value, mentions, subject: f.subject.value, description: f.description.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-report');
       UI.toast(`Report ${r.id} saved`);
       await this.load();
@@ -1986,7 +1989,7 @@ const Reports = {
       if (!r) return;
       if (b.dataset.act === 'read') return this.view(r);
       if (b.dataset.act === 'state') {
-        const state = r.state === 'done' ? 'open' : 'done';
+        const state = r.state === 'open' ? 'done' : 'open'; // draft → open (publish), open → done, done → open
         try { await UI.api('report', { id: r.id, state }); UI.toast(`${r.id}: ${state}`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
         return;
       }

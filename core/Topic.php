@@ -120,7 +120,7 @@ class Topic
     $names = array_map(fn($p) => $p['name'], $profiles);
     $comments = [];
     foreach (Report::all() as $r) {
-      if ($r['topic'] !== '') {
+      if ($r['topic'] !== '' && $r['state'] !== 'draft') {
         $comments[$r['topic']][] = $r['createdAt'];
       }
     }

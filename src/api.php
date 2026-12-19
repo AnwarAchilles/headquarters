@@ -570,7 +570,7 @@ Exura::module('GET', 'api/reports', fn() => ['data' => Report::all((string) ($_G
 // Without since (a new tab) only the latest number comes back, so old reports do not pop up.
 Exura::module('GET', 'api/reports/new', function () {
   $since = (string) ($_GET['since'] ?? '');
-  $reports = Report::all();
+  $reports = array_values(array_filter(Report::all(), fn($r) => $r['state'] !== 'draft')); // a draft pops up when it is published
   $latest = max(array_merge([0], array_column($reports, 'number')));
   if (!ctype_digit($since)) return ['data' => ['latest' => $latest, 'reports' => []]];
   $new = array_reverse(array_filter($reports, fn($r) => $r['number'] > (int) $since)); // oldest first

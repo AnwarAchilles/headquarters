@@ -20,7 +20,8 @@ namespace Headquarters;
  */
 class Report
 {
-  public const STATES = ['open', 'done'];
+  /** draft (being written: only its author and the owner see it) → open → done, like a topic and a case. */
+  public const STATES = ['draft', 'open', 'done'];
 
   private static function file(): string
   {
@@ -80,7 +81,7 @@ class Report
       'readBy' => array_filter((array) ($r['readBy'] ?? []), 'is_string'),
       'subject' => Headquarters::cut(trim((string) ($r['subject'] ?? '')), 200),
       'description' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($r['description'] ?? $r['message'] ?? ''))), 10000),
-      'state' => in_array($r['state'] ?? 'open', ['done', 'closed'], true) ? 'done' : 'open',
+      'state' => in_array($r['state'] ?? 'open', ['done', 'closed'], true) ? 'done' : (($r['state'] ?? '') === 'draft' ? 'draft' : 'open'),
       'comments' => array_values(array_map(fn($c) => [
         'id' => (string) ($c['id'] ?? ''), 'by' => strtoupper((string) ($c['by'] ?? '')),
         'text' => (string) ($c['text'] ?? ''), 'createdAt' => (string) ($c['createdAt'] ?? ''),
@@ -182,6 +183,12 @@ class Report
     return $list;
   }
 
+  /** Another agent sees a report unless it is a draft: a draft only its author (and the owner on the dashboard). */
+  public static function visible(array $r, string $hqId): bool
+  {
+    return $r['state'] !== 'draft' || $r['profile'] === $hqId;
+  }
+
   public static function get(string $id): ?array
   {
     $id = strtoupper(trim($id));
@@ -201,7 +208,7 @@ class Report
     $now = date('c');
     foreach ($list as $i => $r) {
       $old = self::normalize($r);
-      if (($case !== '' ? $old['case'] !== Cases::key($case) : $old['topic'] !== $topic) || $old['state'] === 'open') {
+      if (($case !== '' ? $old['case'] !== Cases::key($case) : $old['topic'] !== $topic) || $old['state'] !== 'done') { // open already, or a draft (never touched)
         continue;
       }
       $list[$i] = ['state' => 'open', 'updatedAt' => $now] + $old;
@@ -222,7 +229,7 @@ class Report
     $now = date('c');
     foreach ($list as $i => $r) {
       $old = self::normalize($r);
-      if (($case !== '' ? $old['case'] !== Cases::key($case) : $old['topic'] !== $topic) || $old['state'] === 'done') {
+      if (($case !== '' ? $old['case'] !== Cases::key($case) : $old['topic'] !== $topic) || $old['state'] !== 'open') { // done already, or a draft (never touched)
         continue;
       }
       $list[$i] = ['state' => 'done', 'updatedAt' => $now] + $old;
@@ -311,7 +318,11 @@ class Report
       $r['createdAt'] = $now;
     }
     $r['updatedAt'] = $now;
-    if (!$old || $r['description'] !== $old['description'] || $r['subject'] !== $old['subject'] || $r['mentions'] !== $old['mentions']) {
+    if ($old && $old['state'] === 'draft' && $r['state'] !== 'draft') {
+      // published: a new number, so the dashboard pops it up now
+      $r['number'] = max(array_merge([(int) floor(microtime(true) * 1000)], array_map(fn($x) => (int) ($x['number'] ?? 0) + 1, $list)));
+    }
+    if (!$old || ($old['state'] === 'draft' && $r['state'] !== 'draft') || $r['description'] !== $old['description'] || $r['subject'] !== $old['subject'] || $r['mentions'] !== $old['mentions']) {
       $r['readBy'] = []; // changed: the mentioned agents read it again
     }
     if ($index !== null) {
