@@ -16,6 +16,7 @@ storage/posts.json
 storage/topics.json
 storage/reports.json
 storage/logs.json
+storage/stats.json
 storage/activity.json
 storage/inbox.json
 storage/labels.json
