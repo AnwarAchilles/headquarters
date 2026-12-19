@@ -1105,6 +1105,33 @@ const Board = {
  * (GET api/topics, GET/POST/DELETE api/topic; MCP write_topic, revise_topic, set_topic_state, link_topic, send_report topic)
  * ============================================================ */
 
+/* ============================================================
+ * ASSIGN — the assignees of a topic, a case or a report (optional: who owns the work; mentions only call agents in)
+ * ============================================================ */
+
+const Assign = {
+  chips(p) {
+    return (p.assigneeNames || []).length ? `<div class="hq-tags hq-mentions" title="Assignees"><i class="bx bx-user-check hq-muted"></i>${p.assigneeNames.map((m) => Card.chip(m.id, m.name, m.photo)).join('')}</div>` : '';
+  },
+  list(p) {
+    return (p.assigneeNames || []).length ? `<small class="hq-label">Assignees</small>
+      <ul class="hq-people">${p.assigneeNames.map((m) => `<li>${Card.chip(m.id, m.name, m.photo)}<b>${UI.esc(m.name)}</b><small class="hq-muted">${(p.readBy || {})[m.id] ? 'read it' : 'not read yet'}</small></li>`).join('')}</ul>` : '';
+  },
+  pick(id, on, small = true) {
+    const el = document.getElementById(id);
+    el.innerHTML = Profiles.list.length ? Profiles.list.map((p) => `
+      <button type="button" class="hq-member-pick${on.includes(p.hqId) ? ' on' : ''}" data-hq="${UI.esc(p.hqId)}">${Profiles.avatar(p)}<span><b>${UI.esc(p.name)}</b><small>${UI.esc(p.hqId)}${small && p.roleName ? ' · ' + UI.esc(p.roleName) : ''}</small></span></button>`).join('')
+      : '<small class="hq-muted">No profiles yet.</small>';
+    if (!el.dataset.ready) {
+      el.dataset.ready = '1';
+      el.addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
+    }
+  },
+  read(id) {
+    return [...document.querySelectorAll(`#${id} .hq-member-pick.on`)].map((b) => b.dataset.hq);
+  },
+};
+
 const Topics = {
   list: [],
   state: 'open',
@@ -1114,7 +1141,7 @@ const Topics = {
   layout: 'card',
   reading: null,
   STATES: { draft: ['Draft', 'warn'], open: ['Open', 'info'], done: ['Done', 'ok'] },
-  ACTIONS: { created: 'posted it', revised: 'revised it', edited: 'edited', linked: 'linked it to GitHub', state: 'marked it', labels: 'changed the labels', mentions: 'changed the mentions' },
+  ACTIONS: { created: 'posted it', revised: 'revised it', edited: 'edited', linked: 'linked it to GitHub', state: 'marked it', labels: 'changed the labels', assignees: 'changed the assignees', mentions: 'changed the mentions' },
 
   chip(state) {
     const [name, cls] = this.STATES[state] || this.STATES[['posted', 'closed'].includes(state) ? 'done' : 'open'];
@@ -1171,7 +1198,7 @@ const Topics = {
             </div>
             <b class="hq-rcard-subject">${UI.esc(p.title)}</b>
             ${(p.labels || []).length ? `<div class="hq-tags">${Labels.pills(p.labels)}</div>` : ''}
-            ${this.mentions(p)}
+            ${this.mentions(p)}${Assign.chips(p)}
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(text(p.body)) || '<span class="hq-muted">No text yet.</span>'}</p>
             <div flex="a:middle j:between" class="hq-pcard-foot"><div class="hq-tags">${foot(p)}</div><div class="hq-actions">${buttons(p)}</div></div>
           </article>
@@ -1232,6 +1259,7 @@ const Topics = {
     this.formLabels(p ? p.labels || [] : []);
     if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
     this.formMentions(p ? p.mentions || [] : []);
+    Assign.pick('topic-assignees', p ? p.assignees || [] : []);
     document.getElementById('topic-note-box').hidden = !p;
     document.getElementById('topic-state-box').hidden = !!p;
     f.state.value = 'open';
@@ -1264,7 +1292,7 @@ const Topics = {
     try {
       const labels = [...document.querySelectorAll('#topic-labels .hq-label-pick.on')].map((b) => b.dataset.label);
       const mentions = [...document.querySelectorAll('#topic-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const p = await UI.api('topic', { id: f.id.value, title: f.title.value, body: f.body.value, labels, mentions, note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      const p = await UI.api('topic', { id: f.id.value, title: f.title.value, body: f.body.value, labels, mentions, assignees: Assign.read('topic-assignees'), note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-topic-form');
       UI.toast(`${p.id} saved`);
       await this.load();
@@ -1312,6 +1340,7 @@ const Topics = {
     document.getElementById('topic-view-side').innerHTML = `
       <small class="hq-label">Posted by</small>
       <div class="hq-who">${Card.chip(p.author, p.authorName, p.authorPhoto)}<div><b>${UI.esc(p.authorName)}</b>${p.author !== 'OWNER' ? `<small><code>${UI.esc(p.author)}</code></small>` : ''}</div></div>
+      ${Assign.list(p)}
       ${(p.mentionNames || []).length ? `<small class="hq-label">Mentions</small>
       <ul class="hq-people">${p.mentionNames.map((m) => `<li>${Card.chip(m.id, m.name, m.photo)}<b>${UI.esc(m.name)}</b><small class="hq-muted">${(p.readBy || {})[m.id] ? 'read it' : 'not read yet'}</small></li>`).join('')}</ul>` : ''}
       <small class="hq-label">Participants</small>
@@ -1411,7 +1440,7 @@ const Cases = {
   layout: 'card',
   reading: null,
   STATES: { draft: ['Draft', 'warn'], open: ['Open', 'info'], done: ['Done', 'ok'] },
-  ACTIONS: { created: 'posted it', revised: 'revised it', edited: 'edited', linked: 'linked it to GitHub', state: 'marked it', labels: 'changed the labels', mentions: 'changed the mentions' },
+  ACTIONS: { created: 'posted it', revised: 'revised it', edited: 'edited', linked: 'linked it to GitHub', state: 'marked it', labels: 'changed the labels', assignees: 'changed the assignees', mentions: 'changed the mentions' },
 
   chip(state) {
     const [name, cls] = this.STATES[state] || this.STATES[['posted', 'closed'].includes(state) ? 'done' : 'open'];
@@ -1467,7 +1496,7 @@ const Cases = {
             </div>
             <b class="hq-rcard-subject">${UI.esc(p.title)}</b>
             ${(p.labels || []).length ? `<div class="hq-tags">${Labels.pills(p.labels)}</div>` : ''}
-            ${this.mentions(p)}
+            ${this.mentions(p)}${Assign.chips(p)}
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(text(p.body)) || '<span class="hq-muted">No text yet.</span>'}</p>
             <div flex="a:middle j:between" class="hq-pcard-foot"><div class="hq-tags">${foot(p)}</div><div class="hq-actions">${buttons(p)}</div></div>
           </article>
@@ -1542,6 +1571,7 @@ const Cases = {
     this.formLabels(p ? p.labels || [] : []);
     if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
     this.formMentions(p ? p.mentions || [] : []);
+    Assign.pick('case-assignees', p ? p.assignees || [] : []);
     document.getElementById('case-note-box').hidden = !p;
     document.getElementById('case-state-box').hidden = !!p;
     f.state.value = 'open';
@@ -1574,7 +1604,7 @@ const Cases = {
     try {
       const labels = [...document.querySelectorAll('#case-labels .hq-label-pick.on')].map((b) => b.dataset.label);
       const mentions = [...document.querySelectorAll('#case-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const p = await UI.api('case', { id: f.id.value, ...(f.id.value ? {} : { topic: f.topic.value }), title: f.title.value, body: f.body.value, labels, mentions, note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      const p = await UI.api('case', { id: f.id.value, ...(f.id.value ? {} : { topic: f.topic.value }), title: f.title.value, body: f.body.value, labels, mentions, assignees: Assign.read('case-assignees'), note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-case-form');
       UI.toast(`${p.id} saved`);
       await this.load();
@@ -1617,6 +1647,7 @@ const Cases = {
     document.getElementById('case-view-side').innerHTML = `
       <small class="hq-label">Posted by</small>
       <div class="hq-who">${Card.chip(p.author, p.authorName, p.authorPhoto)}<div><b>${UI.esc(p.authorName)}</b>${p.author !== 'OWNER' ? `<small><code>${UI.esc(p.author)}</code></small>` : ''}</div></div>
+      ${Assign.list(p)}
       ${(p.mentionNames || []).length ? `<small class="hq-label">Mentions</small>
       <ul class="hq-people">${p.mentionNames.map((m) => `<li>${Card.chip(m.id, m.name, m.photo)}<b>${UI.esc(m.name)}</b><small class="hq-muted">${(p.readBy || {})[m.id] ? 'read it' : 'not read yet'}</small></li>`).join('')}</ul>` : ''}
       <small class="hq-label">Participants</small>
@@ -1804,6 +1835,7 @@ const Reports = {
     const cases = await UI.api('cases').catch(() => []);
     f.case.innerHTML = '<option value="">— none: a report to the owner —</option>' + cases.filter((c) => c.state !== 'draft').map((c) => `<option value="${UI.esc(c.id)}">${UI.esc(c.id)} · ${UI.esc(c.title)} (${UI.esc(c.topic)})</option>`).join('');
     if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
+    Assign.pick('report-assignees', r ? r.assignees || [] : [], false);
     document.getElementById('report-mentions').innerHTML = Profiles.list.map((p) => `<button type="button" class="hq-member-pick${r && (r.mentions || []).includes(p.hqId) ? ' on' : ''}" data-hq="${UI.esc(p.hqId)}">${Profiles.avatar(p)}<span><b>${UI.esc(p.name)}</b><small>${UI.esc(p.hqId)}</small></span></button>`).join('') || '<small class="hq-muted">No profiles yet.</small>';
     f.id.value = r ? r.id : '';
     document.getElementById('report-form-from').innerHTML = r && r.profile !== 'OWNER' ? `${UI.esc(r.profileName || r.profile)} <code>${UI.esc(r.profile)}</code> (you edit an agent's report; it stays theirs)` : 'HQ (you). Agents send their own with <code>send_report</code>.';
@@ -1836,7 +1868,7 @@ const Reports = {
   view(r) {
     this.reading = r;
     document.getElementById('report-view-title').textContent = r.subject;
-    document.getElementById('report-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code>${r.case ? ` · on case <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' · ' + Cases.mentions(r) : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
+    document.getElementById('report-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code>${r.case ? ` · on case <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' · ' + Cases.mentions(r) : ''}${(r.assigneeNames || []).length ? ' · ' + Assign.chips(r) : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
     const body = document.getElementById('report-view-body');
     body.dataset.raw = '';
     Markdown.render(body, r.description);
@@ -1909,7 +1941,7 @@ const Reports = {
     UI.busy(button, true);
     try {
       const mentions = [...document.querySelectorAll('#report-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const r = await UI.api('report', { id: f.id.value, case: f.case.value, topic: f.case.value ? '' : f.topic.value, mentions, subject: f.subject.value, description: f.description.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      const r = await UI.api('report', { id: f.id.value, case: f.case.value, topic: f.case.value ? '' : f.topic.value, mentions, assignees: Assign.read('report-assignees'), subject: f.subject.value, description: f.description.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-report');
       UI.toast(`Report ${r.id} saved`);
       await this.load();

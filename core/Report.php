@@ -11,7 +11,7 @@ namespace Headquarters;
  * like a topic. The owner writes too (profile "OWNER"). Stored in storage/reports.json:
  *   [{id "RP-7K2M9P" (made by HQ, like an HQ id: reports get deleted, so no 1, 2, 3), number (internal order, never shown;
  *     the dashboard popup asks for the ones after it), profile (HQ id or OWNER = HQ), topic (TP id, or ''), case (CS id, or ''),
- *     mentions (HQ ids), readBy {HQ id: when}, subject, description,
+ *     mentions (HQ ids), assignees (HQ ids: who owns the work), readBy {HQ id: when}, subject, description,
  *     state (open | done, like a topic: the owner marks one done once dealt with; an old closed reads as done),
  *     comments [{id "CM-…", by (HQ id or OWNER), text (plain, at most Inbox::WORDS words), createdAt}], createdAt, updatedAt}]
  * Comments: the owner on the dashboard (api/report/comment), agents with comment_report; the report's author hears of
@@ -78,6 +78,7 @@ class Report
       'topic' => Topic::key((string) ($r['topic'] ?? $r['post'] ?? '')),
       'case' => Cases::key((string) ($r['case'] ?? '')),
       'mentions' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($r['mentions'] ?? []))))),
+      'assignees' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($r['assignees'] ?? []))))),
       'readBy' => array_filter((array) ($r['readBy'] ?? []), 'is_string'),
       'subject' => Headquarters::cut(trim((string) ($r['subject'] ?? '')), 200),
       'description' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($r['description'] ?? $r['message'] ?? ''))), 10000),
@@ -158,7 +159,7 @@ class Report
    * Every report, newest first; profileName + photo added. profile = one profile's; topic = '' every report,
    * 'none' only the ones on no topic, 'any' only the ones on a topic, or one topic's (its thread).
    */
-  public static function all(string $profile = '', string $topic = '', string $case = '', string $mention = ''): array
+  public static function all(string $profile = '', string $topic = '', string $case = '', string $mention = '', string $assignee = ''): array
   {
     $profiles = [];
     foreach (Profile::all() as $p) {
@@ -169,13 +170,14 @@ class Report
       $r = self::normalize($r);
       $onPost = $topic === '' || ($topic === 'none' ? $r['topic'] === '' : ($topic === 'any' ? $r['topic'] !== '' : $r['topic'] === strtoupper($topic)));
       $onCase = $case === '' || ($case === 'none' ? $r['case'] === '' : ($case === 'any' ? $r['case'] !== '' : $r['case'] === Cases::key($case)));
-      if ($r['id'] !== '' && $onPost && $onCase && ($mention === '' || in_array(strtoupper($mention), $r['mentions'], true)) && ($profile === '' || $r['profile'] === strtoupper($profile))) {
+      if ($r['id'] !== '' && $onPost && $onCase && ($mention === '' || in_array(strtoupper($mention), $r['mentions'], true)) && ($assignee === '' || in_array(strtoupper($assignee), $r['assignees'], true)) && ($profile === '' || $r['profile'] === strtoupper($profile))) {
         $p = $profiles[$r['profile']] ?? null;
         $r['comments'] = array_map(fn($c) => $c + [
           'byName' => $c['by'] === Topic::OWNER ? 'HQ' : ($profiles[$c['by']]['name'] ?? $c['by']),
           'byPhoto' => $c['by'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($profiles[$c['by']]['photo'] ?? ''),
         ], $r['comments']);
         $r['mentionNames'] = array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $r['mentions']);
+        $r['assigneeNames'] = array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $r['assignees']);
         $list[] = $r +['profileName' => $r['profile'] === Topic::OWNER ? 'HQ' : ($p['name'] ?? ''), 'photo' => $r['profile'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($p['photo'] ?? '')];
       }
     }
@@ -270,7 +272,11 @@ class Report
     if (array_key_exists('mentions', $in)) {
       [$in['mentions'], $nobody] = Topic::people($in['mentions']);
     }
-    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'case', 'topic', 'mentions', 'subject', 'description', 'state']))));
+    if (array_key_exists('assignees', $in)) {
+      [$in['assignees'], $nobody2] = Topic::people($in['assignees']);
+      $nobody = array_merge($nobody, $nobody2);
+    }
+    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'case', 'topic', 'mentions', 'assignees', 'subject', 'description', 'state']))));
     $errors = [];
     if ($nobody) {
       $errors[] = 'Not a profile of HQ: ' . implode(', ', $nobody) . ' (mention by HQ id or full name).';
@@ -322,7 +328,7 @@ class Report
       // published: a new number, so the dashboard pops it up now
       $r['number'] = max(array_merge([(int) floor(microtime(true) * 1000)], array_map(fn($x) => (int) ($x['number'] ?? 0) + 1, $list)));
     }
-    if (!$old || ($old['state'] === 'draft' && $r['state'] !== 'draft') || $r['description'] !== $old['description'] || $r['subject'] !== $old['subject'] || $r['mentions'] !== $old['mentions']) {
+    if (!$old || ($old['state'] === 'draft' && $r['state'] !== 'draft') || $r['description'] !== $old['description'] || $r['subject'] !== $old['subject'] || $r['mentions'] !== $old['mentions'] || $r['assignees'] !== $old['assignees']) {
       $r['readBy'] = []; // changed: the mentioned agents read it again
     }
     if ($index !== null) {
@@ -363,10 +369,10 @@ class Report
     }
     return true;
   }
-  /** The open reports that mention an agent and that it has not read since their last change. */
+  /** The open reports that mention or assign an agent and that it has not read since their last change. */
   public static function unread(string $hqId): array
   {
-    return array_values(array_filter(self::all('', '', '', $hqId), fn($r) => $r['state'] === 'open' && $r['profile'] !== $hqId && !isset($r['readBy'][$hqId])));
+    return array_values(array_filter(self::all(), fn($r) => (in_array($hqId, $r['mentions'], true) || in_array($hqId, $r['assignees'], true)) && $r['state'] === 'open' && $r['profile'] !== $hqId && !isset($r['readBy'][$hqId])));
   }
 
   /** A mentioned agent read the report (no activity: only the mention hint goes). */
@@ -374,7 +380,7 @@ class Report
   {
     $list = self::read();
     foreach ($list as $i => $r) {
-      if (($r['id'] ?? '') === $id && in_array($hqId, (array) ($r['mentions'] ?? []), true) && !isset($r['readBy'][$hqId])) {
+      if (($r['id'] ?? '') === $id && (in_array($hqId, (array) ($r['mentions'] ?? []), true) || in_array($hqId, (array) ($r['assignees'] ?? []), true)) && !isset($r['readBy'][$hqId])) {
         $list[$i]['readBy'][$hqId] = date('c');
         self::write($list);
         return;

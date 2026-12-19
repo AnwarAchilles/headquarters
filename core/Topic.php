@@ -92,6 +92,7 @@ class Topic
       'state' => $state,
       'labels' => array_values(array_unique(array_filter(array_map(fn($x) => Label::key((string) $x), (array) ($p['labels'] ?? []))))),
       'mentions' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($p['mentions'] ?? []))))),
+      'assignees' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($p['assignees'] ?? []))))),
       'readBy' => array_filter((array) ($p['readBy'] ?? []), 'is_string'),
       'author' => strtoupper(trim((string) ($p['author'] ?? self::OWNER))) ?: self::OWNER,
       'log' => array_values(array_filter((array) ($p['log'] ?? []), 'is_array')),
@@ -111,7 +112,7 @@ class Topic
    * Every topic, newest change first (state: '' / all, open or done; label: only the ones with that label).
    * Added: authorName, authorPhoto, comments (how many), lastCommentAt, and "byName" on each log line.
    */
-  public static function all(string $state = '', string $label = '', string $mention = ''): array
+  public static function all(string $state = '', string $label = '', string $mention = '', string $assignee = ''): array
   {
     $profiles = [];
     foreach (Profile::all() as $p) {
@@ -130,13 +131,15 @@ class Topic
       $p = self::normalize($p);
       $okState = !in_array($state, self::STATES, true) || $p['state'] === $state;
       if ($p['id'] === '' || !$okState || ($label !== '' && !in_array(Label::key($label), $p['labels'], true))
-        || ($mention !== '' && !in_array(strtoupper($mention), $p['mentions'], true))) {
+        || ($mention !== '' && !in_array(strtoupper($mention), $p['mentions'], true))
+        || ($assignee !== '' && !in_array(strtoupper($assignee), $p['assignees'], true))) {
         continue;
       }
       $p['log'] = array_map(fn($l) => $l + ['byName' => self::who((string) ($l['by'] ?? ''), $names)], $p['log']);
       $p['discussion'] = Comment::named($p['discussion'], $profiles);
       $list[] = $p + [
         'mentionNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['mentions']),
+        'assigneeNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['assignees']),
         'authorName' => self::who($p['author'], $names),
         'authorPhoto' => $p['author'] === self::OWNER ? Inbox::HQ_PHOTO : ($profiles[$p['author']]['photo'] ?? ''),
         'comments' => count($comments[$p['id']] ?? []),
@@ -183,13 +186,17 @@ class Topic
     if (!isset($in['body']) && isset($in['description'])) {
       $in['body'] = $in['description'];
     }
-    $change = array_intersect_key($in, array_flip(['title', 'body', 'state', 'labels', 'mentions']));
+    $change = array_intersect_key($in, array_flip(['title', 'body', 'state', 'labels', 'mentions', 'assignees']));
     $unknown = $nobody = [];
     if (array_key_exists('labels', $change)) {
       [$change['labels'], $unknown] = Label::pick($change['labels']);
     }
     if (array_key_exists('mentions', $change)) {
       [$change['mentions'], $nobody] = self::people($change['mentions']);
+    }
+    if (array_key_exists('assignees', $change)) {
+      [$change['assignees'], $nobody2] = Topic::people($change['assignees']);
+      $nobody = array_merge($nobody, $nobody2);
     }
     $p = self::normalize(array_merge($old ?? ['author' => $by], $change));
 
@@ -232,6 +239,9 @@ class Topic
       }
       if ($p['mentions'] !== $old['mentions']) {
         $log[] = $line('mentions', ['from' => $old['mentions'], 'to' => $p['mentions']]);
+      }
+      if ($p['assignees'] !== $old['assignees']) {
+        $log[] = $line('assignees', ['from' => $old['assignees'], 'to' => $p['assignees']]);
       }
       if ($p['state'] !== $old['state']) {
         $log[] = $line('state', ['from' => $old['state'], 'to' => $p['state']]);
@@ -278,10 +288,10 @@ class Topic
     return [array_values(array_unique($ids)), $missing];
   }
 
-  /** The open topics that mention an agent and that it has not read in full since their last change. */
+  /** The open topics that mention or assign an agent and that it has not read in full since their last change. */
   public static function unread(string $hqId): array
   {
-    return array_values(array_filter(self::all('open', '', $hqId), fn($p) => !isset($p['readBy'][$hqId]) || $p['readBy'][$hqId] < $p['lastCommentAt']));
+    return array_values(array_filter(self::all('open'), fn($p) => (in_array($hqId, $p['mentions'], true) || in_array($hqId, $p['assignees'], true)) && (!isset($p['readBy'][$hqId]) || $p['readBy'][$hqId] < $p['lastCommentAt'])));
   }
 
   /** A mentioned agent read the topic in full (no log, no activity: only the mention hint goes). */
@@ -289,7 +299,7 @@ class Topic
   {
     $list = self::read();
     foreach ($list as $i => $p) {
-      if (self::key((string) ($p['id'] ?? '')) === $id && in_array($hqId, (array) ($p['mentions'] ?? []), true)) {
+      if (self::key((string) ($p['id'] ?? '')) === $id && (in_array($hqId, (array) ($p['mentions'] ?? []), true) || in_array($hqId, (array) ($p['assignees'] ?? []), true))) {
         $list[$i]['readBy'][$hqId] = date('c');
         self::write($list);
         return;

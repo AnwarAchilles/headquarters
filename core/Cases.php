@@ -10,7 +10,7 @@ namespace Headquarters;
  * frame as a Topic: draft → open → done, labels, mentions, a log. ("Case" is a PHP keyword: the class is Cases.)
  * Stored in storage/cases.json:
  *   [{id "CS-7K2M9P" (made by HQ), number (hidden order), topic (its TP id: fixed once opened), title, body (the description,
- *     Markdown), state: draft|open|done, labels (Label ids), mentions (HQ ids), readBy {HQ id: when}, author ("OWNER" = HQ,
+ *     Markdown), state: draft|open|done, labels (Label ids), mentions (HQ ids), assignees (HQ ids: who owns the work), readBy {HQ id: when}, author ("OWNER" = HQ,
  *     or an HQ id), log [{at, by, action, note, from, to, before{title, body}}], createdAt, updatedAt}]
  * States follow the topic: a topic done = its cases done (and their reports); a topic open again = its cases open again.
  * A case done = its reports done; open again = its reports open again.
@@ -67,6 +67,7 @@ class Cases
       'state' => in_array($state, self::STATES, true) ? $state : 'open',
       'labels' => array_values(array_unique(array_filter(array_map(fn($x) => Label::key((string) $x), (array) ($p['labels'] ?? []))))),
       'mentions' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($p['mentions'] ?? []))))),
+      'assignees' => array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x)), (array) ($p['assignees'] ?? []))))),
       'readBy' => array_filter((array) ($p['readBy'] ?? []), 'is_string'),
       'author' => strtoupper(trim((string) ($p['author'] ?? Topic::OWNER))) ?: Topic::OWNER,
       'log' => array_values(array_filter((array) ($p['log'] ?? []), 'is_array')),
@@ -80,7 +81,7 @@ class Cases
    * Every case, newest change first (state: '' / all, draft, open or done; label; mention: an HQ id; topic: one topic's).
    * Added: topicTitle, mentionNames, authorName, authorPhoto, comments (its reports), lastCommentAt, "byName" on each log line.
    */
-  public static function all(string $state = '', string $label = '', string $mention = '', string $topic = ''): array
+  public static function all(string $state = '', string $label = '', string $mention = '', string $topic = '', string $assignee = ''): array
   {
     $profiles = [];
     foreach (Profile::all() as $p) {
@@ -103,6 +104,7 @@ class Cases
       $okState = !in_array($state, self::STATES, true) || $p['state'] === $state;
       if ($p['id'] === '' || !$okState || ($label !== '' && !in_array(Label::key($label), $p['labels'], true))
         || ($mention !== '' && !in_array(strtoupper($mention), $p['mentions'], true))
+        || ($assignee !== '' && !in_array(strtoupper($assignee), $p['assignees'], true))
         || ($topic !== '' && $p['topic'] !== Topic::key($topic))) {
         continue;
       }
@@ -111,6 +113,7 @@ class Cases
       $list[] = $p + [
         'topicTitle' => $titles[$p['topic']] ?? '',
         'mentionNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['mentions']),
+        'assigneeNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['assignees']),
         'authorName' => Topic::who($p['author'], $names),
         'authorPhoto' => $p['author'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($profiles[$p['author']]['photo'] ?? ''),
         'comments' => count($comments[$p['id']] ?? []),
@@ -169,13 +172,17 @@ class Cases
     if (!isset($in['body']) && isset($in['description'])) {
       $in['body'] = $in['description'];
     }
-    $change = array_intersect_key($in, array_flip(array_merge(['title', 'body', 'state', 'labels', 'mentions'], $old ? [] : ['topic'])));
+    $change = array_intersect_key($in, array_flip(array_merge(['title', 'body', 'state', 'labels', 'mentions', 'assignees'], $old ? [] : ['topic'])));
     $unknown = $nobody = [];
     if (array_key_exists('labels', $change)) {
       [$change['labels'], $unknown] = Label::pick($change['labels']);
     }
     if (array_key_exists('mentions', $change)) {
       [$change['mentions'], $nobody] = Topic::people($change['mentions']);
+    }
+    if (array_key_exists('assignees', $change)) {
+      [$change['assignees'], $nobody2] = Topic::people($change['assignees']);
+      $nobody = array_merge($nobody, $nobody2);
     }
     $p = self::normalize(array_merge($old ?? ['author' => $by], $change));
 
@@ -226,6 +233,9 @@ class Cases
       if ($p['mentions'] !== $old['mentions']) {
         $log[] = $line('mentions', ['from' => $old['mentions'], 'to' => $p['mentions']]);
       }
+      if ($p['assignees'] !== $old['assignees']) {
+        $log[] = $line('assignees', ['from' => $old['assignees'], 'to' => $p['assignees']]);
+      }
       if ($p['state'] !== $old['state']) {
         $log[] = $line('state', ['from' => $old['state'], 'to' => $p['state']]);
       }
@@ -274,10 +284,10 @@ class Cases
     return $changed;
   }
 
-  /** The open cases that mention an agent and that it has not read in full since their last change. */
+  /** The open cases that mention or assign an agent and that it has not read in full since their last change. */
   public static function unread(string $hqId): array
   {
-    return array_values(array_filter(self::all('open', '', $hqId), fn($p) => !isset($p['readBy'][$hqId]) || $p['readBy'][$hqId] < max($p['updatedAt'], $p['lastCommentAt'])));
+    return array_values(array_filter(self::all('open'), fn($p) => (in_array($hqId, $p['mentions'], true) || in_array($hqId, $p['assignees'], true)) && (!isset($p['readBy'][$hqId]) || $p['readBy'][$hqId] < max($p['updatedAt'], $p['lastCommentAt']))));
   }
 
   /** A mentioned agent read the case in full (no log, no activity: only the mention hint goes). */
@@ -285,7 +295,7 @@ class Cases
   {
     $list = self::read();
     foreach ($list as $i => $p) {
-      if (self::key((string) ($p['id'] ?? '')) === $id && in_array($hqId, (array) ($p['mentions'] ?? []), true)) {
+      if (self::key((string) ($p['id'] ?? '')) === $id && (in_array($hqId, (array) ($p['mentions'] ?? []), true) || in_array($hqId, (array) ($p['assignees'] ?? []), true))) {
         $list[$i]['readBy'][$hqId] = date('c');
         self::write($list);
         return;

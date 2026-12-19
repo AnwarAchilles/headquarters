@@ -84,12 +84,12 @@ flowchart LR
 flowchart TD
   W[write_topic<br/>title + description] --> DR[draft: only its author + the owner] -->|set_topic_state open| TP[Topic TP-XXXXXX · open]
   W -->|state open| TP
-  TP --> RT[read_topic id<br/>text · mentions · participants · reports · log]
+  TP --> RT[read_topic id<br/>text · mentions · assignees · participants · reports · log]
   RT --> M{misleading?}
   M -->|yes| RV[revise_topic + reason<br/>the text before goes in the log]
   RV --> RT
   M -->|no| WC[write_case topic=TP-…<br/>a piece of the work: CS-XXXXXX]
-  WC --> RC[read_case id<br/>text · mentions · reports · log]
+  WC --> RC[read_case id<br/>text · mentions · assignees · reports · log]
   RC --> SR[send_report case=CS-…<br/>the agent's part]
   SR --> D{case finished?}
   D -->|no| RC

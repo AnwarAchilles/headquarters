@@ -28,7 +28,7 @@
  *   GET    api/activity            every data change (?limit=, type=, action=, by=): who, via, created / changed / deleted, before · DELETE clears it (the Logs page, Activity tab)
  *   GET    api/board               the GitHub tab: issues & PRs of the repos in Dataset (?collect=1 asks GitHub now)
  *   GET    api/topics               the topics (?state=, ?label=, ?mention=) · GET api/topic?id= one topic + the reports on it
- *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], mentions[] (HQ ids), note} · DELETE api/topic?id=
+ *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], mentions[] (HQ ids), assignees[] (HQ ids: who owns it), note} · DELETE api/topic?id=
  *   GET    api/inbox?profile=       Inbox: messages agent to agent and to HQ · GET api/inbox/new?since=N (popup) · POST api/inbox/read (the owner read HQ's) · DELETE api/inbox?id= · DELETE api/inbox/all?with= (clear all, or only to/from HQ or one agent) · POST api/inbox {to, text} (the owner, from HQ)
  *   GET    api/reports/new         ?since=N: reports newer than N (the dashboard popup asks every 5 s)
  *   GET    api/cases               the cases (?state=, ?label=, ?mention=, ?topic=) · GET api/case?id= one case + its reports · POST api/case {id?, topic (new), title, body, state, labels[], mentions[], note} · DELETE api/case?id=
@@ -506,7 +506,7 @@ Exura::module('DELETE', 'api/session', fn() => ['data' => ['closed' => Session::
 Exura::module('GET', 'api/board', fn() => ['data' => !empty($_GET['collect']) ? Board::collect() : Board::read()]);
 
 // the topics (open → done), the owner signs as OWNER
-Exura::module('GET', 'api/topics', fn() => ['data' => Topic::all((string) ($_GET['state'] ?? ''), (string) ($_GET['label'] ?? ''), (string) ($_GET['mention'] ?? ''))]);
+Exura::module('GET', 'api/topics', fn() => ['data' => Topic::all((string) ($_GET['state'] ?? ''), (string) ($_GET['label'] ?? ''), (string) ($_GET['mention'] ?? ''), (string) ($_GET['assignee'] ?? ''))]);
 
 Exura::module('GET', 'api/topic', function () {
   $p = Topic::get((string) ($_GET['id'] ?? ''));
@@ -536,7 +536,7 @@ Exura::module('DELETE', 'api/topic', function () {
 /*
  * C A S E S  —  Topic → Case → Report: a case is opened on a topic (Thread → Case), its reports = reports with case; the owner signs as OWNER
  */
-Exura::module('GET', 'api/cases', fn() => ['data' => Cases::all((string) ($_GET['state'] ?? ''), (string) ($_GET['label'] ?? ''), (string) ($_GET['mention'] ?? ''), (string) ($_GET['topic'] ?? ''))]);
+Exura::module('GET', 'api/cases', fn() => ['data' => Cases::all((string) ($_GET['state'] ?? ''), (string) ($_GET['label'] ?? ''), (string) ($_GET['mention'] ?? ''), (string) ($_GET['topic'] ?? ''), (string) ($_GET['assignee'] ?? ''))]);
 
 Exura::module('GET', 'api/case', function () {
   $c = Cases::get((string) ($_GET['id'] ?? ''));

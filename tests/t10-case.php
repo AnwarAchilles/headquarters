@@ -90,12 +90,12 @@ $w = $tool($sa, 'write_case', ['topic' => $tid, 'title' => 'T10 case', 'descript
 $cid = $w['data']['case']['id'] ?? '';
 $check(!$w['error'] && str_starts_with($cid, 'CS-') && ($w['data']['case']['topic'] ?? '') === $tid, "write_case opens $cid on $tid, with a label and a mention");
 $hint = $tool($sb, 'get_profile');
-$check(str_contains($hint['text'], "You are mentioned in case $cid"), 'Beta hears the case mention on any answer');
+$check(str_contains($hint['text'], "called in (mention or assignee) on case $cid"), 'Beta hears the case mention on any answer');
 $list = $tool($sb, 'read_case', ['mention' => 'me']);
 $check(str_contains($list['text'], $cid) && str_contains($list['text'], 'mentions: YOU'), 'read_case mention="me" lists it');
 $full = $tool($sb, 'read_case', ['id' => $cid]);
 $check(str_contains($full['text'], "On topic $tid") && str_contains($full['text'], 'you are called in'), 'read_case id: in full, on its topic, "you are called in"');
-$check(!str_contains($tool($sb, 'get_profile')['text'], 'mentioned in case'), 'once read, the case hint is gone');
+$check(!str_contains($tool($sb, 'get_profile')['text'], 'on case ' . $cid), 'once read, the case hint is gone');
 $ot = $tool($sb, 'write_case', ['id' => $cid, 'title' => 'Mine now']);
 $check($ot['error'] && str_contains($ot['text'], 'revise_case'), 'another agent cannot edit it with write_case');
 $rv = $tool($sb, 'revise_case', ['id' => $cid, 'description' => 'The work, clearer.', 'reason' => 'test: clearer']);
@@ -108,10 +108,10 @@ $r1 = $tool($sb, 'send_report', ['case' => $cid, 'description' => 'Done the firs
 $rid = $r1['data']['report']['id'] ?? '';
 $rep = Report::get($rid);
 $check(!$r1['error'] && $rep && $rep['case'] === $cid && $rep['topic'] === $tid && $rep['subject'] === 'Re: T10 case', 'send_report case: on the case, its topic follows, subject "Re: <case>"');
-$check(str_contains($tool($sa, 'get_profile')['text'], "You are mentioned in report $rid"), 'Alpha hears the report mention');
+$check(str_contains($tool($sa, 'get_profile')['text'], "called in (mention or assignee) on report $rid"), 'Alpha hears the report mention');
 $rr = $tool($sa, 'read_reports', ['mention' => 'me']);
 $check(str_contains($rr['text'], $rid) && str_contains($rr['text'], "on case $cid"), 'read_reports mention="me" lists it, on its case');
-$check(!str_contains($tool($sa, 'get_profile')['text'], 'mentioned in report'), 'once read, the report hint is gone');
+$check(!str_contains($tool($sa, 'get_profile')['text'], 'on report ' . $rid), 'once read, the report hint is gone');
 $bad = $tool($sb, 'send_report', ['case' => 'CS-NOPE00', 'description' => 'x']);
 $check($bad['error'], 'a report on an unknown case is refused');
 $tool($sa, 'send_report', ['case' => $cid, 'description' => 'The second half.']);
