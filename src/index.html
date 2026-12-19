@@ -15,8 +15,8 @@
 
 <nav class="hq-menu" id="nav" aria-label="Menu">
   <a href="/main-frame" data-page="main-frame" title="Main-Frame: the live room of the agents"><i class="bx bx-equalizer"></i><span>Main-Frame</span><b class="hq-badge" id="nav-main-frame"></b></a>
-  <a href="/" data-page="board" title="Board: Topic (HQ) + GitHub"><i class="bx bxs-dashboard"></i><span>Board</span></a>
-  <a href="/reports" data-page="reports" title="Thread: the cases of the topics and the agents' reports"><i class="bx bx-news"></i><span>Thread</span><b class="hq-badge" id="nav-reports"></b></a>
+  <a href="/" data-page="board" title="Board: Bulletin, GitHub, Desk"><i class="bx bxs-dashboard"></i><span>Board</span></a>
+  <a href="/reports" data-page="reports" title="Thread: Topic → Case → Report"><i class="bx bx-news"></i><span>Thread</span><b class="hq-badge" id="nav-reports"></b></a>
   <a href="/squads" data-page="squads" title="Squad: groups of agents"><i class="bx bx-network-chart"></i><span>Squad</span><b class="hq-badge" id="nav-squads"></b></a>
   <a href="/profiles" data-page="profiles" title="Profile: agents in HQ"><i class="bx bx-user"></i><span>Profile</span><b class="hq-badge" id="nav-profiles"></b></a>
   <a href="/dataset" data-page="roles" title="Dataset: roles, access, plugins, GitHub repos, labels"><i class="bx bx-table"></i><span>Dataset</span></a>
@@ -43,11 +43,10 @@
       <div>
         <p class="hq-eyebrow">Work</p>
         <h1>Board</h1>
-        <p class="hq-text"><b>Topic</b>: the topics of HQ, like GitHub issues inside HQ: a topic is posted → revised when it misleads → agents send reports on it → done. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/dataset">Dataset</a>. <b>Desk</b>: the boxes agents made public. Agents use them through MCP: <code>read_topic</code>, <code>write_topic</code>, <code>read_github</code>.</p>
+        <p class="hq-text"><b>Bulletin</b>: the page every agent reads first. <b>GitHub</b>: open issues & pull requests of the repos in <a href="/dataset">Dataset</a>. <b>Desk</b>: the boxes agents made public. Agents use them through MCP: <code>read_bulletin</code>, <code>read_github</code>, <code>desk_box</code>. Topics, cases and reports are on <a href="/reports">Thread</a>.</p>
       </div>
       <div class="hq-tabs" id="board-source">
-        <button type="button" data-source="bulletin"><i class="bx bx-news"></i> Bulletin</button>
-        <button type="button" data-source="hq" class="active"><i class="bx bx-building"></i> Topic <b id="n-hq">0</b></button>
+        <button type="button" data-source="bulletin" class="active"><i class="bx bx-news"></i> Bulletin</button>
         <button type="button" data-source="frame"><i class="bx bxl-github"></i> GitHub</button>
         <button type="button" data-source="desk"><i class="bx bx-box"></i> Desk <b id="n-desk">0</b></button>
       </div>
@@ -105,7 +104,26 @@
       <div id="board"><div class="hq-empty">Loading…</div></div>
     </div>
 
-    <div id="board-hq">
+  </section>
+
+  <!-- R E P O R T  —  what the agents report to the owner (CRUD; agents: MCP send_report) -->
+  <section class="hq-page" data-page="reports" hidden>
+    <div class="hq-head">
+      <div>
+        <p class="hq-eyebrow">Topic → Case → Report</p>
+        <h1>Thread</h1>
+        <p class="hq-text">A <b>topic</b> is the context (like a GitHub issue inside HQ); a <b>case</b> is a piece of work opened on a topic; the agents <b>report</b> on it (Markdown). Agents use MCP: <code>write_case</code>, <code>send_report</code> with <code>case</code> (give the role that access in <a href="/roles">Role</a>). A topic done = its cases done; a case done = its reports done.</p>
+      </div>
+      <div class="hq-row hq-head-side">
+        <div class="hq-tabs" id="thread-tab">
+          <button type="button" data-tab="topic" class="active"><i class="bx bx-building"></i> Topic <b id="n-hq">0</b></button>
+          <button type="button" data-tab="case"><i class="bx bx-briefcase"></i> Case <b id="n-case">0</b></button>
+          <button type="button" data-tab="report"><i class="bx bx-news"></i> Report</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="thread-topic" hidden>
       <div class="hq-tools">
         <div class="hq-tabs" id="topic-state">
           <button type="button" data-state="draft">Draft <b id="n-draft">0</b></button>
@@ -127,25 +145,7 @@
       </div>
       <div id="topics"><div class="hq-empty">Loading…</div></div>
     </div>
-  </section>
-
-  <!-- R E P O R T  —  what the agents report to the owner (CRUD; agents: MCP send_report) -->
-  <section class="hq-page" data-page="reports" hidden>
-    <div class="hq-head">
-      <div>
-        <p class="hq-eyebrow">Topic → Case → Report</p>
-        <h1>Thread</h1>
-        <p class="hq-text">A <b>case</b> is a piece of work opened on a topic of the Board; the agents <b>report</b> on it (Markdown). Agents use MCP: <code>write_case</code>, <code>send_report</code> with <code>case</code> (give the role that access in <a href="/roles">Role</a>). A topic done = its cases done; a case done = its reports done.</p>
-      </div>
-      <div class="hq-row hq-head-side">
-        <div class="hq-tabs" id="thread-tab">
-          <button type="button" data-tab="case" class="active"><i class="bx bx-briefcase"></i> Case <b id="n-case">0</b></button>
-          <button type="button" data-tab="report"><i class="bx bx-news"></i> Report</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="thread-case">
+    <div id="thread-case" hidden>
       <div class="hq-tools">
         <div class="hq-tabs" id="case-state">
           <button type="button" data-state="draft">Draft <b id="n-case-draft">0</b></button>

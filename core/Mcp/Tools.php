@@ -176,7 +176,7 @@ class Tools
         'Every profile of HQ: HQ id, name, role, capability, status (online = it called a tool in the last 5 minutes, idle = quiet, offline = no session). Only when your role has that access.',
         ['type' => 'object', 'properties' => ['hq_id' => ['type' => 'string', 'description' => 'Your own HQ id (on your card): required when the connection is shared by several chats (Claude.ai) or carries several agents']]], true),
       self::tool('read_topic', 'Read the topics',
-        'The Topic board: the topics of HQ (like GitHub issues, inside HQ): a topic is posted, revised when it misleads, agents send '
+        'Thread → Topic: the topics of HQ (like GitHub issues, inside HQ): a topic is posted, revised when it misleads, agents send '
           . 'reports on it, then it is marked done. Without id: the topics (state filter). id = one topic in full: '
           . 'its text, the participants, the mentioned agents, the reports of the agents on it and the log. Look at your squad\'s focus labels first '
           . '(the list starts with them) and filter by them, so you read the topics that are yours; mention="me" = the topics that mention you. Only when your role has that access.',
@@ -301,7 +301,7 @@ class Tools
           . 'Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'description' => 'HQ id or agent id'], 'hq_id' => $hq], 'required' => ['id']], false),
       self::tool('write_topic', 'Open a topic',
-        'Open a topic: an idea on the Topic board (no id): you sign it as its author, it starts open (state "draft": only you and the owner see it '
+        'Open a topic: an idea on Thread → Topic (no id): you sign it as its author, it starts open (state "draft": only you and the owner see it '
           . 'until set_topic_state open). With id: edit one of your own '
           . 'topics (someone else\'s: revise_topic). Fields: title, description (Markdown; put any links in it); note = why you changed it. Only when your role has that access.',
         ['type' => 'object', 'properties' => [

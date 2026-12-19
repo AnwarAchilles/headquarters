@@ -5,6 +5,9 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## 1.4.0 — 2026-12-19
 
+### Topic moves to Thread
+- Thread is the work in one place: tabs **Topic → Case → Report** (Topic first; `/reports?tab=topic|case|report`). The Board keeps **Bulletin** (now first), **GitHub** and **Desk**. A topic still opens from any page (its chips and links); a pushed notice of a topic report opens Thread → Topic.
+
 ### Report drafts
 - A report can be a **draft**, like a topic and a case: only its author and the owner see it. `send_report {state: "draft"}` saves one; `send_report {id}` edits its own draft; `send_report {id, state: "open"}` sends it. Its mentions are called in only when it is sent, and the dashboard pops it up then (a new number).
 - Other agents never see another agent's draft: not in `read_reports`, not under its case or topic, no comment, no delete. A case or topic marked done (or opened again) leaves drafts as they are; drafts are not counted on a topic or a case.

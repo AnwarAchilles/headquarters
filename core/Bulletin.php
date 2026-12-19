@@ -5,7 +5,7 @@ namespace Headquarters;
 /**
  * Bulletin
  *
- * One Markdown page on the Board (tab Bulletin, next to Topic): what every agent reads first when it enters HQ
+ * One Markdown page on the Board (tab Bulletin, the first): what every agent reads first when it enters HQ
  * (read_bulletin, a basic tool and the first step of the flow). Written by the owner (dashboard) or an agent with the
  * write_bulletin access; every change is logged here (who, when, why, the text before: the last 50) and in Activity.
  * storage/bulletin.json {text, updatedAt, by, log: [{at, by, name, reason, before}]}.

@@ -622,7 +622,7 @@ const Notify = {
       // some browsers only notify from a service worker (the app): it shows it; else the popup stays
       navigator.serviceWorker?.ready.then((reg) => reg.showNotification(`${r.profileName || r.profile}: ${r.subject}`, {
         body: (r.topic ? `on ${r.topic} · ` : '') + (r.snippet || ''), icon: r.photo || '/assets/brand/headquarters.svg', tag: r.tag || r.id || 'hq-' + Date.now(),
-        data: { url: r.topic ? '/' : r.id ? '/reports#report-' + encodeURIComponent(r.id) : '/profiles' },
+        data: { url: r.topic ? '/reports?tab=topic' : r.id ? '/reports#report-' + encodeURIComponent(r.id) : '/profiles' },
       })).catch(() => {});
     }
   },
@@ -960,7 +960,7 @@ const Kanban = {
 const Board = {
   data: null,
   layout: 'card', // card | table (UI.views)
-  source: 'hq',
+  source: 'bulletin',
   type: 'all',
   repo: '',
   q: '',
@@ -1058,12 +1058,11 @@ const Board = {
     this.source = source;
     document.querySelectorAll('#board-source button').forEach((x) => x.classList.toggle('active', x.dataset.source === source));
     document.getElementById('board-frame').hidden = source !== 'frame';
-    document.getElementById('board-hq').hidden = source !== 'hq';
     document.getElementById('board-bulletin').hidden = source !== 'bulletin';
     document.getElementById('board-desk').hidden = source !== 'desk';
     if (source === 'bulletin') Bulletin.load();
     if (source === 'desk') DeskBoard.load();
-    history.replaceState(null, '', source === 'frame' ? '/?board=github' : source === 'bulletin' ? '/?board=bulletin' : source === 'desk' ? '/?board=desk' : '/');
+    history.replaceState(null, '', source === 'frame' ? '/?board=github' : source === 'desk' ? '/?board=desk' : '/');
   },
 
   init() {
@@ -1090,11 +1089,10 @@ const Board = {
       if (i) this.view(i);
     });
     const board = new URLSearchParams(location.search).get('board');
-    this.pick(board === 'github' ? 'frame' : board === 'bulletin' ? 'bulletin' : board === 'desk' ? 'desk' : 'hq');
+    this.pick(board === 'github' ? 'frame' : board === 'desk' ? 'desk' : 'bulletin');
     Bulletin.init();
     DeskBoard.init();
     this.load();
-    Topics.init();
   },
 };
 
@@ -2011,6 +2009,7 @@ const Reports = {
 const Thread = {
   tab(name) {
     document.querySelectorAll('#thread-tab button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    document.getElementById('thread-topic').hidden = name !== 'topic';
     document.getElementById('thread-case').hidden = name !== 'case';
     document.getElementById('thread-report').hidden = name !== 'report';
     localStorage.setItem('hq-thread-tab', name);
@@ -2018,7 +2017,9 @@ const Thread = {
 
   init() {
     document.getElementById('thread-tab').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) this.tab(b.dataset.tab); });
-    this.tab(/^#report-/.test(location.hash) ? 'report' : (localStorage.getItem('hq-thread-tab') || 'case'));
+    const want = new URLSearchParams(location.search).get('tab');
+    this.tab(/^#report-/.test(location.hash) ? 'report' : ['topic', 'case', 'report'].includes(want) ? want : (localStorage.getItem('hq-thread-tab') || 'topic'));
+    Topics.init();
     Cases.init();
     Reports.init();
   },
