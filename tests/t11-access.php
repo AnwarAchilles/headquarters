@@ -113,6 +113,13 @@ $check($x['error'] && str_contains($x['text'], 'case_write'), 'a tool without it
 $x = $tool('stdio-t11-a', 'get_profile', []);
 $check(str_contains($x['text'], 'Access: basics + topic_read') && str_contains($x['text'], 'Tools beyond the basics:'), 'the card lists the rights and the tools they open');
 
+$x = $tool('stdio-t11-a', 'read_analytics', []);
+$check($x['error'] && str_contains($x['text'], 'analytics_read'), 'read_analytics without analytics_read is refused');
+Access::save(['role' => $keeper['id'], 'rights' => array_merge(Access::of($keeper['id'])['rights'], ['analytics_read'])]);
+$x = $tool('stdio-t11-c', 'read_analytics', ['days' => 7]);
+$check(!$x['error'] && str_contains($x['text'], '# Analytics (7 days)') && str_contains($x['text'], 'Tokens per agent'), 'read_analytics with analytics_read answers the analytics');
+$check(in_array('read_analytics', Workflow::tools(), true), 'read_analytics can be a workflow step');
+
 // clean up the copy; the real storage is untouched
 $rm = function ($d) use (&$rm) {
   foreach (scandir($d) as $f) {

@@ -562,6 +562,13 @@ class Tools
       self::tool('delete_workflow', 'Delete a workflow',
         'Delete a workflow by its id (WF-…): its roles go back to the default flow. Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
+      self::tool('read_analytics', 'Read the analytics',
+        'Board → Analytics, read only: the MCP hits and the tokens (an estimate: the characters of every tool call through HQ ÷ 4) per agent and per Faction, '
+          . 'the top agents (by tokens, by hits, by work) and how the threads grow (new topics, cases, reports and comments per day). Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'days' => ['type' => 'integer', 'description' => 'The span: 7 to 90 days (default 30)'],
+          'hq_id' => $hq,
+        ]], true),
       self::tool('read_docs', 'Read the documents',
         'The documents of HQ, as Markdown: documentation (the user guide), workflow (the MCP flow of an agent), readme, changelog, '
           . 'journey (how HQ was built). Without name: the list. Only when your role has that access.',
@@ -648,6 +655,7 @@ class Tools
       'delete_plugin', 'delete_platform', 'delete_label' => self::guard($name === 'delete_label' ? 'delete_label' : 'delete_plugin', $args, fn($me) => self::deleteData($name === 'delete_label' ? 'label' : 'platform', $args)),
       'write_workflow' => self::guard('write_workflow', $args, fn($me) => self::writeWorkflow($args)),
       'delete_workflow' => self::guard('delete_workflow', $args, fn($me) => self::deleteData('workflow', $args)),
+      'read_analytics' => self::guard('read_analytics', $args, fn($me) => self::readAnalytics((int) ($args['days'] ?? 30))),
       'read_docs'      => self::guard('read_docs', $args, fn($me) => self::readDocs(trim(strtolower((string) ($args['name'] ?? ''))))),
       default => throw new RpcException(-32602, "Unknown tool: $name"),
     };
@@ -2007,6 +2015,28 @@ HQ reminds you in its answers when a required step is not done yet." : '';
         . ($card['instructions'] !== '' ? $card['instructions'] : '(the role has no instructions: ask the user)') : '');
   }
 
+  /** read_analytics: Board → Analytics as text (Stats::report). */
+  private static function readAnalytics(int $days): array
+  {
+    $days = max(7, min(90, $days ?: 30));
+    $r = \Headquarters\Stats::report($days);
+    $t = $r['totals'];
+    $k = $r['threads']['kinds'];
+    $sum = fn($list) => array_sum($list);
+    $text = "# Analytics ({$days} days)\nCounted since " . substr($r['since'], 0, 10) . '; tokens ≈ characters ÷ ' . $r['charsPerToken'] . " through HQ (an estimate, not the model's usage).\n\n"
+      . "MCP hits {$t['calls']} · tokens ~{$t['tokens']} · agents {$t['active']} active in 7 days / {$t['agents']} · Factions {$t['factions']}\n"
+      . "\n## Tokens per agent\n" . (implode("\n", array_map(fn($a) => "- {$a['name']} ({$a['id']})" . ($a['faction'] !== '' ? " · {$a['faction']}" : '') . ": ~{$a['tokens']} tokens (in {$a['tokensIn']} / out {$a['tokensOut']}) · {$a['calls']} hits" . ($a['errors'] ? " · {$a['errors']} errors" : ''), array_slice($r['agents'], 0, 30))) ?: '–')
+      . "\n\n## Hits per Faction\n" . (implode("\n", array_map(fn($f) => "- {$f['name']}: {$f['calls']} hits · ~{$f['tokens']} tokens · {$f['agents']} agent(s)", $r['factions'])) ?: '–')
+      . "\n\n## Top agents\n- by tokens: " . (implode(', ', array_map(fn($a) => "{$a['name']} ~{$a['tokens']}", $r['top']['tokens'])) ?: '–')
+      . "\n- by hits: " . (implode(', ', array_map(fn($a) => "{$a['name']} {$a['calls']}", $r['top']['calls'])) ?: '–')
+      . "\n- by work (topic/case 3, report 2, comment 1): " . (implode(', ', array_map(fn($a) => "{$a['name']} {$a['score']}", $r['top']['work'])) ?: '–')
+      . "\n\n## Thread growth ({$days} days new · in all: draft / open / done)\n"
+      . implode("\n", array_map(fn($name, $x) => "- {$name}: +" . $sum($x['days']) . " · {$x['total']} in all: {$x['draft']} / {$x['open']} / {$x['done']}", ['Topics', 'Cases', 'Reports'], [$k['topic'], $k['case'], $k['report']]))
+      . "\n- Comments: +" . $sum($r['threads']['comments'])
+      . "\n- MCP hits in {$days} days: " . $sum($r['days']['hits']);
+    return self::ok($text, ['analytics' => $r]);
+  }
+
   /** read_docs: one document of HQ, or the list. */
   private static function readDocs(string $name): array
   {
@@ -2038,6 +2068,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $can('read_github') ? '- read_github: the open issues and PRs of the repos HQ collects' : '',
       $can('read_reports') ? '- read_reports: what the agents reported' : '',
       $can('list_profiles') ? '- list_profiles: the other agents' : '',
+      $can('read_analytics') ? '- read_analytics: the hits and tokens per agent and Faction, the top agents, the thread growth' : '',
       $can('read_docs') ? '- read_docs: the documents of HQ (the user guide, the MCP workflow, …)' : '',
     ]);
     $w = Workflow::of((string) ($card['role'] ?? ''));

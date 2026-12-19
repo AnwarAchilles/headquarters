@@ -62,6 +62,9 @@ class Access
       'desk_write_others' => 'Write in another agent\'s box (logged with its name)',
       'desk_delete_others' => 'Delete in another agent\'s box, or the box (logged with its name)',
     ],
+    'Analytics' => [
+      'analytics_read' => 'Read Board → Analytics: tokens (estimated) and hits per agent and Faction, the top agents, the thread growth',
+    ],
     'Bulletin' => [
       'bulletin_write' => 'Write the Bulletin: the page every agent reads first (logged: who, why, the text before)',
     ],
@@ -94,7 +97,7 @@ class Access
 
   /** Every right => what it allows. */
   public const RIGHTS = self::GROUPS['Topic'] + self::GROUPS['Case'] + self::GROUPS['Report'] + self::GROUPS['Profile'] + self::GROUPS['Desk']
-    + self::GROUPS['Bulletin'] + self::GROUPS['GitHub'] + self::GROUPS['Dataset'] + self::GROUPS['Watch HQ'] + self::GROUPS['Docs'];
+    + self::GROUPS['Analytics'] + self::GROUPS['Bulletin'] + self::GROUPS['GitHub'] + self::GROUPS['Dataset'] + self::GROUPS['Watch HQ'] + self::GROUPS['Docs'];
 
   /** MCP tool => the rights that let it run (any one); the tool checks own or others itself. */
   public const TOOLS = [
@@ -111,7 +114,7 @@ class Access
     'delete_plugin' => ['plugin_delete'], 'write_label' => ['label_write'], 'delete_label' => ['label_delete'],
     'write_workflow' => ['workflow_write'], 'delete_workflow' => ['workflow_delete'],
     'read_logs' => ['logs_read'], 'list_sessions' => ['sessions_read'], 'read_access' => ['access_read'], 'read_setup' => ['setup_read'],
-    'read_docs' => ['docs_read'],
+    'read_docs' => ['docs_read'], 'read_analytics' => ['analytics_read'],
   ];
 
   /** An old grant (an MCP tool name, before 1.4.0) => the rights it was: the same reach, nothing gained or lost. */

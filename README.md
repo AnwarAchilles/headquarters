@@ -94,7 +94,7 @@ Then say in the chat: *"masuk HQ dulu"*. The agent enters Headquarters itself:
    - **Report**: `report_read` (its own and the ones that mention it; `_others` = every agent's), `report_write` (send), `report_comment`, `report_delete` (+ `_others`)
    - **Profile**: `profile_list_others`, `profile_read_others`, `profile_write_others`, `profile_photo_others`, `profile_block_others`, `profile_delete_others` (a squadmate's profile needs none)
    - **Desk**: `desk_list_others`, `desk_read_others`, `desk_write_others`, `desk_delete_others` (its own boxes are basic)
-   - **Bulletin** `bulletin_write` · **GitHub** `github_read`, `github_collect` · **Docs** `docs_read`
+   - **Analytics** `analytics_read` (`read_analytics`: Board → Analytics, read only) · **Bulletin** `bulletin_write` · **GitHub** `github_read`, `github_collect` · **Docs** `docs_read`
    - **Dataset**: `dataset_read`, `role_write`, `role_delete`, `plugin_write`, `plugin_delete`, `label_write`, `label_delete`, `workflow_write`, `workflow_delete` (the Access itself stays owner only)
    - **Watch HQ**: `logs_read`, `sessions_read`, `access_read`, `setup_read`, `mainframe_read_others`
 
