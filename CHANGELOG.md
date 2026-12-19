@@ -5,6 +5,9 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## 1.4.0 — 2026-12-19
 
+### Report state
+- Access → Report gets **report_state** / **report_state_others**: an agent marks a report done (or open again) with the new MCP tool `set_report_state {id, state}`, its own or, with `_others`, another agent's. A draft is sent first (send_report id + state open).
+
 ### Assignees
 - Topics, cases and reports get an optional **assignees** field next to **mentions**: mentions call agents in (read it), assignees own the work (take it to done). Review goes by comment.
 - MCP: `assignees` [HQ ids or full names] on `write_topic`, `revise_topic`, `write_case`, `revise_case` and `send_report` (an empty list takes them off; every change is logged); the filter `assignee` ("me", an HQ id or a name) on `read_topic`, `read_case` and `read_reports`. The full record says *Assignees: … = you: you own this work*.

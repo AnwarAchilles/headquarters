@@ -9,6 +9,7 @@ require __DIR__ . '/lib.php';
 
 use Headquarters\Access;
 use Headquarters\Mcp\Server;
+use Headquarters\Report;
 use Headquarters\Role;
 use Headquarters\Workflow;
 
@@ -48,8 +49,8 @@ $tool = function (string $session, string $name, array $args) use (&$n) {
 $check($a['rights'] === ['case_state', 'case_state_others', 'report_read', 'report_read_others', 'desk_list_others', 'desk_read_others', 'desk_write_others', 'desk_delete_others'], 'old tool grants become their rights (set_case_state = own + others)');
 $check(!array_intersect(Workflow::tools(), array_keys(Access::RIGHTS)) && in_array('set_case_state', Workflow::tools(), true), 'workflow steps name MCP tools, never rights');
 
-Access::save(['role' => $worker['id'], 'rights' => ['topic_read', 'topic_write', 'case_read', 'case_write', 'case_state', 'case_delete', 'report_write', 'report_read', 'report_delete', 'bogus_right']]);
-Access::save(['role' => $keeper['id'], 'rights' => ['topic_read', 'case_read', 'case_state_others', 'case_delete_others', 'topic_write_others', 'report_read', 'report_read_others', 'report_delete_others']]);
+Access::save(['role' => $worker['id'], 'rights' => ['topic_read', 'topic_write', 'case_read', 'case_write', 'case_state', 'case_delete', 'report_write', 'report_read', 'report_state', 'report_delete', 'bogus_right']]);
+Access::save(['role' => $keeper['id'], 'rights' => ['topic_read', 'case_read', 'case_state_others', 'case_delete_others', 'topic_write_others', 'report_read', 'report_read_others', 'report_state_others', 'report_delete_others']]);
 $check(!in_array('bogus_right', Access::of($worker['id'])['rights'], true), 'an unknown right is dropped');
 $check(Access::tool($worker['id'], 'set_case_state') && !Access::tool($worker['id'], 'list_profiles') && Access::tool($worker['id'], 'read_inbox'), 'Access::tool: a right lets its tool run; basics always run');
 
@@ -96,6 +97,13 @@ $x = $tool('stdio-t11-a', 'read_reports', ['limit' => 100]);
 $check(str_contains($x['text'], $rp), 'report_read: its own report is listed');
 $x = $tool('stdio-t11-c', 'read_reports', ['limit' => 100]);
 $check(str_contains($x['text'], $rp), 'report_read_others: every agent\'s report is listed');
+
+$x = $tool('stdio-t11-b', 'set_report_state', ['id' => $rp, 'state' => 'done']);
+$check($x['error'] && str_contains($x['text'], 'report_state_others'), 'report_state without _others: another agent\'s report is refused');
+$x = $tool('stdio-t11-a', 'set_report_state', ['id' => $rp, 'state' => 'done']);
+$check(!$x['error'] && Report::get($rp)['state'] === 'done', 'report_state: its own report is done');
+$x = $tool('stdio-t11-c', 'set_report_state', ['id' => $rp, 'state' => 'open']);
+$check(!$x['error'] && Report::get($rp)['state'] === 'open', 'report_state_others: the keeper opens it again');
 
 $x = $tool('stdio-t11-b', 'delete_report', ['id' => $rp]);
 $check($x['error'] && str_contains($x['text'], 'report_delete_others'), 'report_delete without _others: another agent\'s report is refused');

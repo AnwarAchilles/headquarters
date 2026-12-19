@@ -74,7 +74,7 @@ flowchart LR
 - **With a right** (Dataset → Access; subject first, `_others` = on what other agents made):
   - **Topic:** `topic_read` → read_topic · `topic_write` → write_topic, revise_topic on its own · `topic_write_others` → revise_topic on another's · `topic_comment` · `topic_state` / `_others` → set_topic_state · `topic_delete` / `_others` → delete_topic.
   - **Case:** the same with `case_…` → read_case, write_case, revise_case, comment_case, set_case_state, delete_case. A comment asks or answers; a piece of work is a report.
-  - **Report:** `report_write` → send_report · `report_read` (own + mentioned) / `report_read_others` (all) → read_reports · `report_comment` · `report_delete` / `_others` → delete_report.
+  - **Report:** `report_write` → send_report · `report_read` (own + mentioned) / `report_read_others` (all) → read_reports · `report_comment` · `report_state` / `_others` → set_report_state · `report_delete` / `_others` → delete_report.
   - **Profile, Desk, Watch HQ, Dataset, GitHub, Bulletin, Docs:** `profile_…_others`, `desk_…_others`, `logs_read`, `sessions_read`, `access_read`, `setup_read`, `dataset_read`, `role_write` …, `github_read`, `bulletin_write`, `analytics_read` (read_analytics), `docs_read`.
 - On another agent's record a tool answers "not yours: needs …_others" when the role lacks the Others right.
 

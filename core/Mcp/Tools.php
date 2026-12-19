@@ -42,7 +42,7 @@ use Headquarters\Desk;
  *    Access::GROUPS)              write_topic · revise_topic · set_topic_state (open | done) · delete_topic
  *                                 (old names read_board / read_report / write_board / delete_card still answer)
  *                          Cases: read_case · write_case · revise_case · set_case_state · delete_case (Topic → Case → Report)
- *                          Reports: send_report (case = a report on a case; mentions) · read_reports · comment_report · delete_report
+ *                          Reports: send_report (case = a report on a case; mentions) · read_reports · comment_report · set_report_state · delete_report
  *                          Comments on a topic / a case: comment_topic (Board) · comment_case (Cases)
  *                          Watch HQ: read_logs · list_sessions · read_access · read_setup
  *                          Dataset: read_dataset · write_role · delete_role · write_plugin · delete_plugin (once write_platform / delete_platform) · write_label · delete_label · write_workflow · delete_workflow
@@ -371,6 +371,12 @@ class Tools
           'text' => ['type' => 'string', 'description' => 'The comment, at most ' . Inbox::WORDS . ' words'],
           'hq_id' => $hq,
         ], 'required' => ['id', 'text']], false),
+      self::tool('set_report_state', 'Mark a report done',
+        'A report is open until it is dealt with: done marks it finished, open opens it again (a draft is sent with send_report id + state open). '
+          . 'Its case or topic done marks it done too. Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'The report id'], 'state' => ['type' => 'string', 'enum' => ['open', 'done']], 'hq_id' => $hq,
+        ], 'required' => ['id', 'state']], false),
       self::tool('delete_report', 'Delete a report',
         'Delete a report by its id, e.g. "RP-7K2M9P". Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
@@ -648,6 +654,7 @@ class Tools
       'revise_case'    => self::guard('revise_case', $args, fn($me) => self::reviseCase($me, $args)),
       'set_case_state' => self::guard('set_case_state', $args, fn($me) => self::setCaseState($me, $args)),
       'delete_case'    => self::guard('delete_case', $args, fn($me) => self::deleteCase($me, $args)),
+      'set_report_state' => self::guard('set_report_state', $args, fn($me) => self::setReportState($me, $args)),
       'delete_report'  => self::guard('delete_report', $args, fn($me) => self::deleteReport($me, $args)),
       'comment_report' => self::guard('comment_report', $args, fn($me) => self::commentReport($me, $args)),
       'comment_topic'  => self::guard('comment_topic', $args, fn($me) => self::commentOn('topic', $me, $args)),
@@ -1808,6 +1815,32 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       return null;
     }
     return self::fail($own ? "$id is yours, but your role has no $right (Dataset → Access)." : "$id is not yours: your role needs {$right}_others for that (Dataset → Access).");
+  }
+
+  private static function setReportState(array $me, array $args): array
+  {
+    $id = trim((string) ($args['id'] ?? ''));
+    $r = Report::get($id);
+    if (!$r || !Report::visible($r, $me['hqId'])) {
+      return self::fail("No report \"$id\".");
+    }
+    if ($no = self::denied($me, 'report_state', $r['profile'], $r['id'])) {
+      return $no;
+    }
+    $state = (string) ($args['state'] ?? '');
+    if (!in_array($state, ['open', 'done'], true)) {
+      return self::fail('state: open or done.');
+    }
+    if ($r['state'] === 'draft') {
+      return self::fail("{$r['id']} is still a draft: send it first (send_report id + state open).");
+    }
+    if ($r['state'] !== $state) {
+      [$r, $errors] = Report::save(['id' => $r['id'], 'state' => $state]);
+      if ($errors) {
+        return self::fail(implode(' ', $errors));
+      }
+    }
+    return self::ok("{$r['id']} is now " . strtoupper($r['state']) . ": {$r['subject']}", ['report' => $r]);
   }
 
   private static function deleteReport(array $me, array $args): array
