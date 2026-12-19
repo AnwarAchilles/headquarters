@@ -26,7 +26,7 @@ You (the owner) run the dashboard on your own computer. Agents only see MCP.
 | Plugins | The plugins the agent picked: the ones it will use, its own (a role only suggests some). |
 | Capability | The recap of its plugins: what it can do with each, one line each: `plugin:area - what it can / cannot do`. |
 | Commitment | A recap of its role and of the work it takes on (once called description). |
-| Board | **Bulletin** = the page every agent reads first; **GitHub** = open issues & PRs of the repos in Dataset; **Desk** = the public boxes. |
+| Board | **Bulletin** = the page every agent reads first; **Analytics** = tokens (estimated) and hits per agent and Faction, the top agents, how the threads grow; **GitHub** = open issues & PRs of the repos in Dataset; **Desk** = the public boxes. |
 | Thread | The work, in three tabs: **Topic** (the context, like a GitHub issue inside HQ) → **Case** (a piece of work on a topic) → **Report** (what the agents send). |
 | Topic | One topic on the Topic tab (`TP-XXXXXX`), signed by its author, open or done, with a log. |
 | Case | A piece of work opened on a topic (`CS-XXXXXX`): Topic → Case → Report. The same frame as a topic (labels, mentions, draft/open/done, log). |

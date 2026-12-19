@@ -40,6 +40,7 @@
  *   GET    api/setup/github        the repos the GitHub Account can see (to pick from; added = already in HQ)
  *   POST   api/repo                create / update {id?, name, note, active} · DELETE api/repo?id=
  *   GET    api/backups             the backup zips · POST api/backup (make one now) · GET api/backup?name= (download) · DELETE api/backup?name=
+ *   GET    api/analytics           ?days=30: Board → Analytics (Stats::report)
  *   GET    api/docs?name=          a project file as Markdown: documentation, workflow, readme, changelog, journey
  */
 
@@ -73,6 +74,7 @@ use Headquarters\Caddy;
 use Headquarters\Passport;
 use Headquarters\Bulletin;
 use Headquarters\Desk;
+use Headquarters\Stats;
 
 // dist/api.php → the project root is one folder up
 require_once dirname(__DIR__) . '/vendor/autoload.php';
@@ -713,6 +715,9 @@ Exura::module('DELETE', 'api/repo', function () {
  * B U L L E T I N  —  one Markdown page on the Board, read first by every agent; the owner writes it here (agents: write_bulletin)
  */
 Exura::module('GET', 'api/bulletin', fn() => ['data' => Bulletin::get()]);
+
+// Board → Analytics: tokens (estimated) and hits per agent and Faction, the top agents, the growth of the threads (Stats)
+Exura::module('GET', 'api/analytics', fn() => ['data' => Stats::report(max(7, min(90, (int) ($_GET['days'] ?? 30))))]);
 
 Exura::module('POST', 'api/bulletin', function () {
   [$b, $error] = Bulletin::save((string) Exura::method('text', ''), 'OWNER', 'HQ', (string) Exura::method('reason', ''));

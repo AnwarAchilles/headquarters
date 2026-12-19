@@ -182,6 +182,13 @@ class Server
       'note' => $method === 'initialize' ? 'protocol ' . ($result['protocolVersion'] ?? '') : strtok($text, "\n"),
       'probe' => self::probe($params),
     ]);
+    if ($method === 'tools/call') {
+      // Board → Analytics: the hits and the text in and out (an estimate of the tokens the agent spent through HQ)
+      $out = is_array($result) ? array_sum(array_map(fn($c) => strlen((string) ($c['text'] ?? '')), (array) ($result['content'] ?? []))) : 0;
+      $p = $profile !== '' ? \Headquarters\Profile::get($profile) : null;
+      \Headquarters\Stats::add($p ? $p['hqId'] : '', (string) ($s['client']['name'] ?? ($p['client']['name'] ?? '')), (string) ($params['name'] ?? ''),
+        !(is_array($result) && !empty($result['isError'])), strlen((string) json_encode($args, JSON_UNESCAPED_UNICODE)), $out);
+    }
   }
 
   /** The session of this request: the one the client sent, else a guessed one (HTTP without the header). */

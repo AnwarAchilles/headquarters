@@ -1060,9 +1060,11 @@ const Board = {
     document.getElementById('board-frame').hidden = source !== 'frame';
     document.getElementById('board-bulletin').hidden = source !== 'bulletin';
     document.getElementById('board-desk').hidden = source !== 'desk';
+    document.getElementById('board-analytics').hidden = source !== 'analytics';
+    if (source === 'analytics') Analytics.load();
     if (source === 'bulletin') Bulletin.load();
     if (source === 'desk') DeskBoard.load();
-    history.replaceState(null, '', source === 'frame' ? '/?board=github' : source === 'desk' ? '/?board=desk' : '/');
+    history.replaceState(null, '', source === 'frame' ? '/?board=github' : source === 'desk' ? '/?board=desk' : source === 'analytics' ? '/?board=analytics' : '/');
   },
 
   init() {
@@ -1089,7 +1091,8 @@ const Board = {
       if (i) this.view(i);
     });
     const board = new URLSearchParams(location.search).get('board');
-    this.pick(board === 'github' ? 'frame' : board === 'desk' ? 'desk' : 'bulletin');
+    Analytics.init();
+    this.pick(board === 'github' ? 'frame' : board === 'desk' ? 'desk' : board === 'analytics' ? 'analytics' : 'bulletin');
     Bulletin.init();
     DeskBoard.init();
     this.load();
@@ -3911,6 +3914,116 @@ const Desk = {
 };
 
 // the Board's Desk tab: the public boxes (desk_box public), a click opens the box in the Desk modal
+/* ============================================================
+ * ANALYTICS — Board → Analytics (GET api/analytics?days=N, core/Stats.php): estimated tokens and hits per agent and Faction,
+ * the top agents, the daily MCP hits and how the threads (topics, cases, reports, comments) grow. Plain HTML bars, one hue.
+ * ============================================================ */
+
+const Analytics = {
+  days: 30,
+  data: null,
+  ready: false,
+
+  init() {
+    if (this.ready) return;
+    this.ready = true;
+    document.getElementById('an-span').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-days]');
+      if (!b) return;
+      this.days = +b.dataset.days;
+      document.querySelectorAll('#an-span button').forEach((x) => x.classList.toggle('active', x === b));
+      this.load();
+    });
+  },
+
+  async load() {
+    try { this.data = await UI.api('analytics?days=' + this.days); } catch (err) { document.getElementById('analytics').innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
+    this.paint();
+  },
+
+  num: (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n)),
+
+  // one row: a label, a bar (its share of the largest), the value
+  bar(label, value, max, title) {
+    const w = max ? Math.max(2, Math.round(value / max * 100)) : 0;
+    return `<div class="hq-an-bar" title="${UI.esc(title)}"><div class="hq-an-bar-label">${label}</div><div class="hq-an-bar-track"><span style="width:${w}%"></span></div><b>${this.num(value)}</b></div>`;
+  },
+
+  // columns per day (one series): the day in the tooltip
+  columns(days, unit) {
+    const list = Object.entries(days);
+    const max = Math.max(1, ...list.map(([, v]) => v));
+    const sum = list.reduce((a, [, v]) => a + v, 0);
+    return `<div class="hq-an-cols">${list.map(([d, v]) => `<span title="${UI.esc(d)}: ${v} ${unit}"><i style="height:${v ? Math.max(4, Math.round(v / max * 100)) : 0}%"></i></span>`).join('')}</div>
+      <div class="hq-an-axis"><small>${UI.esc(list[0][0].slice(5))}</small><small>${sum} ${UI.esc(unit)} · max ${max}/day</small><small>${UI.esc(list[list.length - 1][0].slice(5))}</small></div>`;
+  },
+
+  who(a) {
+    return `${Card.chip(a.id, a.name, a.photo)}<span><b>${UI.esc(a.name)}</b>${a.gone ? ' <small class="hq-muted">(deleted)</small>' : ''}</span>`;
+  },
+
+  paint() {
+    const d = this.data;
+    const el = document.getElementById('analytics');
+    const t = d.totals;
+    const k = d.threads.kinds;
+    document.getElementById('an-since').textContent = `Counted since ${String(d.since).slice(0, 10)}${d.seeded ? ` (the first ${d.seeded} hits from the Logs, without sizes)` : ''} · tokens ≈ characters ÷ ${d.charsPerToken} through HQ`;
+    const tile = (label, value, note) => `<div class="hq-card hq-an-tile"><small class="hq-muted">${label}</small><b>${value}</b><small class="hq-muted">${note}</small></div>`;
+    const maxTok = Math.max(1, ...d.agents.map((a) => a.tokens));
+    const maxHit = Math.max(1, ...d.factions.map((f) => f.calls));
+    const top = (title, list, value, note) => `<div class="hq-card hq-an-top"><h4>${title}</h4>${list.length ? `<ol>${list.map((a) => `<li><div class="hq-row">${this.who(a)}</div><span><b>${this.num(value(a))}</b> <small class="hq-muted">${note(a)}</small></span></li>`).join('')}</ol>` : '<small class="hq-muted">Nothing yet.</small>'}</div>`;
+    const kind = (name, x, icon) => `<div class="hq-card hq-an-kind"><div class="hq-row"><h4><i class="bx ${icon}"></i> ${name}</h4><span class="hq-push hq-row">${['draft', 'open', 'done'].map((s) => `<span class="hq-chip" title="${s}">${s} ${x[s] || 0}</span>`).join('')}</span></div>
+      <small class="hq-muted">${x.total} in all · ${Object.values(x.days).reduce((a, b) => a + b, 0)} new in ${this.days} days</small>${this.columns(x.days, 'new')}</div>`;
+    el.innerHTML = `
+      <div class="hq-an-tiles">
+        ${tile('MCP hits', this.num(t.calls), 'tool calls through HQ')}
+        ${tile('Tokens (est.)', this.num(t.tokens), 'arguments + answers ÷ ' + d.charsPerToken)}
+        ${tile('Agents', `${t.active} <small>/ ${t.agents}</small>`, 'active in 7 days / in HQ')}
+        ${tile('Factions', t.factions, 'AI platforms that called')}
+        ${tile('Threads', k.topic.total + k.case.total + k.report.total, `${k.topic.total} topics · ${k.case.total} cases · ${k.report.total} reports`)}
+      </div>
+
+      <div class="hq-an-grid">
+        <div class="hq-card hq-an-wide">
+          <h4>Tokens per agent <small class="hq-muted">estimated: what passed through HQ, not the model's own usage</small></h4>
+          ${d.agents.length ? `<div class="hq-table-scroll"><table class="hq-table hq-an-table"><thead><tr><th>Agent</th><th>Faction</th><th>Hits</th><th>Tokens in / out</th><th class="hq-an-col-bar">Tokens</th><th>Last</th></tr></thead><tbody>${d.agents.map((a) => `
+            <tr><td><div class="hq-row">${this.who(a)}</div></td><td>${UI.esc(a.faction || '–')}</td>
+            <td title="${a.errors} error(s)">${this.num(a.calls)}${a.errors ? ` <small class="hq-muted">· ${a.errors} err</small>` : ''}</td>
+            <td><small>${this.num(a.tokensIn)} / ${this.num(a.tokensOut)}</small></td>
+            <td class="hq-an-col-bar">${this.bar('', a.tokens, maxTok, `${a.name}: ~${a.tokens} tokens · most used: ${Object.entries(a.tools).map(([n, c]) => `${n} ${c}`).join(', ')}`)}</td>
+            <td>${a.last ? UI.when(a.last) : '–'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="hq-empty">No tool calls counted yet.</div>'}
+        </div>
+
+        <div class="hq-card">
+          <h4>Hits per Faction</h4>
+          ${d.factions.map((f) => this.bar(`${UI.esc(f.name)} <small class="hq-muted">${f.agents} agent${f.agents === 1 ? '' : 's'}</small>`, f.calls, maxHit, `${f.name}: ${f.calls} hits · ~${f.tokens} tokens`)).join('') || '<small class="hq-muted">Nothing yet.</small>'}
+          <small class="hq-muted hq-an-note">A client not named in Dataset → Faction counts under its own client name.</small>
+        </div>
+
+        <div class="hq-card">
+          <h4>MCP hits per day</h4>
+          ${this.columns(d.days.hits, 'hits')}
+          <h4 class="hq-an-sub">Tokens per day (est.)</h4>
+          ${this.columns(d.days.tokens, 'tokens')}
+        </div>
+      </div>
+
+      <div class="hq-an-tops">
+        ${top('Top by tokens', d.top.tokens, (a) => a.tokens, (a) => `~tokens · ${a.calls} hits`)}
+        ${top('Top by hits', d.top.calls, (a) => a.calls, (a) => `hits · ~${this.num(a.tokens)} tokens`)}
+        ${top('Top by work', d.top.work, (a) => a.score, (a) => `pts · ${a.topic} topics, ${a.case} cases, ${a.report} reports, ${a.comments} comments`)}
+      </div>
+
+      <h4 class="hq-an-title">Thread growth</h4>
+      <div class="hq-an-kinds">
+        ${kind('Topics', k.topic, 'bx-building')}
+        ${kind('Cases', k.case, 'bx-briefcase')}
+        ${kind('Reports', k.report, 'bx-news')}
+        <div class="hq-card hq-an-kind"><h4><i class="bx bx-message"></i> Comments</h4><small class="hq-muted">on topics, cases and reports</small>${this.columns(d.threads.comments, 'comments')}</div>
+      </div>`;
+  },
+};
+
 const DeskBoard = {
   list: [],
   q: '',
