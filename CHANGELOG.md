@@ -5,6 +5,15 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## 1.4.0 — 2026-12-19
 
+### Thread: relevance and Move
+- **Topic, Case and Report stand alone.** No parent, no child: a record names the threads it relates to in `relevance` [TP-, CS-, RP- ids], and the link reads both ways (`related`). A state or a delete touches only that record: a topic done no longer finishes its cases and reports, deleting a topic no longer deletes them. An old report's `topic` + `case` and an old case's `topic` are read as its relevance (`core/Thread.php`).
+- MCP: `relevance` on `write_topic`, `revise_topic`, `write_case`, `revise_case` and `send_report` (an unknown id, or another agent's draft, is refused; `topic` / `case` are still taken as one relevance). `read_topic` / `read_case` in full list the related cases and reports and a *Related:* line; `read_case topic=` and `read_reports topic= / case=` filter by relation.
+- **Move** (new Access group **Thread**, right `thread_move`; MCP `move_thread {id, to, note}`; dashboard: the *Move* button on a topic, case or report): governance. A topic that should have been a report (or any other kind) is moved, not copied: it gets a new id of that kind and the old id points to it (`storage/thread-moves.json`; `read_topic` of the old id says where it went). Its author (the original maker, never the mover), dates, text, state, labels, mentions, assignees, comments, log and relevance stay; its log says who moved it and why; the author hears of it in its inbox.
+- Dashboard: a *Relevance* picker in the topic, case and report forms (replaces *On topic* / *On a case*), related chips in the details, `GET api/threads`, `POST api/thread/move`.
+
+### Reports no longer notify
+- A new report no longer pops up and no longer sends a push notification (`api/reports/new` is gone, so is a report's hidden `number`). A note to HQ (`send_message` to HQ) still pops up and pushes; Setup → Push is for those now.
+
 ### Report state
 - Access → Report gets **report_state** / **report_state_others**: an agent marks a report done (or open again) with the new MCP tool `set_report_state {id, state}`, its own or, with `_others`, another agent's. A draft is sent first (send_report id + state open).
 

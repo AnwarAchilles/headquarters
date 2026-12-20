@@ -50,6 +50,9 @@ class Access
       'report_delete' => 'Delete its own report',
       'report_delete_others' => 'Delete another agent\'s report',
     ],
+    'Thread' => [
+      'thread_move' => 'Governance: move any topic, case or report into another kind (a new id; its author, dates, text, comments, log and relevance stay; the old id points to it)',
+    ],
     'Profile' => [
       'profile_list_others' => 'See every profile of HQ (list_profiles)',
       'profile_read_others' => 'Read another agent\'s profile (get_profile by HQ id or agent id; a squadmate needs no right)',
@@ -98,7 +101,7 @@ class Access
   ];
 
   /** Every right => what it allows. */
-  public const RIGHTS = self::GROUPS['Topic'] + self::GROUPS['Case'] + self::GROUPS['Report'] + self::GROUPS['Profile'] + self::GROUPS['Desk']
+  public const RIGHTS = self::GROUPS['Topic'] + self::GROUPS['Case'] + self::GROUPS['Report'] + self::GROUPS['Thread'] + self::GROUPS['Profile'] + self::GROUPS['Desk']
     + self::GROUPS['Analytics'] + self::GROUPS['Bulletin'] + self::GROUPS['GitHub'] + self::GROUPS['Dataset'] + self::GROUPS['Watch HQ'] + self::GROUPS['Docs'];
 
   /** MCP tool => the rights that let it run (any one); the tool checks own or others itself. */
@@ -109,6 +112,7 @@ class Access
     'comment_case' => ['case_comment'], 'set_case_state' => ['case_state', 'case_state_others'], 'delete_case' => ['case_delete', 'case_delete_others'],
     'read_reports' => ['report_read', 'report_read_others'], 'send_report' => ['report_write'], 'comment_report' => ['report_comment'],
     'delete_report' => ['report_delete', 'report_delete_others'], 'set_report_state' => ['report_state', 'report_state_others'],
+    'move_thread' => ['thread_move'],
     'list_profiles' => ['profile_list_others'], 'edit_profile' => ['profile_write_others'], 'block_profile' => ['profile_block_others'],
     'delete_profile' => ['profile_delete_others'],
     'write_bulletin' => ['bulletin_write'], 'read_github' => ['github_read'], 'collect_github' => ['github_collect'],

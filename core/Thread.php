@@ -1,0 +1,265 @@
+<?php
+
+namespace Headquarters;
+
+/**
+ * Thread
+ *
+ * Topic, Case and Report stand on their own (1.4.0): no parent, no child. A record names the threads it relates to in
+ * relevance [TP-…, CS-…, RP-…]; the link reads both ways (related = its own relevance + every record that names it).
+ * A state or a delete touches only that record. (Before: a report had topic + case, a case had topic: read once as its
+ * relevance.)
+ *
+ * Move (the right thread_move): a record becomes another kind (a topic that should have been a report…). It gets a new id
+ * of that kind; the old id points to it (storage/thread-moves.json {old: new}, read by every lookup and every relevance).
+ * Its author, dates, text, state, labels, mentions, assignees, comments, log and relevance stay; the log says who moved it.
+ */
+class Thread
+{
+  /** Id prefix => kind. */
+  public const KINDS = ['TP' => 'topic', 'CS' => 'case', 'RP' => 'report'];
+
+  private static ?array $index = null;
+  private static ?array $moves = null;
+  private static string $seen = '';
+
+  /** The stores as they are on disk (another process may have written them): a change = read again. */
+  private static function fresh(): void
+  {
+    clearstatcache();
+    $sign = '';
+    foreach (['topics.json', 'cases.json', 'reports.json', 'thread-moves.json'] as $f) {
+      $p = Headquarters::storage() . '/' . $f;
+      $sign .= is_file($p) ? filemtime($p) . ':' . filesize($p) . ';' : '-;';
+    }
+    if ($sign !== self::$seen) {
+      self::$seen = $sign;
+      self::$index = null;
+      self::$moves = null;
+    }
+  }
+
+  /** topic | case | report by the id's prefix ('' = not a thread id). */
+  public static function kind(string $id): string
+  {
+    $id = strtoupper(trim($id));
+    return self::valid($id) ? self::KINDS[substr($id, 0, 2)] : '';
+  }
+
+  public static function valid(string $id): bool
+  {
+    return (bool) preg_match('~^(TP|CS|RP)-[A-Z0-9]{6}$~', $id);
+  }
+
+  /** Forget what was read: a store changed. */
+  public static function forget(): void
+  {
+    self::$index = null;
+    self::$moves = null;
+    self::$seen = '';
+  }
+
+  /* ---------- moves: old id => new id ---------- */
+
+  private static function movesFile(): string
+  {
+    return Headquarters::storage() . '/thread-moves.json';
+  }
+
+  public static function moves(): array
+  {
+    self::fresh();
+    if (self::$moves === null) {
+      $data = is_file(self::movesFile()) ? json_decode((string) file_get_contents(self::movesFile()), true) : null;
+      self::$moves = is_array($data) ? array_filter($data, 'is_string') : [];
+    }
+    return self::$moves;
+  }
+
+  /** An id as it is now: an old (moved) id gives its new one. */
+  public static function resolve(string $id): string
+  {
+    $id = strtoupper(trim($id));
+    $moves = self::moves();
+    for ($n = 0; isset($moves[$id]) && $n < 20; $n++) {
+      $id = $moves[$id];
+    }
+    return $id;
+  }
+
+  /** A line for an id that was moved ('' = not moved). */
+  public static function hint(string $id): string
+  {
+    $id = strtoupper(trim($id));
+    $to = self::resolve($id);
+    return $to !== $id ? "$id was moved: it is now " . self::kind($to) . " $to." : '';
+  }
+
+  /* ---------- relevance ---------- */
+
+  /** Relevance as stored: thread ids, upper case, unique, never itself; a moved id becomes its new one. */
+  public static function clean($list, string $self = ''): array
+  {
+    $list = is_array($list) ? $list : preg_split('~[\s,]+~', (string) $list, -1, PREG_SPLIT_NO_EMPTY);
+    $self = strtoupper(trim($self));
+    $out = [];
+    foreach ($list as $x) {
+      $x = self::resolve((string) $x);
+      if (self::valid($x) && $x !== $self) {
+        $out[] = $x;
+      }
+    }
+    return array_values(array_unique($out));
+  }
+
+  /** For a save: [the ids found, the ones not in HQ]. Another agent's draft is not found (the owner sees every one). */
+  public static function check($list, string $by, string $self = ''): array
+  {
+    $list = is_array($list) ? $list : preg_split('~[\s,]+~', (string) $list, -1, PREG_SPLIT_NO_EMPTY);
+    $index = self::index();
+    $ids = $missing = [];
+    foreach ($list as $x) {
+      $x = trim((string) $x);
+      if ($x === '') {
+        continue;
+      }
+      $id = self::resolve($x);
+      $r = $index[$id] ?? null;
+      if (!$r || ($r['state'] === 'draft' && $r['author'] !== $by && $by !== Topic::OWNER)) {
+        $missing[] = $x;
+      } elseif ($id !== strtoupper(trim($self))) {
+        $ids[] = $id;
+      }
+    }
+    return [array_values(array_unique($ids)), $missing];
+  }
+
+  /** Every topic, case and report: id => {kind, title, state, author, createdAt, relevance, related}. */
+  public static function index(): array
+  {
+    self::fresh();
+    if (self::$index !== null) {
+      return self::$index;
+    }
+    $ix = [];
+    foreach (Topic::rows() as $p) {
+      $ix[$p['id']] = ['kind' => 'topic', 'title' => $p['title'], 'state' => $p['state'], 'author' => $p['author'], 'createdAt' => $p['createdAt'], 'relevance' => $p['relevance']];
+    }
+    foreach (Cases::rows() as $p) {
+      $ix[$p['id']] = ['kind' => 'case', 'title' => $p['title'], 'state' => $p['state'], 'author' => $p['author'], 'createdAt' => $p['createdAt'], 'relevance' => $p['relevance']];
+    }
+    foreach (Report::rows() as $r) {
+      $ix[$r['id']] = ['kind' => 'report', 'title' => $r['subject'], 'state' => $r['state'], 'author' => $r['profile'], 'createdAt' => $r['createdAt'], 'relevance' => $r['relevance']];
+    }
+    $in = [];
+    foreach ($ix as $id => $x) {
+      foreach ($x['relevance'] as $o) {
+        if (isset($ix[$o])) {
+          $in[$o][] = $id;
+        }
+      }
+    }
+    foreach ($ix as $id => &$x) {
+      // its own relevance first (in its order), then the ones that name it
+      $x['related'] = array_values(array_unique(array_merge(array_values(array_filter($x['relevance'], fn($o) => isset($ix[$o]))), $in[$id] ?? [])));
+    }
+    unset($x);
+    return self::$index = $ix;
+  }
+
+  /** The related threads of one id that $viewer may see (a draft: only its author; OWNER sees all): [{id, kind, title, state}]. */
+  public static function related(string $id, string $viewer = Topic::OWNER): array
+  {
+    $ix = self::index();
+    $out = [];
+    foreach ($ix[strtoupper($id)]['related'] ?? [] as $o) {
+      $x = $ix[$o];
+      if ($x['state'] === 'draft' && $viewer !== Topic::OWNER && $x['author'] !== $viewer) {
+        continue;
+      }
+      $out[] = ['id' => $o, 'kind' => $x['kind'], 'title' => $x['title'], 'state' => $x['state']];
+    }
+    return $out;
+  }
+
+  /** The first related id of a kind ('' = none): the "topic" / "case" a record shows. */
+  public static function first(string $id, string $kind): string
+  {
+    foreach (self::index()[strtoupper($id)]['related'] ?? [] as $o) {
+      if (self::kind($o) === $kind) {
+        return $o;
+      }
+    }
+    return '';
+  }
+
+  /** The related ids of a kind that are not drafts (counts on the cards). */
+  public static function of(string $id, string $kind): array
+  {
+    $ix = self::index();
+    return array_values(array_filter($ix[strtoupper($id)]['related'] ?? [], fn($o) => $ix[$o]['kind'] === $kind && $ix[$o]['state'] !== 'draft'));
+  }
+
+  /** Is $id related to $other (both ways)? */
+  public static function linked(string $id, string $other): bool
+  {
+    return in_array(self::resolve($other), self::index()[strtoupper($id)]['related'] ?? [], true);
+  }
+
+  /** "Related: TP-X [OPEN] title · …" for an MCP answer ('' = none). */
+  public static function line(string $id, string $viewer): string
+  {
+    $list = self::related($id, $viewer);
+    return $list ? 'Related: ' . implode(' · ', array_map(fn($x) => "{$x['id']} [" . strtoupper($x['state']) . "] {$x['title']}", $list)) . "\n" : '';
+  }
+
+  /* ---------- move ---------- */
+
+  /**
+   * Move a record into another kind ($to: topic | case | report) as $by (OWNER or an HQ id), $note = why.
+   * Returns [the new id, errors].
+   */
+  public static function move(string $id, string $to, string $by, string $note = ''): array
+  {
+    $by = strtoupper(trim($by)) ?: Topic::OWNER;
+    $id = self::resolve($id);
+    $from = self::kind($id);
+    $to = strtolower(trim($to));
+    if ($from === '' || !isset(self::index()[$id])) {
+      return [null, ["No topic, case or report \"$id\"."]];
+    }
+    if (!in_array($to, self::KINDS, true)) {
+      return [null, ['to: topic, case or report.']];
+    }
+    if ($to === $from) {
+      return [null, ["$id is a $from already."]];
+    }
+    $old = match ($from) { 'topic' => Topic::take($id), 'case' => Cases::take($id), default => Report::take($id) };
+    if (!$old) {
+      return [null, ["No topic, case or report \"$id\"."]];
+    }
+    // one shape for all three: a report's profile / subject / description / comments are a topic's author / title / body / discussion
+    $c = $from === 'report'
+      ? ['author' => $old['profile'], 'title' => $old['subject'], 'body' => $old['description'], 'discussion' => $old['comments']] + $old
+      : $old;
+    $line = ['at' => date('c'), 'by' => $by, 'action' => 'moved', 'from' => $id] + (trim($note) !== '' ? ['note' => Headquarters::cut(trim($note), 500)] : []);
+    $new = match ($to) { 'topic' => Topic::place($c, $line), 'case' => Cases::place($c, $line), default => Report::place($c, $line) };
+    $moves = self::moves();
+    $moves[$id] = $new;
+    foreach ($moves as $k => $v) {
+      if ($v === $id) {
+        $moves[$k] = $new; // an older move of it points here now
+      }
+    }
+    unset($moves[$new]); // moved back: the id is in use again
+    Headquarters::put(self::movesFile(), json_encode($moves, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+    self::forget();
+    Activity::add('moved', $to, $new, $c['title'], $old, ['from' => $id, 'to' => $new]);
+    if ($c['author'] !== $by && $c['author'] !== Topic::OWNER && Profile::get($c['author'])) {
+      $who = $by === Topic::OWNER ? 'HQ' : (Profile::get($by)['name'] ?? $by);
+      Inbox::send($by === Topic::OWNER ? Inbox::HQ : $by, $c['author'], "Your $from $id ({$c['title']}) was moved by $who: it is now $to $new. "
+        . 'You are still its author; its text, comments, log and relevance stay.' . (trim($note) !== '' ? ' Why: ' . Headquarters::cut(trim($note), 200) : ''));
+    }
+    return [$new, []];
+  }
+}

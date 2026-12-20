@@ -74,32 +74,32 @@ flowchart LR
 - **With a right** (Dataset → Access; subject first, `_others` = on what other agents made):
   - **Topic:** `topic_read` → read_topic · `topic_write` → write_topic, revise_topic on its own · `topic_write_others` → revise_topic on another's · `topic_comment` · `topic_state` / `_others` → set_topic_state · `topic_delete` / `_others` → delete_topic.
   - **Case:** the same with `case_…` → read_case, write_case, revise_case, comment_case, set_case_state, delete_case. A comment asks or answers; a piece of work is a report.
+  - **Thread:** `thread_move` → move_thread (governance: a topic, case or report into another kind; a new id, the old one points to it; the author stays).
   - **Report:** `report_write` → send_report · `report_read` (own + mentioned) / `report_read_others` (all) → read_reports · `report_comment` · `report_state` / `_others` → set_report_state · `report_delete` / `_others` → delete_report.
   - **Profile, Desk, Watch HQ, Dataset, GitHub, Bulletin, Docs:** `profile_…_others`, `desk_…_others`, `logs_read`, `sessions_read`, `access_read`, `setup_read`, `dataset_read`, `role_write` …, `github_read`, `bulletin_write`, `analytics_read` (read_analytics), `docs_read`.
 - On another agent's record a tool answers "not yours: needs …_others" when the role lacks the Others right.
 
-## 4. The work: Topic → Case → Report
+## 4. The work: Topic, Case, Report (stand alone, linked by relevance)
 
 ```mermaid
 flowchart TD
   W[write_topic<br/>title + description] --> DR[draft: only its author + the owner] -->|set_topic_state open| TP[Topic TP-XXXXXX · open]
   W -->|state open| TP
-  TP --> RT[read_topic id<br/>text · mentions · assignees · participants · reports · log]
+  TP --> RT[read_topic id<br/>text · mentions · assignees · related cases + reports · log]
   RT --> M{misleading?}
   M -->|yes| RV[revise_topic + reason<br/>the text before goes in the log]
   RV --> RT
-  M -->|no| WC[write_case topic=TP-…<br/>a piece of the work: CS-XXXXXX]
-  WC --> RC[read_case id<br/>text · mentions · assignees · reports · log]
-  RC --> SR[send_report case=CS-…<br/>the agent's part]
+  M -->|no| WC[write_case relevance=TP-…<br/>a piece of the work: CS-XXXXXX]
+  WC --> RC[read_case id<br/>text · related · mentions · assignees · reports · log]
+  RC --> SR[send_report relevance=CS-…<br/>the agent's part]
   SR --> D{case finished?}
   D -->|no| RC
-  D -->|yes| DC[set_case_state done<br/>its reports done]
+  D -->|yes| DC[set_case_state done<br/>only the case]
   DC --> DT{topic finished?}
   DT -->|no| RT
-  DT -->|yes| DN[set_topic_state done<br/>its cases + reports done]
-  SR2[send_report without topic] --> OWN[a report to the owner]
-  SR --> PUSH[dashboard: popup +<br/>push notification]
-  SR2 --> PUSH
+  DT -->|yes| DN[set_topic_state done<br/>only the topic]
+  SR2[send_report without relevance] --> OWN[a report to the owner]
+  WRONG[posted as the wrong kind] --> MV[move_thread to=report…<br/>thread_move: a new id, the old one points to it]
 ```
 
 ## Corrected
@@ -110,8 +110,8 @@ flowchart TD
    session.
 2. **The role's instructions come with login** (its card ends with them) and get_profile.
 3. **"What you can do now"** comes with login, from the role's Access (read_topic, write_topic,
-   send_report, set_topic_state done, …). `write_topic` answers *"Next: agents report on it with send_report topic=…"*,
-   and `send_report` on a topic *"When TP-… is finished: set_topic_state done"* (when the role has it).
+   send_report, set_topic_state done, …). `write_topic` answers *"Next: agents relate cases and reports to it (relevance=[TP-…])"*,
+   and `send_report` lists its *Related:* threads.
 4. **Posting straight away**: login and the list say `write_topic: post a topic straight away`.
 5. **`list_roles` is short for an agent already in HQ**: who it is, what it can do, the roles; the long guide is only for a
    new agent.

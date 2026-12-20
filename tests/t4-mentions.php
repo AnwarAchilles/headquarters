@@ -117,17 +117,17 @@ $check(!str_contains($tool($sb, 'read_topic', ['state' => 'all'])['text'], $did)
 $check($tool($sb, 'read_topic', ['id' => $did])['error'], 'nor by its id');
 $check(!str_contains($tool($sb, 'get_profile')['text'], "on topic $did"), 'a mention in a draft gives no hint yet');
 $check(str_contains($tool($sa, 'read_topic', ['state' => 'draft'])['text'], $did), 'its author sees it (state draft)');
-$own = $tool($sa, 'send_report', ['topic' => $did, 'description' => 'x']);
-$check($own['error'] && str_contains($own['text'], 'still your draft'), 'no report on a draft');
+$own = $tool($sb, 'send_report', ['topic' => $did, 'description' => 'x']);
+$check($own['error'] && str_contains($own['text'], 'Not a topic, case or report'), 'another agent cannot relate a report to a draft');
 $pub = $tool($sa, 'set_topic_state', ['id' => $did, 'state' => 'open']);
 $check(!$pub['error'] && str_contains($tool($sb, 'read_topic', ['state' => 'all'])['text'], $did), 'set_topic_state open publishes it: the others see it');
 $r1 = $tool($sb, 'send_report', ['topic' => $did, 'description' => 'First report.']);
 $r2 = $tool($sa, 'send_report', ['topic' => $did, 'description' => 'Second report.']);
 $tool($sa, 'set_topic_state', ['id' => $did, 'state' => 'done']);
 $states = fn() => array_column(array_filter(Headquarters\Report::all(), fn($r) => $r['topic'] === $did), 'state');
-$check($states() === ['done', 'done'], 'done: its reports are done');
+$check($states() === ['open', 'open'], 'done: its related reports keep their state');
 $tool($sa, 'set_topic_state', ['id' => $did, 'state' => 'open']);
-$check($states() === ['open', 'open'], 'opened again: every report on it is open again');
+$check(\Headquarters\Topic::get($did)['state'] === 'open', 'opened again');
 $api = t_http('POST', "$url/api/topic", json_encode(['title' => 'T4 owner draft', 'state' => 'draft']));
 $check($api['code'] === 200 && (json_decode($api['body'], true)['data']['state'] ?? '') === 'draft', 'the owner saves a new topic as a draft (api/topic state draft)');
 

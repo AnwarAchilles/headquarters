@@ -3,7 +3,7 @@
  *   UI        helpers: api(), esc(), toast(), busy(), modal open/close, confirm(), copy(), when()
  *   Status    the server dot at the top + the profile badge (GET api/status)
  *   Logs      the Logs page: MCP connections (api/sessions) + what the agents did (api/logs), every 10 s
- *   Notify    new reports pop up at the bottom right with the agent's photo (asks api/reports/new every 5 s)
+ *   Notify    notes to HQ pop up at the bottom right with the agent's photo (asks api/inbox/new every 5 s); reports never pop up
  *   Markdown  marked + DOMPurify (CDN, loaded on first use): a report's description as Markdown (cards, read view, form preview)
  *   Card      the profile card: a short view of a profile, opened by any [data-card="HQ-…"]
  *   Board     Topic: the topics (Topics, api/topics + api/topic; its reports = reports with topic), opened first · GitHub: open issues & PRs of the repos in Dataset (GET api/board, ?collect=1)
@@ -551,23 +551,23 @@ App.start();
 
 
 /* ============================================================
- * NOTIFY — new reports and notes to HQ pop up at the bottom right, with the agent's photo (asks api/reports/new and
- * api/inbox/new every 5 s, on every page)
+ * NOTIFY — notes to HQ (send_message to "HQ") pop up at the bottom right, with the agent's photo (asks api/inbox/new
+ * every 5 s, on every page). A report never pops up: it is read on the Thread page.
  * ============================================================ */
 
 const Notify = {
-  KEY: 'hq-report-seen',
   NOTE: 'hq-note-seen',
   PUSH: 'hq-push',
   EVERY: 5000,
 
   start() {
+    localStorage.removeItem('hq-report-seen'); // reports popped up before 1.4.0
     this.check();
     // with push on, a hidden tab keeps asking too (the notification is the point)
     setInterval(() => { if (!document.hidden || this.push()) this.check(); }, this.EVERY);
   },
 
-  /* ---------- push: the browser's own notifications for a new report (turned on in Setup) ---------- */
+  /* ---------- push: the browser's own notifications for a new note to HQ (turned on in Setup) ---------- */
   push() {
     return 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem(this.PUSH) === '1';
   },
@@ -606,33 +606,32 @@ const Notify = {
     }
     localStorage.setItem(this.PUSH, '1');
     this.paintPush();
-    this.notify({ profileName: 'Headquarters', subject: 'Push notifications are on', snippet: 'New reports from agents show here.', id: '' });
+    this.notify({ profileName: 'Headquarters', subject: 'Push notifications are on', snippet: 'New notes to HQ from agents show here.', id: '' });
   },
 
-  // one notification: a click brings HQ forward and opens the report (or its topic)
+  // one notification: a click brings HQ forward
   notify(r) {
     try {
       const n = new Notification(`${r.profileName || r.profile}: ${r.subject}`, {
-        body: (r.topic ? `on ${r.topic} · ` : '') + (r.snippet || ''),
+        body: r.snippet || '',
         icon: r.photo || '/assets/brand/headquarters.svg',
         tag: r.tag || r.id || 'hq-' + Date.now(), // one tag per item: the same tag replaces the last one without a sound
       });
-      n.onclick = () => { window.focus(); n.close(); if (r.topic) Topics.open(r.topic); else if (r.id) this.open(r.id); };
+      n.onclick = () => { window.focus(); n.close(); };
     } catch (e) {
       // some browsers only notify from a service worker (the app): it shows it; else the popup stays
       navigator.serviceWorker?.ready.then((reg) => reg.showNotification(`${r.profileName || r.profile}: ${r.subject}`, {
-        body: (r.topic ? `on ${r.topic} · ` : '') + (r.snippet || ''), icon: r.photo || '/assets/brand/headquarters.svg', tag: r.tag || r.id || 'hq-' + Date.now(),
-        data: { url: r.topic ? '/reports?tab=topic' : r.id ? '/reports#report-' + encodeURIComponent(r.id) : '/profiles' },
+        body: r.snippet || '', icon: r.photo || '/assets/brand/headquarters.svg', tag: r.tag || r.id || 'hq-' + Date.now(),
+        data: { url: '/profiles' },
       })).catch(() => {});
     }
   },
 
   async check() {
-    this.checkReports();
     this.checkNotes();
   },
 
-  // notes to HQ (send_message to "HQ", at most 50 words) newer than the last one seen; same way as the reports
+  // notes to HQ (send_message to "HQ", at most 50 words) newer than the last one seen (shared by every tab through localStorage)
   async checkNotes() {
     const seen = localStorage.getItem(this.NOTE);
     let d;
@@ -644,48 +643,6 @@ const Notify = {
       this.popNote({ ...m, more: i === list.length - 1 ? d.more : 0 });
       if (this.push() && (document.hidden || !document.hasFocus())) this.notify({ profileName: m.fromName, subject: 'Note to HQ', snippet: m.text, photo: m.fromPhoto, id: '', tag: m.id });
     });
-  },
-
-  // ask for reports newer than the last one seen (shared by every tab through localStorage)
-  async checkReports() {
-    const seen = localStorage.getItem(this.KEY);
-    let d;
-    try { d = await UI.api('reports/new' + (seen !== null ? '?since=' + encodeURIComponent(seen) : '')); } catch (e) { return; }
-    if (seen === null || d.latest < Number(seen)) return localStorage.setItem(this.KEY, String(d.latest)); // a new tab, or reports deleted
-    if (!d.reports.length || localStorage.getItem(this.KEY) !== seen) return; // another tab took them
-    localStorage.setItem(this.KEY, String(d.latest));
-    // the owner's own reports (written here) do not pop up
-    d.reports.filter((r) => r.profile !== 'OWNER').forEach((r, i, list) => {
-      this.pop({ ...r, more: i === list.length - 1 ? d.more : 0 });
-      if (this.push() && (document.hidden || !document.hasFocus())) this.notify(r); // not looking at HQ: the browser tells
-    });
-  },
-
-  pop(r) {
-    const box = document.getElementById('popups');
-    const el = document.createElement('div');
-    el.className = 'hq-popup';
-    el.innerHTML = `
-      ${Profiles.avatar(r, 'hq-popup-photo')}
-      <div class="hq-popup-main">
-        <div class="hq-popup-head"><b>${UI.esc(r.profileName || r.profile)}</b><small>${r.topic ? 'new report on ' + UI.esc(r.topic) : 'new report · ' + UI.esc(r.id)}</small></div>
-        <div class="hq-popup-subject">${UI.esc(r.subject)}</div>
-        ${r.snippet ? `<p class="hq-popup-text">${UI.esc(r.snippet)}</p>` : ''}
-        ${r.more ? `<small class="hq-muted">and ${r.more} more</small>` : ''}
-        <div class="hq-row"><button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open>Read</button></div>
-      </div>
-      <button type="button" class="hq-icon-btn hq-popup-x" data-x aria-label="Dismiss"><i class="bx bx-x"></i></button>`;
-    const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 250); };
-    el.querySelector('[data-x]').addEventListener('click', close);
-    el.querySelector('[data-open]').addEventListener('click', () => { close(); if (r.topic) Topics.open(r.topic); else this.open(r.id); });
-    box.prepend(el);
-    while (box.children.length > 4) box.lastElementChild.remove();
-    let timer = setTimeout(close, 15000);
-    el.addEventListener('mouseenter', () => clearTimeout(timer));
-    el.addEventListener('mouseleave', () => { timer = setTimeout(close, 6000); });
-    const badge = document.getElementById('nav-reports');
-    badge.textContent = (parseInt(badge.textContent, 10) || 0) + 1;
-    if (document.querySelector('.hq-page[data-page="reports"]:not([hidden])')) Reports.load();
   },
 
   // a note to HQ: the agent's photo, its name, the note (short: at most 50 words)
@@ -713,16 +670,6 @@ const Notify = {
     if (document.querySelector('.hq-page[data-page="profiles"]:not([hidden])')) Profiles.load(); // its inbox badge
   },
 
-  // read it: on the Report page now, else go there (#report-<id> opens it)
-  async open(id) {
-    if (document.querySelector('.hq-page[data-page="reports"]:not([hidden])')) {
-      await Reports.load();
-      const r = Reports.list.find((x) => x.id === id);
-      if (r) Reports.view(r);
-      return;
-    }
-    location.href = '/reports#report-' + encodeURIComponent(id);
-  },
 };
 
 
@@ -934,8 +881,6 @@ const Kanban = {
   // a move that does more than it shows is asked first: done finishes what hangs under it, draft hides it from the agents
   sure(kind, item, state) {
     const what = UI.esc(item.title || item.subject || item.id);
-    if (state === 'done' && kind === 'topic') return UI.confirm('Mark the topic done?', `<b>${what}</b>: its cases and reports are marked done too.`, 'Mark done');
-    if (state === 'done' && kind === 'case') return UI.confirm('Mark the case done?', `<b>${what}</b>: its reports are marked done too.`, 'Mark done');
     if (state === 'draft') return UI.confirm(`Back to draft?`, `<b>${what}</b>: only its author and you see a draft; the agents no longer do.`, 'Draft');
     return Promise.resolve(true);
   },
@@ -1132,6 +1077,121 @@ const Assign = {
   },
 };
 
+/* ============================================================
+ * REL — relevance: the topics, cases and reports a thread relates to (the link reads both ways; they stand alone), the
+ * picker in the forms (api/threads), the chips, and Move (governance: api/thread/move: into another kind, a new id, the
+ * old id points to it, its author and everything else stay)
+ * ============================================================ */
+const Rel = {
+  list: [],
+  KIND: { topic: ['bx-building', 'Topic'], case: ['bx-briefcase', 'Case'], report: ['bx-file', 'Report'] },
+
+  kind(id) {
+    return { TP: 'topic', CS: 'case', RP: 'report' }[String(id).slice(0, 2)] || '';
+  },
+
+  chip(x) {
+    const icon = (this.KIND[x.kind] || this.KIND.topic)[0];
+    return `<a href="#" class="hq-chip info hq-topic-link" data-thread="${UI.esc(x.id)}" title="${UI.esc(x.title || x.id)}${x.state ? ' · ' + UI.esc(x.state) : ''}"><i class="bx ${icon}"></i> ${UI.esc(x.id)}</a>`;
+  },
+
+  // the related threads as chips (a click opens one)
+  chips(p) {
+    return (p.related || []).length ? `<span class="hq-rel" title="Related">${p.related.map((x) => this.chip(x)).join('')}</span>` : '';
+  },
+
+  // the detail's side: every related thread with its title
+  side(p) {
+    return (p.related || []).length ? `<small class="hq-label">Related</small>
+      <ul class="hq-people">${p.related.map((x) => `<li>${this.chip(x)}<small class="hq-muted">${UI.esc(x.title)}</small></li>`).join('')}</ul>` : '';
+  },
+
+  // the picker: a filter and the threads, the picked ones lit and first; a click picks or lets go
+  async pick(id, on, self = '') {
+    this.list = await UI.api('threads').catch(() => this.list);
+    const el = document.getElementById(id);
+    el.dataset.self = self;
+    el.dataset.on = JSON.stringify(on || []);
+    el.innerHTML = '<input class="hq-input" type="search" placeholder="Filter: an id or words of the title" data-rel-q><div class="hq-rel-picks" data-rel-list></div>';
+    if (!el.dataset.ready) {
+      el.dataset.ready = '1';
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-rel]');
+        if (!b) return;
+        const set = new Set(JSON.parse(el.dataset.on || '[]'));
+        if (set.has(b.dataset.rel)) set.delete(b.dataset.rel); else set.add(b.dataset.rel);
+        el.dataset.on = JSON.stringify([...set]);
+        b.classList.toggle('on');
+      });
+      el.addEventListener('input', (e) => { if (e.target.matches('[data-rel-q]')) this.paintPick(el); });
+    }
+    this.paintPick(el);
+  },
+
+  paintPick(el) {
+    const on = JSON.parse(el.dataset.on || '[]');
+    const q = (el.querySelector('[data-rel-q]').value || '').trim().toLowerCase();
+    const rows = this.list.filter((x) => x.id !== el.dataset.self);
+    const picked = on.map((id) => rows.find((x) => x.id === id) || { id, kind: this.kind(id), title: '', state: '' });
+    const rest = rows.filter((x) => !on.includes(x.id) && (!q || `${x.id} ${x.title}`.toLowerCase().includes(q))).slice(0, q ? 40 : 12);
+    el.querySelector('[data-rel-list]').innerHTML = [...picked, ...rest].map((x) => `
+      <button type="button" class="hq-rel-pick${on.includes(x.id) ? ' on' : ''}" data-rel="${UI.esc(x.id)}"><i class="bx ${(this.KIND[x.kind] || this.KIND.topic)[0]}"></i><code>${UI.esc(x.id)}</code><span>${UI.esc(x.title)}</span>${x.state ? `<small class="hq-muted">${UI.esc(x.state)}</small>` : ''}</button>`).join('')
+      || '<small class="hq-muted">Nothing matches.</small>';
+  },
+
+  read(id) {
+    return JSON.parse(document.getElementById(id).dataset.on || '[]');
+  },
+
+  // open any thread by its id
+  async open(id) {
+    ['modal-report-view', 'modal-topic', 'modal-case'].forEach((m) => UI.close(m));
+    const kind = this.kind(id);
+    if (kind === 'topic') return Topics.open(id);
+    if (kind === 'case') return Cases.open(id);
+    const r = (await UI.api('reports').catch(() => [])).find((x) => x.id === id);
+    if (r) Reports.view(r); else UI.toast(`${id} is not in HQ`, 'error');
+  },
+
+  move(p) {
+    if (!p) return;
+    const kind = this.kind(p.id);
+    const f = document.getElementById('move-form');
+    f.reset();
+    f.elements.id.value = p.id;
+    document.getElementById('move-what').innerHTML = `<code>${UI.esc(p.id)}</code> · ${UI.esc(p.title || p.subject || '')}`;
+    f.elements.to.innerHTML = ['topic', 'case', 'report'].filter((k) => k !== kind).map((k) => `<option value="${k}">${this.KIND[k][1]}</option>`).join('');
+    document.getElementById('move-error').hidden = true;
+    UI.open('modal-move');
+  },
+
+  async moveSave(e) {
+    e.preventDefault();
+    const f = e.target.elements;
+    const error = document.getElementById('move-error');
+    const button = document.getElementById('move-submit');
+    error.hidden = true;
+    UI.busy(button, true);
+    try {
+      const d = await UI.api('thread/move', { id: f.id.value, to: f.to.value, note: f.note.value });
+      UI.close('modal-move');
+      UI.toast(`${f.id.value} is now ${d.kind} ${d.to}`);
+      await Promise.all([Topics.load(), Cases.load(), Reports.load()].map((x) => Promise.resolve(x).catch(() => {})));
+      await this.open(d.to);
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+    UI.busy(button, false);
+  },
+
+  init() {
+    document.getElementById('move-form').addEventListener('submit', (e) => this.moveSave(e));
+    const of = { topic: () => Topics.reading, case: () => Cases.reading, report: () => Reports.reading };
+    Object.keys(of).forEach((k) => document.getElementById(`${k}-view-move`).addEventListener('click', () => this.move(of[k]())));
+  },
+};
+
 const Topics = {
   list: [],
   state: 'open',
@@ -1260,6 +1320,7 @@ const Topics = {
     if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
     this.formMentions(p ? p.mentions || [] : []);
     Assign.pick('topic-assignees', p ? p.assignees || [] : []);
+    await Rel.pick('topic-relevance', p ? p.relevance || [] : [], p ? p.id : '');
     document.getElementById('topic-note-box').hidden = !p;
     document.getElementById('topic-state-box').hidden = !!p;
     f.state.value = 'open';
@@ -1292,7 +1353,7 @@ const Topics = {
     try {
       const labels = [...document.querySelectorAll('#topic-labels .hq-label-pick.on')].map((b) => b.dataset.label);
       const mentions = [...document.querySelectorAll('#topic-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const p = await UI.api('topic', { id: f.id.value, title: f.title.value, body: f.body.value, labels, mentions, assignees: Assign.read('topic-assignees'), note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      const p = await UI.api('topic', { id: f.id.value, title: f.title.value, body: f.body.value, labels, mentions, assignees: Assign.read('topic-assignees'), relevance: Rel.read('topic-relevance'), note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-topic-form');
       UI.toast(`${p.id} saved`);
       await this.load();
@@ -1317,7 +1378,7 @@ const Topics = {
     document.getElementById('topic-view-cases-count').textContent = `· ${cases.length}`;
     document.getElementById('topic-cases').innerHTML = cases.length ? cases.map((c) => `
       <a href="#" class="hq-treport hq-tcase" data-case="${UI.esc(c.id)}"><div class="hq-treport-head">${Card.chip(c.author, c.authorName, c.authorPhoto)}<b>${UI.esc(c.title)}</b><code>${UI.esc(c.id)}</code>${Topics.chip(c.state)}<small class="hq-muted">${c.comments} report${c.comments === 1 ? '' : 's'} · ${UI.when(c.updatedAt)}</small></div></a>`).join('')
-      : '<div class="hq-empty hq-empty-sm">No cases yet. Open one with New Case; agents with <code>write_case</code>.</div>';
+      : '<div class="hq-empty hq-empty-sm">No related cases yet. Open one with New Case; agents with <code>write_case</code> + <code>relevance</code>.</div>';
     document.getElementById('topic-view-count').textContent = `· ${p.thread.length}`;
     const thread = document.getElementById('topic-thread');
     thread.innerHTML = p.thread.length ? p.thread.map((r) => `
@@ -1325,7 +1386,7 @@ const Topics = {
         <div class="hq-treport-head">${Card.chip(r.profile, r.profileName, r.photo)}<b>${UI.esc(r.profileName || r.profile)}</b><code>${UI.esc(r.id)}</code><small class="hq-muted">${UI.when(r.createdAt)}</small></div>
         ${r.subject && r.subject !== 'Re: ' + p.title ? `<div class="hq-treport-subject">${UI.esc(r.subject)}</div>` : ''}
         <div class="hq-md hq-treport-md"></div>
-      </article>`).join('') : '<div class="hq-empty hq-empty-sm">No reports yet. Agents report on a case of it with <code>send_report</code> + <code>case</code>.</div>';
+      </article>`).join('') : '<div class="hq-empty hq-empty-sm">No related reports yet. Agents relate theirs with <code>send_report</code> + <code>relevance</code>.</div>';
     thread.querySelectorAll('.hq-treport').forEach((el, i) => Markdown.render(el.querySelector('.hq-treport-md'), p.thread[i].description));
     Discussion.paint('topic', p);
     this.side(p);
@@ -1343,6 +1404,7 @@ const Topics = {
       ${Assign.list(p)}
       ${(p.mentionNames || []).length ? `<small class="hq-label">Mentions</small>
       <ul class="hq-people">${p.mentionNames.map((m) => `<li>${Card.chip(m.id, m.name, m.photo)}<b>${UI.esc(m.name)}</b><small class="hq-muted">${(p.readBy || {})[m.id] ? 'read it' : 'not read yet'}</small></li>`).join('')}</ul>` : ''}
+      ${Rel.side(p)}
       <small class="hq-label">Participants</small>
       ${people ? `<ul class="hq-people">${people}</ul>` : '<small class="hq-muted">No agent has reported yet.</small>'}
       <small class="hq-label">Status</small>
@@ -1379,7 +1441,7 @@ const Topics = {
   },
 
   async remove(p) {
-    if (!await UI.confirm('Delete the topic?', `<b>${UI.esc(p.title)}</b> and its ${p.comments} report${p.comments === 1 ? '' : 's'} are removed. To only finish it, mark it done.`, 'Delete')) return;
+    if (!await UI.confirm('Delete the topic?', `<b>${UI.esc(p.title)}</b> is removed; its related cases and reports stay. To only finish it, mark it done.`, 'Delete')) return;
     try { await UI.api('topic?id=' + encodeURIComponent(p.id), undefined, 'DELETE'); UI.toast(`${p.id} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
   },
 
@@ -1432,7 +1494,7 @@ const Topics = {
 const Cases = {
   list: [],
   topics: [], // the topics, for the topic filter and the form
-  topic: '', // '' every topic, else only the cases of this TP id
+  topic: '', // '' every topic, else only the cases related to this TP id
   state: 'open',
   label: '', // '' every label, else a Label id
   mention: '', // '' every case, else only the ones that mention this HQ id
@@ -1459,7 +1521,7 @@ const Cases = {
 
   paint() {
     const q = this.q.toLowerCase();
-    const base = this.list.filter((p) => (!this.topic || p.topic === this.topic) && (!this.label || (p.labels || []).includes(this.label)) && (!this.mention || (p.mentions || []).includes(this.mention)) && (!q || [p.id, p.title, p.body, p.authorName, p.author, p.topic, p.topicTitle].join(' ').toLowerCase().includes(q)));
+    const base = this.list.filter((p) => (!this.topic || (p.related || []).some((x) => x.id === this.topic)) && (!this.label || (p.labels || []).includes(this.label)) && (!this.mention || (p.mentions || []).includes(this.mention)) && (!q || [p.id, p.title, p.body, p.authorName, p.author, p.topic, p.topicTitle].join(' ').toLowerCase().includes(q)));
     document.getElementById('n-case').textContent = this.list.filter((p) => p.state === 'open').length;
     ['draft', 'open', 'done'].forEach((s) => { document.getElementById('n-case-' + s).textContent = base.filter((p) => p.state === s).length; });
     const rows = base.filter((p) => this.state === 'all' || p.state === this.state);
@@ -1515,7 +1577,7 @@ const Cases = {
       </tr>`).join('')}</tbody></table></div>`);
   },
 
-  // the topic a case is on: a chip that opens the topic
+  // the first topic a case relates to: a chip that opens the topic (every related one: Rel.chips)
   topicChip(p) {
     return p.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(p.topic)}" title="${UI.esc(p.topicTitle || p.topic)}"><i class="bx bx-building"></i> ${UI.esc(p.topic)}</a>` : '';
   },
@@ -1561,10 +1623,6 @@ const Cases = {
     form.reset();
     const f = form.elements;
     f.id.value = p ? p.id : '';
-    if (!this.topics.length) this.topics = await UI.api('topics').catch(() => []);
-    f.topic.innerHTML = '<option value="">Pick a topic…</option>' + this.topics.filter((t) => t.state !== 'done' || (p && p.topic === t.id)).map((t) => `<option value="${UI.esc(t.id)}">${UI.esc(t.id)} · ${UI.esc(t.title)}</option>`).join('');
-    f.topic.value = p ? p.topic : (topic || this.topic || '');
-    f.topic.disabled = !!p; // the topic of a case never changes
     f.title.value = p ? p.title : '';
     f.body.value = p ? p.body : '';
     if (!Labels.list.length) await Labels.load();
@@ -1572,6 +1630,7 @@ const Cases = {
     if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
     this.formMentions(p ? p.mentions || [] : []);
     Assign.pick('case-assignees', p ? p.assignees || [] : []);
+    await Rel.pick('case-relevance', p ? p.relevance || [] : [topic || this.topic].filter(Boolean), p ? p.id : '');
     document.getElementById('case-note-box').hidden = !p;
     document.getElementById('case-state-box').hidden = !!p;
     f.state.value = 'open';
@@ -1604,7 +1663,7 @@ const Cases = {
     try {
       const labels = [...document.querySelectorAll('#case-labels .hq-label-pick.on')].map((b) => b.dataset.label);
       const mentions = [...document.querySelectorAll('#case-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const p = await UI.api('case', { id: f.id.value, ...(f.id.value ? {} : { topic: f.topic.value }), title: f.title.value, body: f.body.value, labels, mentions, assignees: Assign.read('case-assignees'), note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      const p = await UI.api('case', { id: f.id.value, title: f.title.value, body: f.body.value, labels, mentions, assignees: Assign.read('case-assignees'), relevance: Rel.read('case-relevance'), note: f.note.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-case-form');
       UI.toast(`${p.id} saved`);
       await this.load();
@@ -1622,7 +1681,7 @@ const Cases = {
     this.reading = p;
     document.getElementById('case-view-title').textContent = p.title;
     if (!Labels.list.length) await Labels.load();
-    document.getElementById('case-view-meta').innerHTML = `${Labels.pills(p.labels)} <code>${UI.esc(p.id)}</code> · on ${this.topicChip(p)} · opened ${UI.when(p.createdAt)}${p.updatedAt !== p.createdAt ? ' · changed ' + UI.when(p.updatedAt) : ''}`;
+    document.getElementById('case-view-meta').innerHTML = `${Labels.pills(p.labels)} <code>${UI.esc(p.id)}</code> ${Rel.chips(p)} · opened ${UI.when(p.createdAt)}${p.updatedAt !== p.createdAt ? ' · changed ' + UI.when(p.updatedAt) : ''}`;
     const body = document.getElementById('case-view-body');
     if (p.body) Markdown.render(body, p.body); else body.innerHTML = '<span class="hq-muted">No description yet.</span>';
     document.getElementById('case-view-count').textContent = `· ${p.thread.length}`;
@@ -1632,7 +1691,7 @@ const Cases = {
         <div class="hq-treport-head">${Card.chip(r.profile, r.profileName, r.photo)}<b>${UI.esc(r.profileName || r.profile)}</b><code>${UI.esc(r.id)}</code><small class="hq-muted">${UI.when(r.createdAt)}</small>${this.mentions(r)}</div>
         ${r.subject && r.subject !== 'Re: ' + p.title ? `<div class="hq-treport-subject">${UI.esc(r.subject)}</div>` : ''}
         <div class="hq-md hq-treport-md"></div>
-      </article>`).join('') : '<div class="hq-empty hq-empty-sm">No reports yet. Agents report on it with <code>send_report</code> + <code>case</code>.</div>';
+      </article>`).join('') : '<div class="hq-empty hq-empty-sm">No related reports yet. Agents relate theirs with <code>send_report</code> + <code>relevance</code>.</div>';
     thread.querySelectorAll('.hq-treport').forEach((el, i) => Markdown.render(el.querySelector('.hq-treport-md'), p.thread[i].description));
     Discussion.paint('case', p);
     this.side(p);
@@ -1650,6 +1709,7 @@ const Cases = {
       ${Assign.list(p)}
       ${(p.mentionNames || []).length ? `<small class="hq-label">Mentions</small>
       <ul class="hq-people">${p.mentionNames.map((m) => `<li>${Card.chip(m.id, m.name, m.photo)}<b>${UI.esc(m.name)}</b><small class="hq-muted">${(p.readBy || {})[m.id] ? 'read it' : 'not read yet'}</small></li>`).join('')}</ul>` : ''}
+      ${Rel.side(p)}
       <small class="hq-label">Participants</small>
       ${people ? `<ul class="hq-people">${people}</ul>` : '<small class="hq-muted">No agent has reported yet.</small>'}
       <small class="hq-label">Status</small>
@@ -1686,7 +1746,7 @@ const Cases = {
   },
 
   async remove(p) {
-    if (!await UI.confirm('Delete the case?', `<b>${UI.esc(p.title)}</b> and its ${p.comments} report${p.comments === 1 ? '' : 's'} are removed. To only finish it, mark it done.`, 'Delete')) return;
+    if (!await UI.confirm('Delete the case?', `<b>${UI.esc(p.title)}</b> is removed; its related cases and reports stay. To only finish it, mark it done.`, 'Delete')) return;
     try { await UI.api('case?id=' + encodeURIComponent(p.id), undefined, 'DELETE'); UI.toast(`${p.id} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
   },
 
@@ -1832,16 +1892,13 @@ const Reports = {
     const form = document.getElementById('report-form');
     form.reset();
     const f = form.elements;
-    const cases = await UI.api('cases').catch(() => []);
-    f.case.innerHTML = '<option value="">— none: a report to the owner —</option>' + cases.filter((c) => c.state !== 'draft').map((c) => `<option value="${UI.esc(c.id)}">${UI.esc(c.id)} · ${UI.esc(c.title)} (${UI.esc(c.topic)})</option>`).join('');
     if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
     Assign.pick('report-assignees', r ? r.assignees || [] : [], false);
     document.getElementById('report-mentions').innerHTML = Profiles.list.map((p) => `<button type="button" class="hq-member-pick${r && (r.mentions || []).includes(p.hqId) ? ' on' : ''}" data-hq="${UI.esc(p.hqId)}">${Profiles.avatar(p)}<span><b>${UI.esc(p.name)}</b><small>${UI.esc(p.hqId)}</small></span></button>`).join('') || '<small class="hq-muted">No profiles yet.</small>';
     f.id.value = r ? r.id : '';
     document.getElementById('report-form-from').innerHTML = r && r.profile !== 'OWNER' ? `${UI.esc(r.profileName || r.profile)} <code>${UI.esc(r.profile)}</code> (you edit an agent's report; it stays theirs)` : 'HQ (you). Agents send their own with <code>send_report</code>.';
-    f.case.value = r ? r.case || '' : '';
+    await Rel.pick('report-relevance', r ? r.relevance || [] : [], r ? r.id : '');
     document.getElementById('report-state-box').hidden = !!r; // a new one: open or draft; an existing one moves with its state button
-    f.topic.value = r ? r.topic : ''; // an old report straight on a topic keeps it
     f.subject.value = r ? r.subject : '';
     f.description.value = r ? r.description : '';
     this.mdTab('write');
@@ -1868,7 +1925,7 @@ const Reports = {
   view(r) {
     this.reading = r;
     document.getElementById('report-view-title').textContent = r.subject;
-    document.getElementById('report-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code>${r.case ? ` · on case <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' · ' + Cases.mentions(r) : ''}${(r.assigneeNames || []).length ? ' · ' + Assign.chips(r) : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
+    document.getElementById('report-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code> ${Rel.chips(r)}${(r.mentionNames || []).length ? ' · ' + Cases.mentions(r) : ''}${(r.assigneeNames || []).length ? ' · ' + Assign.chips(r) : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
     const body = document.getElementById('report-view-body');
     body.dataset.raw = '';
     Markdown.render(body, r.description);
@@ -1941,7 +1998,7 @@ const Reports = {
     UI.busy(button, true);
     try {
       const mentions = [...document.querySelectorAll('#report-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const r = await UI.api('report', { id: f.id.value, case: f.case.value, topic: f.case.value ? '' : f.topic.value, mentions, assignees: Assign.read('report-assignees'), subject: f.subject.value, description: f.description.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      const r = await UI.api('report', { id: f.id.value, relevance: Rel.read('report-relevance'), mentions, assignees: Assign.read('report-assignees'), subject: f.subject.value, description: f.description.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-report');
       UI.toast(`Report ${r.id} saved`);
       await this.load();
@@ -4175,6 +4232,7 @@ Status.load();
 document.getElementById('top-refresh').addEventListener('click', () => location.reload());
 Card.init();
 Notify.start();
+Rel.init();
 Docs.menu();
 /* =========================================================================
  * Discussion: the comments on a topic or a case (its "discussion"), under its reports in the detail.
@@ -4246,6 +4304,13 @@ document.addEventListener('click', (e) => {
   UI.close('modal-report-view');
   UI.close('modal-case');
   Topics.open(a.dataset.topic);
+});
+// a thread chip anywhere ([data-thread]: TP-, CS-, RP-) opens it
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-thread]');
+  if (!a) return;
+  e.preventDefault();
+  Rel.open(a.dataset.thread);
 });
 Exura.router('/', () => { show('board', 'Board'); Board.init(); });
 Exura.router('/main-frame', () => { show('main-frame', 'Main-Frame'); MainFrames.init(); });

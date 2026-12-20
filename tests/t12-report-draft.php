@@ -85,10 +85,9 @@ $check((Report::get($rp)['state'] ?? '') === 'draft', 'and opening it again too'
 
 $x = $tool('stdio-t12-a', 'send_report', ['id' => $rp, 'description' => 'Finished now.']);
 $check(!$x['error'] && (Report::get($rp)['description'] ?? '') === 'Finished now.' && Report::get($rp)['state'] === 'draft', 'send_report id edits its own draft' . ($x['error'] ? ': ' . $x['text'] : ''));
-$before = Report::get($rp)['number'];
 $x = $tool('stdio-t12-a', 'send_report', ['id' => $rp, 'state' => 'open']);
 $r = Report::get($rp);
-$check(!$x['error'] && $r['state'] === 'open' && $r['number'] > $before, 'send_report id + state open sends it (a new number: the dashboard pops it up)' . ($x['error'] ? ': ' . $x['text'] : ''));
+$check(!$x['error'] && $r['state'] === 'open', 'send_report id + state open sends it' . ($x['error'] ? ': ' . $x['text'] : ''));
 $check((bool) array_filter(Report::unread($b), fn($r) => $r['id'] === $rp), 'sent: the mentioned agent has it unread now');
 $x = $tool('stdio-t12-b', 'read_reports', ['limit' => 100]);
 $check(str_contains($x['text'], $rp), 'and every agent sees it');

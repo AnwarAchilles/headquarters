@@ -565,6 +565,12 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-member-pick span { display: flex; flex-direction: column; min-width: 0; }
 .hq-member-pick small { color: var(--hq-muted); font-size: 11px; }
 .hq-member-pick.on { opacity: 1; border-color: var(--hq-primary); }
+.hq-rel-box { display: flex; flex-direction: column; gap: 8px; }
+.hq-rel-picks { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.hq-rel-pick { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--hq-line); border-radius: 10px; background: transparent; color: var(--hq-text-2); text-align: left; cursor: pointer; opacity: .55; }
+.hq-rel-pick span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hq-rel-pick.on { opacity: 1; border-color: var(--hq-primary); }
+.hq-rel { display: inline-flex; gap: 4px; flex-wrap: wrap; vertical-align: middle; }
 @media (max-width: 760px) {
   .hq-squad { flex-direction: column; }
   .hq-squad-info { flex: none; max-width: none; }

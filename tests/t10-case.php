@@ -1,9 +1,9 @@
 <?php
 /**
- * T10 — cases (Topic → Case → Report), on a stack of its own (Caddy 8181 → php -S 8191, a copy of storage/ through HQ_STORAGE):
+ * T10 — cases (Topic, Case, Report stand alone, linked by relevance), on a stack of its own (Caddy 8181 → php -S 8191, a copy of storage/ through HQ_STORAGE):
  * HQ's own server and storage are never touched. Two test agents over MCP.
- *   write_case on a topic (topic required) → read_case → send_report case (topic follows the case, mentions) → mention hints
- *   states: case done = its reports done; topic done = its cases + reports done; open again the same; delete a topic = its cases
+ *   write_case (topic = an old name of one relevance) → read_case → send_report case (related to the case only, mentions) → mention hints
+ *   states and deletes touch only their record: a case done leaves its related reports open; deleting a topic leaves its cases
  *   comments: comment_topic / comment_case (a draft: only its author), read_* shows them, the author's inbox, api/…/comment
  *   php tests/t10-case.php
  */
@@ -81,11 +81,11 @@ $sa = $agent('a', $a);
 $sb = $agent('b', $b);
 $check($sa !== '' && $sb !== '', 'two test agents logged in');
 
-echo "\n A case on a topic\n";
+echo "\n A case, related to a topic\n";
 $t = $tool($sa, 'write_topic', ['title' => 'T10 topic', 'description' => 'The idea.']);
 $tid = $t['data']['topic']['id'] ?? '';
 $no = $tool($sa, 'write_case', ['title' => 'No topic']);
-$check($no['error'] && str_contains($no['text'], 'opened on a topic'), 'write_case without a topic is refused');
+$check(!$no['error'] && ($no['data']['case']['relevance'] ?? [1]) === [], 'write_case without a topic: a case on its own');
 $w = $tool($sa, 'write_case', ['topic' => $tid, 'title' => 'T10 case', 'description' => 'The work.', 'labels' => [$label['id']], 'mentions' => ['Beta Pebble']]);
 $cid = $w['data']['case']['id'] ?? '';
 $check(!$w['error'] && str_starts_with($cid, 'CS-') && ($w['data']['case']['topic'] ?? '') === $tid, "write_case opens $cid on $tid, with a label and a mention");
@@ -94,23 +94,23 @@ $check(str_contains($hint['text'], "called in (mention or assignee) on case $cid
 $list = $tool($sb, 'read_case', ['mention' => 'me']);
 $check(str_contains($list['text'], $cid) && str_contains($list['text'], 'mentions: YOU'), 'read_case mention="me" lists it');
 $full = $tool($sb, 'read_case', ['id' => $cid]);
-$check(str_contains($full['text'], "On topic $tid") && str_contains($full['text'], 'you are called in'), 'read_case id: in full, on its topic, "you are called in"');
+$check(str_contains($full['text'], "Related: $tid") && str_contains($full['text'], 'you are called in'), 'read_case id: in full, its related topic, "you are called in"');
 $check(!str_contains($tool($sb, 'get_profile')['text'], 'on case ' . $cid), 'once read, the case hint is gone');
 $ot = $tool($sb, 'write_case', ['id' => $cid, 'title' => 'Mine now']);
 $check($ot['error'] && str_contains($ot['text'], 'revise_case'), 'another agent cannot edit it with write_case');
 $rv = $tool($sb, 'revise_case', ['id' => $cid, 'description' => 'The work, clearer.', 'reason' => 'test: clearer']);
 $check(!$rv['error'] && str_contains($tool($sa, 'read_case', ['id' => $cid])['text'], 'revised — test: clearer'), 'revise_case with a reason: in its log');
 $tt = $tool($sa, 'read_topic', ['id' => $tid]);
-$check(str_contains($tt['text'], '## Cases (1') && str_contains($tt['text'], $cid), 'read_topic in full lists its cases');
+$check(str_contains($tt['text'], '## Related cases (1') && str_contains($tt['text'], $cid), 'read_topic in full lists its related cases (the link reads both ways)');
 
 echo "\n Reports on a case\n";
 $r1 = $tool($sb, 'send_report', ['case' => $cid, 'description' => 'Done the first half.', 'mentions' => [$a['hqId']]]);
 $rid = $r1['data']['report']['id'] ?? '';
 $rep = Report::get($rid);
-$check(!$r1['error'] && $rep && $rep['case'] === $cid && $rep['topic'] === $tid && $rep['subject'] === 'Re: T10 case', 'send_report case: on the case, its topic follows, subject "Re: <case>"');
+$check(!$r1['error'] && $rep && $rep['relevance'] === [$cid] && $rep['case'] === $cid && $rep['topic'] === '' && $rep['subject'] === 'Re: T10 case', 'send_report case: related to the case only (no topic follows), subject "Re: <case>"');
 $check(str_contains($tool($sa, 'get_profile')['text'], "called in (mention or assignee) on report $rid"), 'Alpha hears the report mention');
 $rr = $tool($sa, 'read_reports', ['mention' => 'me']);
-$check(str_contains($rr['text'], $rid) && str_contains($rr['text'], "on case $cid"), 'read_reports mention="me" lists it, on its case');
+$check(str_contains($rr['text'], $rid) && str_contains($rr['text'], "related: $cid"), 'read_reports mention="me" lists it, related to the case');
 $check(!str_contains($tool($sa, 'get_profile')['text'], 'on report ' . $rid), 'once read, the report hint is gone');
 $bad = $tool($sb, 'send_report', ['case' => 'CS-NOPE00', 'description' => 'x']);
 $check($bad['error'], 'a report on an unknown case is refused');
@@ -120,20 +120,20 @@ $check(count($api) === 2, 'api/reports?case= lists the two');
 $one = json_decode(t_http('GET', "$url/api/case?id=$cid")['body'], true)['data'] ?? [];
 $check(count($one['thread'] ?? []) === 2 && ($one['comments'] ?? 0) === 2, 'api/case?id= gives the case with its reports');
 
-echo "\n States: Topic → Case → Report\n";
+echo "\n States stand alone\n";
 $states = fn() => array_column(Report::all('', '', $cid), 'state');
 $tool($sa, 'set_case_state', ['id' => $cid, 'state' => 'done']);
-$check($states() === ['done', 'done'], 'case done: its reports are done');
+$check(Cases::get($cid)['state'] === 'done' && $states() === ['open', 'open'], 'case done: its related reports stay open');
 $tool($sa, 'set_case_state', ['id' => $cid, 'state' => 'open']);
-$check($states() === ['open', 'open'], 'case open again: its reports open again');
+$check(Cases::get($cid)['state'] === 'open', 'case open again');
 $tool($sa, 'set_topic_state', ['id' => $tid, 'state' => 'done']);
-$check(Cases::get($cid)['state'] === 'done' && $states() === ['done', 'done'], 'topic done: its case and their reports are done');
+$check(Cases::get($cid)['state'] === 'open' && $states() === ['open', 'open'], 'topic done: its related case and reports keep their state');
 $tool($sa, 'set_topic_state', ['id' => $tid, 'state' => 'open']);
-$check(Cases::get($cid)['state'] === 'open' && $states() === ['open', 'open'], 'topic open again: the case and the reports open again');
+$check(\Headquarters\Topic::get($tid)['state'] === 'open', 'topic open again');
 $dr = $tool($sa, 'write_case', ['topic' => $tid, 'title' => 'T10 draft', 'state' => 'draft']);
 $did = $dr['data']['case']['id'] ?? '';
 $check(!str_contains($tool($sb, 'read_case', ['state' => 'all'])['text'], $did), 'a draft case: another agent does not see it');
-$check($tool($sa, 'send_report', ['case' => $did, 'description' => 'x'])['error'], 'no report on a draft case');
+$check($tool($sb, 'send_report', ['case' => $did, 'description' => 'x'])['error'], 'another agent\'s draft case cannot be a relevance');
 
 echo "\n Comments on a topic and a case\n";
 $ct = $tool($sb, 'comment_topic', ['id' => $tid, 'text' => 'A question on the **topic**.']);
@@ -159,12 +159,13 @@ echo "\n The owner and deletes\n";
 $own = t_http('POST', "$url/api/case", json_encode(['topic' => $tid, 'title' => 'T10 owner case']));
 $oc = json_decode($own['body'], true)['data'] ?? [];
 $check($own['code'] === 200 && ($oc['author'] ?? '') === 'OWNER', 'the owner opens a case (api/case)');
-$fix = t_http('POST', "$url/api/case", json_encode(['id' => $oc['id'] ?? '', 'topic' => 'TP-OTHER0', 'title' => 'renamed']));
-$check((json_decode($fix['body'], true)['data']['topic'] ?? '') === $tid, 'the topic of a case never changes');
+$fix = t_http('POST', "$url/api/case", json_encode(['id' => $oc['id'] ?? '', 'relevance' => [$tid, $rid], 'title' => 'renamed']));
+$check((json_decode($fix['body'], true)['data']['relevance'] ?? []) === [$tid, $rid], 'the owner sets a case\'s relevance (api/case)');
+$check(t_http('POST', "$url/api/case", json_encode(['id' => $oc['id'] ?? '', 'relevance' => ['TP-OTHER0']]))['code'] !== 200, 'an unknown thread id is refused');
 $del = $tool($sa, 'delete_case', ['id' => $did]);
 $check(!$del['error'] && !Cases::get($did), 'delete_case');
 $tool($sa, 'delete_topic', ['id' => $tid]);
-$check(!Cases::get($cid) && !Report::get($rid), 'delete the topic: its cases and their reports go too');
+$check(Cases::get($cid) && Report::get($rid) && !in_array($tid, Cases::get($cid)['relevance'], true), 'delete the topic: its related case and report stay (the link is gone)');
 
 $check((is_file('storage/cases.json') ? md5_file('storage/cases.json') : '') === $realCases, 'the real storage/cases.json is untouched');
 echo "\n" . ($fail ? "$fail check(s) failed" : 'all checks pass') . "\n";

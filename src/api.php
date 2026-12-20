@@ -27,12 +27,12 @@
  *   GET    api/logs                what the agents did through MCP (?limit=) · DELETE clears it
  *   GET    api/activity            every data change (?limit=, type=, action=, by=): who, via, created / changed / deleted, before · DELETE clears it (the Logs page, Activity tab)
  *   GET    api/board               the GitHub tab: issues & PRs of the repos in Dataset (?collect=1 asks GitHub now)
- *   GET    api/topics               the topics (?state=, ?label=, ?mention=) · GET api/topic?id= one topic + the reports on it
- *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], mentions[] (HQ ids), assignees[] (HQ ids: who owns it), note} · DELETE api/topic?id=
+ *   GET    api/topics               the topics (?state=, ?label=, ?mention=) · GET api/topic?id= one topic + its related reports and cases
+ *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], mentions[] (HQ ids), assignees[] (HQ ids: who owns it), relevance[] (thread ids), note} · DELETE api/topic?id=
  *   GET    api/inbox?profile=       Inbox: messages agent to agent and to HQ · GET api/inbox/new?since=N (popup) · POST api/inbox/read (the owner read HQ's) · DELETE api/inbox?id= · DELETE api/inbox/all?with= (clear all, or only to/from HQ or one agent) · POST api/inbox {to, text} (the owner, from HQ)
- *   GET    api/reports/new         ?since=N: reports newer than N (the dashboard popup asks every 5 s)
- *   GET    api/cases               the cases (?state=, ?label=, ?mention=, ?topic=) · GET api/case?id= one case + its reports · POST api/case {id?, topic (new), title, body, state, labels[], mentions[], note} · DELETE api/case?id=
- *   GET    api/reports             reports (?profile=, ?topic= none|any|TP id, ?case= none|any|CS id) · POST api/report {id?, profile (HQ id or OWNER), case?, topic?, mentions[], subject, description} · DELETE api/report?id=
+ *   GET    api/cases               the cases (?state=, ?label=, ?mention=, ?topic=) · GET api/case?id= one case + its related reports · POST api/case {id?, title, body, state, labels[], mentions[], relevance[], note} · DELETE api/case?id=
+ *   GET    api/reports             reports (?profile=, ?topic= none|any|a thread id, ?case= none|any|CS id: related to it) · POST api/report {id?, profile (HQ id or OWNER), relevance[], mentions[], subject, description}
+ *   GET    api/threads             every topic, case and report {id, kind, title, state} (the relevance picker) · POST api/thread/move {id, to: topic|case|report, note} · DELETE api/report?id=
  *   POST   api/report/comment      {id, text}: the owner comments (at most 300 words) · DELETE api/report/comment?id=&comment=
  *   POST   api/topic/comment · api/case/comment   {id, text}: the owner comments on a topic / a case · DELETE …?id=&comment=
  *   GET    api/setup               {account, repos}
@@ -60,6 +60,7 @@ use Headquarters\Log;
 use Headquarters\Platform;
 use Headquarters\Topic;
 use Headquarters\Cases;
+use Headquarters\Thread;
 use Headquarters\Headquarters;
 use Headquarters\Report;
 use Headquarters\Role;
@@ -511,7 +512,7 @@ Exura::module('GET', 'api/topics', fn() => ['data' => Topic::all((string) ($_GET
 Exura::module('GET', 'api/topic', function () {
   $p = Topic::get((string) ($_GET['id'] ?? ''));
   if (!$p) {
-    hq_fail('Topic not found.', 404);
+    hq_fail(Thread::hint((string) ($_GET['id'] ?? '')) ?: 'Topic not found.', 404);
   }
   return ['data' => $p + ['thread' => array_reverse(Report::all('', $p['id'])), 'cases' => Cases::all('', '', '', $p['id'])]];
 });
@@ -534,14 +535,14 @@ Exura::module('DELETE', 'api/topic', function () {
 });
 
 /*
- * C A S E S  —  Topic → Case → Report: a case is opened on a topic (Thread → Case), its reports = reports with case; the owner signs as OWNER
+ * C A S E S  —  a case stands alone (Thread → Case), relevance links it to topics and reports both ways; the owner signs as OWNER
  */
 Exura::module('GET', 'api/cases', fn() => ['data' => Cases::all((string) ($_GET['state'] ?? ''), (string) ($_GET['label'] ?? ''), (string) ($_GET['mention'] ?? ''), (string) ($_GET['topic'] ?? ''), (string) ($_GET['assignee'] ?? ''))]);
 
 Exura::module('GET', 'api/case', function () {
   $c = Cases::get((string) ($_GET['id'] ?? ''));
   if (!$c) {
-    hq_fail('Case not found.', 404);
+    hq_fail(Thread::hint((string) ($_GET['id'] ?? '')) ?: 'Case not found.', 404);
   }
   return ['data' => $c + ['thread' => array_reverse(Report::all('', '', $c['id']))]];
 });
@@ -564,26 +565,30 @@ Exura::module('DELETE', 'api/case', function () {
 });
 
 /*
+ * T H R E A D  —  every topic, case and report in one list (the relevance picker), and Move (thread_move: the owner always)
+ */
+Exura::module('GET', 'api/threads', function () {
+  $out = [];
+  foreach (Thread::index() as $id => $x) {
+    $out[] = ['id' => $id, 'kind' => $x['kind'], 'title' => $x['title'], 'state' => $x['state']];
+  }
+  usort($out, fn($a, $b) => strcmp($b['id'][0] . $b['id'], $a['id'][0] . $a['id']));
+  return ['data' => $out];
+});
+
+Exura::module('POST', 'api/thread/move', function () {
+  $in = Exura::method();
+  [$new, $errors] = Thread::move((string) ($in['id'] ?? ''), (string) ($in['to'] ?? ''), Topic::OWNER, (string) ($in['note'] ?? ''));
+  if ($errors) {
+    hq_fail(implode(' ', $errors), 422);
+  }
+  return ['data' => ['from' => Thread::resolve((string) ($in['id'] ?? '')) === $new ? strtoupper(trim((string) $in['id'])) : '', 'to' => $new, 'kind' => Thread::kind($new)]];
+});
+
+/*
  * R E P O R T  —  what the agents report to the owner: profile, subject, description (Markdown) (CRUD; agents: MCP send_report)
  */
 Exura::module('GET', 'api/reports', fn() => ['data' => Report::all((string) ($_GET['profile'] ?? ''), (string) ($_GET['topic'] ?? $_GET['post'] ?? ''), (string) ($_GET['case'] ?? ''))]);
-
-// new reports for the dashboard popup: the page asks every few seconds with ?since=<last number it saw>.
-// Without since (a new tab) only the latest number comes back, so old reports do not pop up.
-Exura::module('GET', 'api/reports/new', function () {
-  $since = (string) ($_GET['since'] ?? '');
-  $reports = array_values(array_filter(Report::all(), fn($r) => $r['state'] !== 'draft')); // a draft pops up when it is published
-  $latest = max(array_merge([0], array_column($reports, 'number')));
-  if (!ctype_digit($since)) return ['data' => ['latest' => $latest, 'reports' => []]];
-  $new = array_reverse(array_filter($reports, fn($r) => $r['number'] > (int) $since)); // oldest first
-  $out = [];
-  foreach (array_slice($new, -5) as $r) {
-    $text = trim(preg_replace('~\s+~', ' ', preg_replace('~[#>*_`|\-]+~', ' ', $r['description'])));
-    $out[] = ['id' => $r['id'], 'number' => $r['number'], 'profile' => $r['profile'], 'profileName' => $r['profileName'],
-      'photo' => $r['photo'], 'topic' => $r['topic'], 'case' => $r['case'], 'subject' => $r['subject'], 'snippet' => Headquarters::cut($text, 160), 'createdAt' => $r['createdAt']];
-  }
-  return ['data' => ['latest' => $latest, 'reports' => $out, 'more' => max(0, count($new) - 5)]];
-});
 
 Exura::module(['POST', 'PUT'], 'api/report', function () {
   $in = (array) Exura::method();
@@ -818,7 +823,7 @@ Exura::module('GET', 'api/docs', function () {
  */
 Exura::module('GET', 'api/inbox', fn() => ['data' => Inbox::all((string) ($_GET['profile'] ?? ''))]);
 
-// new notes to HQ since number N: the dashboard pops them up like a new report (asked every 5 s with api/reports/new)
+// new notes to HQ since number N: the dashboard pops them up (asked every 5 s; reports never pop up)
 Exura::module('GET', 'api/inbox/new', function () {
   $since = (string) ($_GET['since'] ?? '');
   $latest = Inbox::latest();

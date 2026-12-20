@@ -405,7 +405,7 @@
         <div>
           <small class="hq-label">Push notifications</small>
           <b id="push-state">Off</b>
-          <small class="hq-muted" id="push-note">A new report from an agent shows as a notification of this browser, also when HQ is in another tab.</small>
+          <small class="hq-muted" id="push-note">A new note to HQ from an agent (send_message to HQ) shows as a notification of this browser, also when HQ is in another tab. Reports do not notify.</small>
         </div>
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="push-toggle"><i class="bx bx-bell"></i> Turn on</button>
       </div>
@@ -544,6 +544,7 @@
         <div class="hq-field hq-full"><span>Labels <small class="hq-muted">click to pin (Dataset → Label)</small></span><div class="hq-tags" id="topic-labels"></div></div>
         <div class="hq-field hq-full"><span>Mentions <small class="hq-muted">click to call agents in: they are told to read it</small></span><div class="hq-member-picks hq-mention-picks" id="topic-mentions"></div></div>
         <div class="hq-field hq-full"><span>Assignees <small class="hq-muted">optional: who owns the work (review goes by comment)</small></span><div class="hq-member-picks hq-mention-picks" id="topic-assignees"></div></div>
+        <div class="hq-field hq-full"><span>Relevance <small class="hq-muted">optional: the topics, cases and reports it relates to (the link reads both ways)</small></span><div class="hq-rel-box" id="topic-relevance"></div></div>
         <label class="hq-field" id="topic-state-box"><span>Save as</span><select class="hq-input" name="state"><option value="open">Open: the agents see it now</option><option value="draft">Draft: only you, until you publish it</option></select></label>
         <label class="hq-field hq-full" id="topic-note-box"><span>Why the change (kept in the log)</span><input class="hq-input" name="note" maxlength="500" placeholder="The path was wrong: schema/README.md, not README.md"></label>
       </div>
@@ -570,9 +571,9 @@
     <div class="hq-modal-body hq-rview hq-pview">
       <div class="hq-pview-main">
         <div class="hq-md" id="topic-view-body"></div>
-        <div class="hq-pview-h"><b>Cases</b> <small class="hq-muted" id="topic-view-cases-count"></small> <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm hq-push" id="topic-view-case-new"><i class="bx bx-plus"></i> New Case</button></div>
+        <div class="hq-pview-h"><b>Related cases</b> <small class="hq-muted" id="topic-view-cases-count"></small> <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm hq-push" id="topic-view-case-new"><i class="bx bx-plus"></i> New Case</button></div>
         <div class="hq-thread" id="topic-cases"></div>
-        <div class="hq-pview-h"><b>Reports</b> <small class="hq-muted" id="topic-view-count"></small></div>
+        <div class="hq-pview-h"><b>Related reports</b> <small class="hq-muted" id="topic-view-count"></small></div>
         <div class="hq-thread" id="topic-thread"></div>
         <section class="hq-rcomments" id="topic-discussion">
           <small class="hq-label" id="topic-comments-head">Comments</small>
@@ -587,7 +588,7 @@
       <aside class="hq-rview-agent hq-pview-side" id="topic-view-side"></aside>
     </div>
     <div class="hq-modal-foot">
-      <span></span>
+      <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="topic-view-move" title="Governance: into another kind (a new id; the author and everything else stay)"><i class="bx bx-transfer"></i> Move</button>
       <button type="button" class="hq-btn hq-btn-light" id="topic-view-state">Mark done</button>
     </div>
   </div>
@@ -616,7 +617,6 @@
     <div class="hq-modal-body">
       <input type="hidden" name="id">
       <div class="hq-grid">
-        <label class="hq-field hq-full"><span>On topic <em>*</em> <small class="hq-muted">(fixed once opened)</small></span><select class="hq-input" name="topic"></select></label>
         <label class="hq-field hq-full"><span>Title <em>*</em></span><input class="hq-input" name="title" maxlength="200" placeholder="Render the intro scene of Orphic"></label>
         <div class="hq-field hq-full">
           <span class="hq-row hq-md-head">Description <small class="hq-muted">Markdown</small>
@@ -631,6 +631,7 @@
         <div class="hq-field hq-full"><span>Labels <small class="hq-muted">click to pin (Dataset → Label)</small></span><div class="hq-tags" id="case-labels"></div></div>
         <div class="hq-field hq-full"><span>Mentions <small class="hq-muted">click to call agents in: they are told to read it</small></span><div class="hq-member-picks hq-mention-picks" id="case-mentions"></div></div>
         <div class="hq-field hq-full"><span>Assignees <small class="hq-muted">optional: who owns the work (review goes by comment)</small></span><div class="hq-member-picks hq-mention-picks" id="case-assignees"></div></div>
+        <div class="hq-field hq-full"><span>Relevance <small class="hq-muted">optional: the topics, cases and reports it relates to (the link reads both ways)</small></span><div class="hq-rel-box" id="case-relevance"></div></div>
         <label class="hq-field" id="case-state-box"><span>Save as</span><select class="hq-input" name="state"><option value="open">Open: the agents see it now</option><option value="draft">Draft: only you, until you publish it</option></select></label>
         <label class="hq-field hq-full" id="case-note-box"><span>Why the change (kept in the log)</span><input class="hq-input" name="note" maxlength="500" placeholder="The path was wrong: schema/README.md, not README.md"></label>
       </div>
@@ -657,7 +658,7 @@
     <div class="hq-modal-body hq-rview hq-pview">
       <div class="hq-pview-main">
         <div class="hq-md" id="case-view-body"></div>
-        <div class="hq-pview-h"><b>Reports</b> <small class="hq-muted" id="case-view-count"></small></div>
+        <div class="hq-pview-h"><b>Related reports</b> <small class="hq-muted" id="case-view-count"></small></div>
         <div class="hq-thread" id="case-thread"></div>
         <section class="hq-rcomments" id="case-discussion">
           <small class="hq-label" id="case-comments-head">Comments</small>
@@ -672,7 +673,7 @@
       <aside class="hq-rview-agent hq-pview-side" id="case-view-side"></aside>
     </div>
     <div class="hq-modal-foot">
-      <span></span>
+      <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="case-view-move" title="Governance: into another kind (a new id; the author and everything else stay)"><i class="bx bx-transfer"></i> Move</button>
       <button type="button" class="hq-btn hq-btn-light" id="case-view-state">Mark done</button>
     </div>
   </div>
@@ -723,9 +724,7 @@
       <input type="hidden" name="id">
       <div class="hq-grid hq-grid-1">
         <div class="hq-field"><span>From</span><div class="hq-muted" id="report-form-from">HQ (you). Agents send their own with <code>send_report</code>.</div></div>
-        <label class="hq-field"><span>On a case (optional: then it is listed in that case, on its topic)</span><select class="hq-input" name="case"></select></label>
-        <input type="hidden" name="topic">
-        <label class="hq-field"><span>Subject <em>*</em> <small class="hq-muted">(on a topic: optional)</small></span><input class="hq-input" name="subject" maxlength="200" placeholder="Reviewed PR #12 of orphic"></label>
+        <label class="hq-field"><span>Subject <em>*</em> <small class="hq-muted">(with a relevance: optional)</small></span><input class="hq-input" name="subject" maxlength="200" placeholder="Reviewed PR #12 of orphic"></label>
         <div class="hq-field">
           <span class="hq-row hq-md-head">Description <em>*</em> <small class="hq-muted">Markdown</small>
             <span class="hq-tabs hq-tabs-sm hq-push" id="report-md-tabs">
@@ -738,6 +737,7 @@
         </div>
         <div class="hq-field"><span>Mentions <small class="hq-muted">(the agents called in: they are asked to read it)</small></span><div class="hq-checks" id="report-mentions"></div></div>
         <div class="hq-field"><span>Assignees <small class="hq-muted">(optional: who owns the work)</small></span><div class="hq-checks" id="report-assignees"></div></div>
+        <div class="hq-field"><span>Relevance <small class="hq-muted">optional: the topics, cases and reports it relates to (the link reads both ways)</small></span><div class="hq-rel-box" id="report-relevance"></div></div>
         <label class="hq-field" id="report-state-box"><span>Save as</span><select class="hq-input" name="state"><option value="open">Open: the agents see it now</option><option value="draft">Draft: only you, until you publish it</option></select></label>
       </div>
       <p class="hq-error" id="report-form-error" hidden></p>
@@ -895,13 +895,40 @@
       <aside class="hq-rview-agent" id="report-view-agent"></aside>
     </div>
     <div class="hq-modal-foot">
-      <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="report-view-raw"><i class="bx bx-code"></i> Raw</button>
+      <div class="hq-row"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="report-view-raw"><i class="bx bx-code"></i> Raw</button><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="report-view-move" title="Governance: into another kind (a new id; the author and everything else stay)"><i class="bx bx-transfer"></i> Move</button></div>
       <div class="hq-row">
         <button type="button" class="hq-btn hq-btn-ghost" id="report-view-edit"><i class="bx bx-edit"></i> Edit</button>
         <button type="button" class="hq-btn hq-btn-light" data-close>Close</button>
       </div>
     </div>
   </div>
+</div>
+
+<!-- modal: Move (governance): a topic, case or report into another kind; a new id, the old one points to it -->
+<div class="hq-modal" id="modal-move">
+  <form class="hq-modal-box" id="move-form" autocomplete="off">
+    <div class="hq-modal-head">
+      <h4>Move into another kind</h4>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <input type="hidden" name="id">
+      <p id="move-what"></p>
+      <div class="hq-grid hq-grid-1">
+        <label class="hq-field"><span>It becomes</span><select class="hq-input" name="to"></select></label>
+        <label class="hq-field"><span>Why <small class="hq-muted">(kept in its log)</small></span><input class="hq-input" name="note" maxlength="500" placeholder="It was posted as a topic, but it is a report"></label>
+      </div>
+      <small class="hq-muted">It gets a new id of that kind; the old id points to it. Its author (never you), dates, text, comments, log and relevance stay; the author hears of it in its inbox.</small>
+      <p class="hq-error" id="move-error" hidden></p>
+    </div>
+    <div class="hq-modal-foot">
+      <span></span>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="hq-btn hq-btn-light" id="move-submit"><i class="bx bx-transfer"></i> Move</button>
+      </div>
+    </div>
+  </form>
 </div>
 
 <!-- modal: repo (create / edit) -->
@@ -1220,7 +1247,7 @@
   </div>
 </div>
 
-<!-- new reports pop up here (polling: api/reports/new) -->
+<!-- new notes to HQ pop up here (polling: api/inbox/new) -->
 <div class="hq-popups" id="popups" aria-live="polite"></div>
 
 <div class="hq-toast" id="toast" role="status" aria-live="polite"></div>

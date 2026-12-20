@@ -5,15 +5,14 @@ namespace Headquarters;
 /**
  * Cases
  *
- * The cases of HQ: the layer between a topic and its reports (Topic → Case → Report). A case is opened on a topic (by the
- * owner or an agent), revised when it misleads, agents report on it (Reports with "case"), and it is marked done. The same
- * frame as a Topic: draft → open → done, labels, mentions, a log. ("Case" is a PHP keyword: the class is Cases.)
+ * The cases of HQ. A case is opened (by the owner or an agent), revised when it misleads, and marked done. The same frame
+ * as a Topic: draft → open → done, labels, mentions, assignees, a log. It stands on its own (Thread): relevance [TP-, CS-,
+ * RP- ids] links it to other threads, both ways (an old case's topic is read as its relevance). ("Case" is a PHP keyword.)
  * Stored in storage/cases.json:
- *   [{id "CS-7K2M9P" (made by HQ), number (hidden order), topic (its TP id: fixed once opened), title, body (the description,
+ *   [{id "CS-7K2M9P" (made by HQ), number (hidden order), relevance (thread ids), title, body (the description,
  *     Markdown), state: draft|open|done, labels (Label ids), mentions (HQ ids), assignees (HQ ids: who owns the work), readBy {HQ id: when}, author ("OWNER" = HQ,
  *     or an HQ id), log [{at, by, action, note, from, to, before{title, body}}], createdAt, updatedAt}]
- * States follow the topic: a topic done = its cases done (and their reports); a topic open again = its cases open again.
- * A case done = its reports done; open again = its reports open again.
+ * A state or a delete touches only the case.
  */
 class Cases
 {
@@ -33,6 +32,7 @@ class Cases
 
   private static function write(array $list): void
   {
+    Thread::forget();
     Headquarters::put(self::file(), json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
   }
 
@@ -61,7 +61,6 @@ class Cases
     return [
       'id' => self::key((string) ($p['id'] ?? '')),
       'number' => (int) ($p['number'] ?? 0),
-      'topic' => Topic::key((string) ($p['topic'] ?? '')),
       'title' => Headquarters::cut(trim((string) ($p['title'] ?? '')), 200),
       'body' => Headquarters::cut(trim(str_replace("\r\n", "\n", (string) ($p['body'] ?? ''))), 10000),
       'state' => in_array($state, self::STATES, true) ? $state : 'open',
@@ -72,14 +71,15 @@ class Cases
       'author' => strtoupper(trim((string) ($p['author'] ?? Topic::OWNER))) ?: Topic::OWNER,
       'log' => array_values(array_filter((array) ($p['log'] ?? []), 'is_array')),
       'discussion' => Comment::clean($p['discussion'] ?? []),
+      'relevance' => Thread::clean(array_merge((array) ($p['topic'] ?? []), (array) ($p['relevance'] ?? [])), (string) ($p['id'] ?? '')),
       'createdAt' => (string) ($p['createdAt'] ?? ''),
       'updatedAt' => (string) ($p['updatedAt'] ?? ''),
     ];
   }
 
   /**
-   * Every case, newest change first (state: '' / all, draft, open or done; label; mention: an HQ id; topic: one topic's).
-   * Added: topicTitle, mentionNames, authorName, authorPhoto, comments (its reports), lastCommentAt, "byName" on each log line.
+   * Every case, newest change first (state: '' / all, draft, open or done; label; mention: an HQ id; topic: the ones related
+   * to that thread id). Added: related, topic (the first related topic) + topicTitle, mentionNames, authorName, authorPhoto, comments (its reports), lastCommentAt, "byName" on each log line.
    */
   public static function all(string $state = '', string $label = '', string $mention = '', string $topic = '', string $assignee = ''): array
   {
@@ -88,16 +88,7 @@ class Cases
       $profiles[$p['id']] = $p;
     }
     $names = array_map(fn($p) => $p['name'], $profiles);
-    $comments = [];
-    foreach (Report::all() as $r) {
-      if ($r['case'] !== '' && $r['state'] !== 'draft') {
-        $comments[$r['case']][] = $r['createdAt'];
-      }
-    }
-    $titles = [];
-    foreach (Topic::all() as $t) {
-      $titles[$t['id']] = $t['title'];
-    }
+    $index = Thread::index();
     $list = [];
     foreach (self::read() as $p) {
       $p = self::normalize($p);
@@ -105,36 +96,28 @@ class Cases
       if ($p['id'] === '' || !$okState || ($label !== '' && !in_array(Label::key($label), $p['labels'], true))
         || ($mention !== '' && !in_array(strtoupper($mention), $p['mentions'], true))
         || ($assignee !== '' && !in_array(strtoupper($assignee), $p['assignees'], true))
-        || ($topic !== '' && $p['topic'] !== Topic::key($topic))) {
+        || ($topic !== '' && !Thread::linked($p['id'], $topic))) {
         continue;
       }
       $p['log'] = array_map(fn($l) => $l + ['byName' => Topic::who((string) ($l['by'] ?? ''), $names)], $p['log']);
       $p['discussion'] = Comment::named($p['discussion'], $profiles);
+      $reports = Thread::of($p['id'], 'report');
+      $p['relevance'] = array_values(array_filter($p['relevance'], fn($o) => isset($index[$o]))); // a deleted one is gone
+      $top = Thread::first($p['id'], 'topic');
       $list[] = $p + [
-        'topicTitle' => $titles[$p['topic']] ?? '',
+        'related' => Thread::related($p['id']),
+        'topic' => $top,
+        'topicTitle' => $top !== '' ? $index[$top]['title'] : '',
         'mentionNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['mentions']),
         'assigneeNames' => array_map(fn($id) => ['id' => $id, 'name' => $profiles[$id]['name'] ?? $id, 'photo' => $profiles[$id]['photo'] ?? ''], $p['assignees']),
         'authorName' => Topic::who($p['author'], $names),
         'authorPhoto' => $p['author'] === Topic::OWNER ? Inbox::HQ_PHOTO : ($profiles[$p['author']]['photo'] ?? ''),
-        'comments' => count($comments[$p['id']] ?? []),
-        'lastCommentAt' => max(isset($comments[$p['id']]) ? max($comments[$p['id']]) : '', Comment::last($p['discussion'])),
+        'comments' => count($reports),
+        'lastCommentAt' => max(array_merge([''], array_map(fn($r) => $index[$r]['createdAt'], $reports), [Comment::last($p['discussion'])])),
       ];
     }
     usort($list, fn($a, $b) => strcmp(max($b['updatedAt'], $b['lastCommentAt']), max($a['updatedAt'], $a['lastCommentAt'])));
     return $list;
-  }
-
-  /** How many cases (not drafts) each topic has: [TP id => n] (raw: Topic::all reads it, so no Topic call here). */
-  public static function counts(): array
-  {
-    $n = [];
-    foreach (self::read() as $p) {
-      $p = self::normalize($p);
-      if ($p['state'] !== 'draft') {
-        $n[$p['topic']] = ($n[$p['topic']] ?? 0) + 1;
-      }
-    }
-    return $n;
   }
 
   /** One case by "CS-7K2M9P", "#3" or 3. */
@@ -150,8 +133,8 @@ class Cases
   }
 
   /**
-   * Create (no id: topic required) or change (id) a case as $by ("OWNER" or an HQ id): {topic, title, body (or description),
-   * state, labels, mentions}. The topic of a case never changes. $note = why. Every change is logged. Returns [case, errors].
+   * Create (no id) or change (id) a case as $by ("OWNER" or an HQ id): {title, body (or description), state, labels, mentions,
+   * assignees, relevance (thread ids; topic = the old name of one, added to it)}. $note = why. Every change is logged. Returns [case, errors].
    */
   public static function save(array $in, string $by, string $note = ''): array
   {
@@ -172,8 +155,14 @@ class Cases
     if (!isset($in['body']) && isset($in['description'])) {
       $in['body'] = $in['description'];
     }
-    $change = array_intersect_key($in, array_flip(array_merge(['title', 'body', 'state', 'labels', 'mentions', 'assignees'], $old ? [] : ['topic'])));
-    $unknown = $nobody = [];
+    if (trim((string) ($in['topic'] ?? '')) !== '') {
+      $in['relevance'] = array_merge((array) ($in['relevance'] ?? $old['relevance'] ?? []), [$in['topic']]);
+    }
+    $change = array_intersect_key($in, array_flip(['title', 'body', 'state', 'labels', 'mentions', 'assignees', 'relevance']));
+    $unknown = $nobody = $lost = [];
+    if (array_key_exists('relevance', $change)) {
+      [$change['relevance'], $lost] = Thread::check($change['relevance'], $by, $id);
+    }
     if (array_key_exists('labels', $change)) {
       [$change['labels'], $unknown] = Label::pick($change['labels']);
     }
@@ -187,13 +176,8 @@ class Cases
     $p = self::normalize(array_merge($old ?? ['author' => $by], $change));
 
     $errors = [];
-    $topic = $p['topic'] !== '' ? Topic::get($p['topic']) : null;
-    if (!$old && !$topic) {
-      $errors[] = $p['topic'] === '' ? 'A case is opened on a topic: give its topic (a TP id).' : "Topic {$p['topic']} is not on the Topic board.";
-    } elseif (!$old && $topic['state'] === 'draft' && $topic['author'] !== $by && $by !== Topic::OWNER) {
-      $errors[] = "Topic {$p['topic']} is not on the Topic board.";
-    } elseif ($topic) {
-      $p['topic'] = $topic['id'];
+    if ($lost) {
+      $errors[] = 'Not a topic, case or report of HQ: ' . implode(', ', $lost) . '.';
     }
     if ($p['title'] === '') {
       $errors[] = 'The title is required.';
@@ -236,6 +220,9 @@ class Cases
       if ($p['assignees'] !== $old['assignees']) {
         $log[] = $line('assignees', ['from' => $old['assignees'], 'to' => $p['assignees']]);
       }
+      if ($p['relevance'] !== $old['relevance']) {
+        $log[] = $line('relevance', ['from' => $old['relevance'], 'to' => $p['relevance']]);
+      }
       if ($p['state'] !== $old['state']) {
         $log[] = $line('state', ['from' => $old['state'], 'to' => $p['state']]);
       }
@@ -253,35 +240,7 @@ class Cases
     }
     self::write($list);
     Activity::add($old ? 'changed' : 'created', 'case', $p['id'], $p['title'], $old ?? [], $p);
-    if ($old && $p['state'] === 'done' && $old['state'] !== 'done') {
-      Report::finish('', $p['id']); // a case done: its open reports are done too
-    }
-    if ($old && $p['state'] === 'open' && $old['state'] !== 'open') {
-      Report::reopen('', $p['id']); // a case opened (again): every report on it is open again
-    }
     return [self::get($p['id']), []];
-  }
-
-  /** A topic done or opened again: its cases follow (no draft is touched). The ids changed. */
-  public static function follow(string $topic, string $state): array
-  {
-    $topic = Topic::key($topic);
-    $list = self::read();
-    $changed = [];
-    $now = date('c');
-    foreach ($list as $i => $raw) {
-      $old = self::normalize($raw);
-      if ($old['topic'] !== $topic || $old['state'] === 'draft' || $old['state'] === $state) {
-        continue;
-      }
-      $list[$i] = ['state' => $state, 'updatedAt' => $now, 'log' => array_slice(array_merge($old['log'], [['at' => $now, 'by' => Topic::OWNER, 'action' => 'state', 'from' => $old['state'], 'to' => $state, 'note' => "its topic $topic is $state"]]), -200)] + $old;
-      $changed[] = $old['id'];
-      Activity::add('changed', 'case', $old['id'], $old['title'], $old, $list[$i]);
-    }
-    if ($changed) {
-      self::write($list);
-    }
-    return $changed;
   }
 
   /** The open cases that mention or assign an agent and that it has not read in full since their last change. */
@@ -353,7 +312,7 @@ class Cases
     return false;
   }
 
-  /** Delete a case and the reports on it. */
+  /** Delete a case (only it: its related threads stay). */
   public static function delete(string $id): bool
   {
     $id = self::key($id);
@@ -366,21 +325,39 @@ class Cases
     foreach (array_diff_key($list, $kept) as $p) {
       Activity::add('deleted', 'case', $id, (string) ($p['title'] ?? ''), $p);
     }
-    Report::deleteFor('', $id);
     return true;
   }
 
-  /** A topic was deleted: its cases go too (their reports go with the topic's). */
-  public static function deleteFor(string $topic): void
+  /** Every case as stored (normalized, nothing added): Thread reads it. */
+  public static function rows(): array
   {
-    $topic = Topic::key($topic);
+    return array_values(array_filter(array_map(fn($p) => self::normalize($p), self::read()), fn($p) => $p['id'] !== ''));
+  }
+
+  /** Move: take one out (no activity: Thread::move logs the move). */
+  public static function take(string $id): ?array
+  {
     $list = self::read();
-    $kept = array_values(array_filter($list, fn($p) => Topic::key((string) ($p['topic'] ?? '')) !== $topic));
-    if (count($kept) !== count($list)) {
-      self::write($kept);
-      foreach (array_diff_key($list, $kept) as $p) {
-        Activity::add('deleted', 'case', (string) ($p['id'] ?? ''), (string) ($p['title'] ?? ''), $p);
+    foreach ($list as $i => $p) {
+      if (self::key((string) ($p['id'] ?? '')) === $id) {
+        unset($list[$i]);
+        self::write($list);
+        return self::normalize($p);
       }
     }
+    return null;
+  }
+
+  /** Move: a record of another kind comes in as a case, a new id; $line goes in its log. The new id. */
+  public static function place(array $c, array $line): string
+  {
+    $list = self::read();
+    $id = self::newId(array_column($list, 'id'));
+    $p = self::normalize(['id' => $id, 'number' => max(array_merge([(int) floor(microtime(true) * 1000)], array_map(fn($x) => (int) ($x['number'] ?? 0) + 1, $list)))] + $c);
+    $p['log'] = array_slice(array_merge($p['log'], [$line + ['to' => $id]]), -200);
+    $p['updatedAt'] = $line['at'];
+    $list[] = $p;
+    self::write($list);
+    return $id;
   }
 }
