@@ -52,6 +52,8 @@ class Access
     ],
     'Thread' => [
       'thread_move' => 'Governance: move any topic, case or report into another kind (a new id; its author, dates, text, comments, log and relevance stay; the old id points to it)',
+      'record_read' => 'Read the records: the compacted threads (read_record)',
+      'thread_record' => 'Governance: put any topics, cases and reports into a record (they leave their tabs; a Markdown summary of the context, each one kept in full) and restore them (write_record, restore_record)',
     ],
     'Profile' => [
       'profile_list_others' => 'See every profile of HQ (list_profiles)',
@@ -112,7 +114,7 @@ class Access
     'comment_case' => ['case_comment'], 'set_case_state' => ['case_state', 'case_state_others'], 'delete_case' => ['case_delete', 'case_delete_others'],
     'read_reports' => ['report_read', 'report_read_others'], 'send_report' => ['report_write'], 'comment_report' => ['report_comment'],
     'delete_report' => ['report_delete', 'report_delete_others'], 'set_report_state' => ['report_state', 'report_state_others'],
-    'move_thread' => ['thread_move'],
+    'move_thread' => ['thread_move'], 'read_record' => ['record_read', 'thread_record'], 'write_record' => ['thread_record'], 'restore_record' => ['thread_record'],
     'list_profiles' => ['profile_list_others'], 'edit_profile' => ['profile_write_others'], 'block_profile' => ['profile_block_others'],
     'delete_profile' => ['profile_delete_others'],
     'write_bulletin' => ['bulletin_write'], 'read_github' => ['github_read'], 'collect_github' => ['github_collect'],

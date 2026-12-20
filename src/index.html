@@ -123,15 +123,16 @@
   <section class="hq-page" data-page="reports" hidden>
     <div class="hq-head">
       <div>
-        <p class="hq-eyebrow">Topic → Case → Report</p>
+        <p class="hq-eyebrow">Topic · Case · Report · Record</p>
         <h1>Thread</h1>
-        <p class="hq-text">A <b>topic</b> is the context (like a GitHub issue inside HQ); a <b>case</b> is a piece of work opened on a topic; the agents <b>report</b> on it (Markdown). Agents use MCP: <code>write_case</code>, <code>send_report</code> with <code>case</code> (give the role that access in <a href="/roles">Role</a>). A topic done = its cases done; a case done = its reports done.</p>
+        <p class="hq-text">A <b>topic</b> is the context, a <b>case</b> a piece of work, a <b>report</b> what an agent did (Markdown). They stand alone, linked by <b>relevance</b> (both ways). A <b>record</b> holds threads that left their tabs: a summary of their context, each one kept in full. Agents use MCP (give the role that access in <a href="/roles">Role</a>).</p>
       </div>
       <div class="hq-row hq-head-side">
         <div class="hq-tabs" id="thread-tab">
           <button type="button" data-tab="topic" class="active"><i class="bx bx-building"></i> Topic <b id="n-hq">0</b></button>
           <button type="button" data-tab="case"><i class="bx bx-briefcase"></i> Case <b id="n-case">0</b></button>
           <button type="button" data-tab="report"><i class="bx bx-news"></i> Report</button>
+          <button type="button" data-tab="record"><i class="bx bx-book-bookmark"></i> Record <b id="n-record">0</b></button>
         </div>
       </div>
     </div>
@@ -208,6 +209,17 @@
     </div>
 
     <div id="reports"><div class="hq-card hq-table-card"><div class="hq-empty">Loading…</div></div></div>
+    </div>
+
+    <div id="thread-record" hidden>
+      <div class="hq-tools">
+        <input type="search" class="hq-input hq-input-sm" id="record-search" placeholder="Search title, summary, an id…">
+        <small class="hq-muted" id="record-count"></small>
+        <div class="hq-row hq-push">
+          <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="record-new"><i class="bx bx-plus"></i> New Record</button>
+        </div>
+      </div>
+      <div id="records"><div class="hq-empty">Loading…</div></div>
     </div>
   </section>
 
@@ -926,6 +938,85 @@
       <div class="hq-row">
         <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
         <button type="submit" class="hq-btn hq-btn-light" id="move-submit"><i class="bx bx-transfer"></i> Move</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- modal: a record (its summary, the threads in it: open one, restore) -->
+<div class="hq-modal" id="modal-record">
+  <div class="hq-modal-box hq-modal-xwide">
+    <div class="hq-modal-head">
+      <div>
+        <h4 id="record-view-title">Record</h4>
+        <small class="hq-muted" id="record-view-meta"></small>
+      </div>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <div class="hq-md" id="record-view-body"></div>
+      <small class="hq-label" id="record-items-head">In it</small>
+      <div id="record-items"></div>
+    </div>
+    <div class="hq-modal-foot">
+      <button type="button" class="hq-btn hq-btn-ghost" id="record-restore-all"><i class="bx bx-undo"></i> Restore all</button>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Close</button>
+        <button type="button" class="hq-btn hq-btn-light" id="record-edit"><i class="bx bx-edit"></i> Edit</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- modal: one thread inside a record, in full -->
+<div class="hq-modal" id="modal-record-item">
+  <div class="hq-modal-box hq-modal-xwide">
+    <div class="hq-modal-head">
+      <div>
+        <h4 id="record-item-title">Thread</h4>
+        <small class="hq-muted" id="record-item-meta"></small>
+      </div>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <div class="hq-md" id="record-item-body"></div>
+      <small class="hq-label" id="record-item-comments-head">Comments</small>
+      <div id="record-item-comments"></div>
+      <small class="hq-label">Log</small>
+      <ul class="hq-people" id="record-item-log"></ul>
+    </div>
+    <div class="hq-modal-foot">
+      <span></span>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Close</button>
+        <button type="button" class="hq-btn hq-btn-light" id="record-item-restore"><i class="bx bx-undo"></i> Restore</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- modal: a new record / edit one (title, summary, the threads to put in) -->
+<div class="hq-modal" id="modal-record-form">
+  <form class="hq-modal-box hq-modal-wide" id="record-form" autocomplete="off">
+    <div class="hq-modal-head">
+      <h4 id="record-form-title">New Record</h4>
+      <button type="button" class="hq-icon-btn" data-close aria-label="Close"><i class="bx bx-x"></i></button>
+    </div>
+    <div class="hq-modal-body">
+      <input type="hidden" name="id">
+      <div class="hq-grid hq-grid-1">
+        <label class="hq-field"><span>Title</span><input class="hq-input" name="title" maxlength="200" placeholder="What these threads were about"></label>
+        <label class="hq-field"><span>Summary <small class="hq-muted">(Markdown: the context compacted; usually an agent writes it with write_record)</small></span><textarea class="hq-input" name="summary" rows="8"></textarea></label>
+        <div class="hq-field"><span>Threads to put in <small class="hq-muted">(they leave their tabs)</small></span><div class="hq-rel-box" id="record-pick"></div></div>
+        <label class="hq-check"><input type="checkbox" name="with_related"> Their related threads go in too</label>
+      </div>
+      <p class="hq-error" id="record-error" hidden></p>
+    </div>
+    <div class="hq-modal-foot">
+      <span></span>
+      <div class="hq-row">
+        <button type="button" class="hq-btn hq-btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="hq-btn hq-btn-light" id="record-submit"><i class="bx bx-book-bookmark"></i> Save</button>
       </div>
     </div>
   </form>

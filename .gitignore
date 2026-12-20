@@ -47,3 +47,6 @@ storage/passport.key
 storage/bulletin.json
 storage/bulletin.lock
 storage/desk/
+storage/cases.json
+storage/thread-moves.json
+storage/records/

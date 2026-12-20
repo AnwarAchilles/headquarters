@@ -33,6 +33,8 @@
  *   GET    api/cases               the cases (?state=, ?label=, ?mention=, ?topic=) · GET api/case?id= one case + its related reports · POST api/case {id?, title, body, state, labels[], mentions[], relevance[], note} · DELETE api/case?id=
  *   GET    api/reports             reports (?profile=, ?topic= none|any|a thread id, ?case= none|any|CS id: related to it) · POST api/report {id?, profile (HQ id or OWNER), relevance[], mentions[], subject, description}
  *   GET    api/threads             every topic, case and report {id, kind, title, state} (the relevance picker) · POST api/thread/move {id, to: topic|case|report, note} · DELETE api/report?id=
+ *   GET    api/records             Thread → Record: every record · GET api/record?id=[&item=] one (summary + its threads) / one thread in full
+ *   POST   api/record              {id?, ids[], title, summary, with_related}: threads into a record · POST api/record/restore {id, ids[] (empty = all)}
  *   POST   api/report/comment      {id, text}: the owner comments (at most 300 words) · DELETE api/report/comment?id=&comment=
  *   POST   api/topic/comment · api/case/comment   {id, text}: the owner comments on a topic / a case · DELETE …?id=&comment=
  *   GET    api/setup               {account, repos}
@@ -61,6 +63,7 @@ use Headquarters\Platform;
 use Headquarters\Topic;
 use Headquarters\Cases;
 use Headquarters\Thread;
+use Headquarters\Record;
 use Headquarters\Headquarters;
 use Headquarters\Report;
 use Headquarters\Role;
@@ -570,7 +573,7 @@ Exura::module('DELETE', 'api/case', function () {
 Exura::module('GET', 'api/threads', function () {
   $out = [];
   foreach (Thread::index() as $id => $x) {
-    $out[] = ['id' => $id, 'kind' => $x['kind'], 'title' => $x['title'], 'state' => $x['state']];
+    $out[] = ['id' => $id, 'kind' => $x['kind'], 'title' => $x['title'], 'state' => $x['state']] + (!empty($x['record']) ? ['record' => $x['record']] : []);
   }
   usort($out, fn($a, $b) => strcmp($b['id'][0] . $b['id'], $a['id'][0] . $a['id']));
   return ['data' => $out];
@@ -583,6 +586,45 @@ Exura::module('POST', 'api/thread/move', function () {
     hq_fail(implode(' ', $errors), 422);
   }
   return ['data' => ['from' => Thread::resolve((string) ($in['id'] ?? '')) === $new ? strtoupper(trim((string) $in['id'])) : '', 'to' => $new, 'kind' => Thread::kind($new)]];
+});
+
+/*
+ * R E C O R D  —  threads that left their tabs: a summary + each one in full (thread_record: the owner always)
+ */
+Exura::module('GET', 'api/records', fn() => ['data' => array_map(fn($r) => Record::view($r), Record::all())]);
+
+Exura::module('GET', 'api/record', function () {
+  $r = Record::get((string) ($_GET['id'] ?? ''));
+  if (!$r) {
+    hq_fail('Record not found.', 404);
+  }
+  if (($item = (string) ($_GET['item'] ?? '')) !== '') {
+    $p = Record::item($r['id'], $item);
+    if (!$p) {
+      hq_fail("$item is not in {$r['id']}.", 404);
+    }
+    $author = (string) ($p['author'] ?? $p['profile'] ?? Topic::OWNER);
+    return ['data' => $p + ['record' => $r['id'], 'kind' => Thread::kind($item), 'authorName' => $author === Topic::OWNER ? 'HQ' : (Profile::get($author)['name'] ?? $author)]];
+  }
+  return ['data' => Record::view($r)];
+});
+
+Exura::module('POST', 'api/record', function () {
+  $in = (array) Exura::method();
+  [$r, $errors] = Record::write((string) ($in['id'] ?? ''), (array) ($in['ids'] ?? []), (string) ($in['title'] ?? ''), (string) ($in['summary'] ?? ''), Topic::OWNER, !empty($in['with_related']));
+  if ($errors) {
+    hq_fail(implode(' ', $errors), 422);
+  }
+  return ['data' => Record::view($r)];
+});
+
+Exura::module('POST', 'api/record/restore', function () {
+  $in = (array) Exura::method();
+  [$out, $errors] = Record::restore((string) ($in['id'] ?? ''), (array) ($in['ids'] ?? []), Topic::OWNER);
+  if (!$out) {
+    hq_fail(implode(' ', $errors), 422);
+  }
+  return ['data' => $out + ['errors' => $errors]];
 });
 
 /*

@@ -334,6 +334,19 @@ class Cases
     return array_values(array_filter(array_map(fn($p) => self::normalize($p), self::read()), fn($p) => $p['id'] !== ''));
   }
 
+  /** Record: a recorded one comes back as it was, the same id (false = that id is taken). */
+  public static function back(array $p): bool
+  {
+    $list = self::read();
+    $p = self::normalize($p);
+    if ($p['id'] === '' || in_array($p['id'], array_column($list, 'id'), true)) {
+      return false;
+    }
+    $list[] = $p;
+    self::write($list);
+    return true;
+  }
+
   /** Move: take one out (no activity: Thread::move logs the move). */
   public static function take(string $id): ?array
   {

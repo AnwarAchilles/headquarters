@@ -13,6 +13,9 @@ namespace Headquarters;
  * Move (the right thread_move): a record becomes another kind (a topic that should have been a report…). It gets a new id
  * of that kind; the old id points to it (storage/thread-moves.json {old: new}, read by every lookup and every relevance).
  * Its author, dates, text, state, labels, mentions, assignees, comments, log and relevance stay; the log says who moved it.
+ *
+ * Record (the right thread_record, core/Record.php): threads leave their stores into a record RC-XXXXXX; the index still
+ * holds them (record = its id), so relevance and related keep them; a lookup of their id answers where they are.
  */
 class Thread
 {
@@ -32,6 +35,7 @@ class Thread
       $p = Headquarters::storage() . '/' . $f;
       $sign .= is_file($p) ? filemtime($p) . ':' . filesize($p) . ';' : '-;';
     }
+    $sign .= Record::sign();
     if ($sign !== self::$seen) {
       self::$seen = $sign;
       self::$index = null;
@@ -87,12 +91,15 @@ class Thread
     return $id;
   }
 
-  /** A line for an id that was moved ('' = not moved). */
+  /** A line for an id that was moved or recorded ('' = neither). */
   public static function hint(string $id): string
   {
     $id = strtoupper(trim($id));
     $to = self::resolve($id);
-    return $to !== $id ? "$id was moved: it is now " . self::kind($to) . " $to." : '';
+    if ($to !== $id) {
+      return "$id was moved: it is now " . self::kind($to) . " $to." . (($rc = self::index()[$to]['record'] ?? '') ? " It is in record $rc (read_record id=$rc)." : '');
+    }
+    return ($rc = self::index()[$id]['record'] ?? '') ? "$id is in record $rc (read_record id=$rc), no longer in its tab." : '';
   }
 
   /* ---------- relevance ---------- */
@@ -134,7 +141,7 @@ class Thread
     return [array_values(array_unique($ids)), $missing];
   }
 
-  /** Every topic, case and report: id => {kind, title, state, author, createdAt, relevance, related}. */
+  /** Every topic, case and report: id => {kind, title, state, author, createdAt, relevance, related, record? (in a record: its id)}. */
   public static function index(): array
   {
     self::fresh();
@@ -150,6 +157,14 @@ class Thread
     }
     foreach (Report::rows() as $r) {
       $ix[$r['id']] = ['kind' => 'report', 'title' => $r['subject'], 'state' => $r['state'], 'author' => $r['profile'], 'createdAt' => $r['createdAt'], 'relevance' => $r['relevance']];
+    }
+    foreach (Record::all() as $rc) {
+      foreach ($rc['items'] as $x) {
+        if (!isset($ix[$x['id']])) {
+          $ix[$x['id']] = ['kind' => self::kind($x['id']), 'title' => (string) ($x['title'] ?? ''), 'state' => (string) ($x['state'] ?? 'done'), 'author' => (string) ($x['author'] ?? Topic::OWNER),
+            'createdAt' => (string) ($x['createdAt'] ?? ''), 'relevance' => self::clean($x['relevance'] ?? [], $x['id']), 'record' => $rc['id']];
+        }
+      }
     }
     $in = [];
     foreach ($ix as $id => $x) {
@@ -167,7 +182,7 @@ class Thread
     return self::$index = $ix;
   }
 
-  /** The related threads of one id that $viewer may see (a draft: only its author; OWNER sees all): [{id, kind, title, state}]. */
+  /** The related threads of one id that $viewer may see (a draft: only its author; OWNER sees all): [{id, kind, title, state, record?}]. */
   public static function related(string $id, string $viewer = Topic::OWNER): array
   {
     $ix = self::index();
@@ -177,7 +192,7 @@ class Thread
       if ($x['state'] === 'draft' && $viewer !== Topic::OWNER && $x['author'] !== $viewer) {
         continue;
       }
-      $out[] = ['id' => $o, 'kind' => $x['kind'], 'title' => $x['title'], 'state' => $x['state']];
+      $out[] = ['id' => $o, 'kind' => $x['kind'], 'title' => $x['title'], 'state' => $x['state']] + (!empty($x['record']) ? ['record' => $x['record']] : []);
     }
     return $out;
   }
@@ -193,11 +208,11 @@ class Thread
     return '';
   }
 
-  /** The related ids of a kind that are not drafts (counts on the cards). */
+  /** The related ids of a kind that are not drafts nor recorded (counts on the cards). */
   public static function of(string $id, string $kind): array
   {
     $ix = self::index();
-    return array_values(array_filter($ix[strtoupper($id)]['related'] ?? [], fn($o) => $ix[$o]['kind'] === $kind && $ix[$o]['state'] !== 'draft'));
+    return array_values(array_filter($ix[strtoupper($id)]['related'] ?? [], fn($o) => $ix[$o]['kind'] === $kind && $ix[$o]['state'] !== 'draft' && empty($ix[$o]['record'])));
   }
 
   /** Is $id related to $other (both ways)? */
@@ -210,7 +225,7 @@ class Thread
   public static function line(string $id, string $viewer): string
   {
     $list = self::related($id, $viewer);
-    return $list ? 'Related: ' . implode(' · ', array_map(fn($x) => "{$x['id']} [" . strtoupper($x['state']) . "] {$x['title']}", $list)) . "\n" : '';
+    return $list ? 'Related: ' . implode(' · ', array_map(fn($x) => "{$x['id']} [" . (isset($x['record']) ? 'IN ' . $x['record'] : strtoupper($x['state'])) . "] {$x['title']}", $list)) . "\n" : '';
   }
 
   /* ---------- move ---------- */
@@ -230,6 +245,9 @@ class Thread
     }
     if (!in_array($to, self::KINDS, true)) {
       return [null, ['to: topic, case or report.']];
+    }
+    if (!empty(self::index()[$id]['record'])) {
+      return [null, ["$id is in record " . self::index()[$id]['record'] . ': restore it first.']];
     }
     if ($to === $from) {
       return [null, ["$id is a $from already."]];

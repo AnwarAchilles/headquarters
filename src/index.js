@@ -1092,7 +1092,7 @@ const Rel = {
 
   chip(x) {
     const icon = (this.KIND[x.kind] || this.KIND.topic)[0];
-    return `<a href="#" class="hq-chip info hq-topic-link" data-thread="${UI.esc(x.id)}" title="${UI.esc(x.title || x.id)}${x.state ? ' · ' + UI.esc(x.state) : ''}"><i class="bx ${icon}"></i> ${UI.esc(x.id)}</a>`;
+    return `<a href="#" class="hq-chip ${x.record ? 'draft' : 'info'} hq-topic-link" data-thread="${UI.esc(x.id)}" title="${UI.esc(x.title || x.id)}${x.record ? ' · in record ' + UI.esc(x.record) : x.state ? ' · ' + UI.esc(x.state) : ''}"><i class="bx ${x.record ? 'bx-book-bookmark' : icon}"></i> ${UI.esc(x.id)}</a>`;
   },
 
   // the related threads as chips (a click opens one)
@@ -1107,10 +1107,11 @@ const Rel = {
   },
 
   // the picker: a filter and the threads, the picked ones lit and first; a click picks or lets go
-  async pick(id, on, self = '') {
+  async pick(id, on, self = '', fresh = false) {
     this.list = await UI.api('threads').catch(() => this.list);
     const el = document.getElementById(id);
     el.dataset.self = self;
+    el.dataset.fresh = fresh ? '1' : '';
     el.dataset.on = JSON.stringify(on || []);
     el.innerHTML = '<input class="hq-input" type="search" placeholder="Filter: an id or words of the title" data-rel-q><div class="hq-rel-picks" data-rel-list></div>';
     if (!el.dataset.ready) {
@@ -1131,7 +1132,7 @@ const Rel = {
   paintPick(el) {
     const on = JSON.parse(el.dataset.on || '[]');
     const q = (el.querySelector('[data-rel-q]').value || '').trim().toLowerCase();
-    const rows = this.list.filter((x) => x.id !== el.dataset.self);
+    const rows = this.list.filter((x) => x.id !== el.dataset.self && !(el.dataset.fresh && x.record));
     const picked = on.map((id) => rows.find((x) => x.id === id) || { id, kind: this.kind(id), title: '', state: '' });
     const rest = rows.filter((x) => !on.includes(x.id) && (!q || `${x.id} ${x.title}`.toLowerCase().includes(q))).slice(0, q ? 40 : 12);
     el.querySelector('[data-rel-list]').innerHTML = [...picked, ...rest].map((x) => `
@@ -1145,7 +1146,10 @@ const Rel = {
 
   // open any thread by its id
   async open(id) {
-    ['modal-report-view', 'modal-topic', 'modal-case'].forEach((m) => UI.close(m));
+    ['modal-report-view', 'modal-topic', 'modal-case', 'modal-record'].forEach((m) => UI.close(m));
+    this.list = await UI.api('threads').catch(() => this.list);
+    const at = (this.list.find((x) => x.id === id) || {}).record;
+    if (at) return Records.item(at, id);
     const kind = this.kind(id);
     if (kind === 'topic') return Topics.open(id);
     if (kind === 'case') return Cases.open(id);
@@ -1189,6 +1193,147 @@ const Rel = {
     document.getElementById('move-form').addEventListener('submit', (e) => this.moveSave(e));
     const of = { topic: () => Topics.reading, case: () => Cases.reading, report: () => Reports.reading };
     Object.keys(of).forEach((k) => document.getElementById(`${k}-view-move`).addEventListener('click', () => this.move(of[k]())));
+  },
+};
+
+/* ============================================================
+ * RECORDS — Thread → Record: threads that left their tabs (api/records). A record = a summary (Markdown, usually an
+ * agent's: write_record) + the threads in it, each kept in full (api/record?id=&item=); restore puts one (or all) back
+ * with its own id (api/record/restore); an empty record is gone.
+ * ============================================================ */
+const Records = {
+  list: [],
+  q: '',
+  reading: null,
+  item_: null,
+
+  async load() {
+    try { this.list = await UI.api('records'); } catch (err) { this.list = []; UI.toast(err.message, 'error'); }
+    this.paint();
+  },
+
+  paint() {
+    document.getElementById('n-record').textContent = this.list.length;
+    const q = this.q.toLowerCase();
+    const rows = this.list.filter((r) => !q || `${r.id} ${r.title} ${r.summary} ${r.items.map((x) => x.id + ' ' + x.title).join(' ')}`.toLowerCase().includes(q));
+    document.getElementById('record-count').textContent = `${rows.length} record(s)`;
+    document.getElementById('records').innerHTML = rows.length ? `<div class="hq-card hq-table-card"><table class="hq-table"><thead><tr><th>Record</th><th>Threads</th><th>By</th><th>Updated</th></tr></thead><tbody>${rows.map((r) => `
+      <tr data-record="${UI.esc(r.id)}" class="hq-click">
+        <td><b>${UI.esc(r.title)}</b><br><code>${UI.esc(r.id)}</code> <small class="hq-muted">${UI.esc(r.summary.replace(/[#*`>\-]/g, '').slice(0, 140))}</small></td>
+        <td>${r.items.map((x) => Rel.chip({ ...x, record: '' })).join(' ')}</td>
+        <td>${UI.esc(r.byName || r.by)}</td>
+        <td><small class="hq-muted">${UI.when(r.updatedAt)}</small></td>
+      </tr>`).join('')}</tbody></table></div>`
+      : `<div class="hq-empty"><b>${this.list.length ? 'Nothing matches' : 'No records yet'}</b>Threads that are dealt with go into a record: a summary of their context, each one kept in full.</div>`;
+  },
+
+  async open(id) {
+    let r;
+    try { r = await UI.api('record?id=' + encodeURIComponent(id)); } catch (err) { return UI.toast(err.message, 'error'); }
+    this.reading = r;
+    document.getElementById('record-view-title').textContent = r.title;
+    document.getElementById('record-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code> · by ${UI.esc(r.byName || r.by)} · ${UI.when(r.createdAt)}${r.updatedAt !== r.createdAt ? ' · updated ' + UI.when(r.updatedAt) : ''}`;
+    const body = document.getElementById('record-view-body');
+    if (r.summary) Markdown.render(body, r.summary); else body.innerHTML = '<span class="hq-muted">No summary yet: an agent writes it (write_record), or Edit.</span>';
+    document.getElementById('record-items-head').textContent = `In it (${r.items.length})`;
+    document.getElementById('record-items').innerHTML = `<ul class="hq-people">${r.items.map((x) => `
+      <li>${Rel.chip({ ...x, record: '' })}<span><b>${UI.esc(x.title)}</b> <small class="hq-muted">${UI.esc(x.state)} · ${UI.esc(x.authorName || x.author)} · ${UI.when(x.createdAt)}</small></span>
+        <span class="hq-row hq-push"><button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-item="${UI.esc(x.id)}"><i class="bx bx-show"></i> Open</button>
+        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-restore="${UI.esc(x.id)}"><i class="bx bx-undo"></i> Restore</button></span></li>`).join('')}</ul>`;
+    UI.open('modal-record');
+  },
+
+  // one thread of a record in full: its text, comments, log
+  async item(rc, id) {
+    let p;
+    try { p = await UI.api(`record?id=${encodeURIComponent(rc)}&item=${encodeURIComponent(id)}`); } catch (err) { return UI.toast(err.message, 'error'); }
+    this.item_ = p;
+    document.getElementById('record-item-title').textContent = p.title || p.subject || id;
+    document.getElementById('record-item-meta').innerHTML = `<code>${UI.esc(id)}</code> ${UI.esc(p.kind)} · in <a href="#" data-open-record="${UI.esc(rc)}"><code>${UI.esc(rc)}</code></a> · ${UI.esc(p.state)} · by ${UI.esc(p.authorName)} · ${UI.when(p.createdAt)}${(p.relevance || []).length ? ' · relevance ' + p.relevance.map((x) => Rel.chip({ id: x, kind: Rel.kind(x) })).join('') : ''}`;
+    const body = document.getElementById('record-item-body');
+    const text = p.body ?? p.description ?? '';
+    if (text) Markdown.render(body, text); else body.innerHTML = '<span class="hq-muted">No description.</span>';
+    const notes = p.discussion || p.comments || [];
+    document.getElementById('record-item-comments-head').textContent = notes.length ? `Comments (${notes.length})` : 'Comments';
+    document.getElementById('record-item-comments').innerHTML = notes.map((c) => `
+      <div class="hq-rcomment"><div><div class="hq-rcomment-head"><b>${UI.esc(c.by === 'OWNER' ? 'HQ' : c.by)}</b><small class="hq-muted">${UI.when(c.createdAt)}</small></div><div class="hq-md hq-rcomment-md"></div></div></div>`).join('') || '<small class="hq-muted">No comments.</small>';
+    document.querySelectorAll('#record-item-comments .hq-rcomment-md').forEach((el, i) => Markdown.render(el, notes[i].text || ''));
+    document.getElementById('record-item-log').innerHTML = (p.log || []).map((l) => `<li><small class="hq-muted">${UI.when(l.at)}</small> <b>${UI.esc(l.action || '')}</b> <small>${UI.esc(l.by === 'OWNER' ? 'HQ' : l.by || '')}${l.note ? ' · ' + UI.esc(l.note) : ''}</small></li>`).join('') || '<li class="hq-muted">No log.</li>';
+    UI.open('modal-record-item');
+  },
+
+  async restore(rc, ids) {
+    const what = ids.length ? ids.join(', ') : 'every thread of ' + rc;
+    if (!await UI.confirm('Restore?', `${UI.esc(what)} goes back to its tab with its own id${ids.length ? '' : '; the record is then gone'}.`, 'Restore')) return;
+    try {
+      const d = await UI.api('record/restore', { id: rc, ids });
+      UI.toast(`Restored: ${d.restored.join(', ') || 'nothing'}`);
+      (d.errors || []).forEach((e) => UI.toast(e, 'error'));
+      ['modal-record-item', 'modal-record'].forEach((m) => UI.close(m));
+      await Promise.all([this.load(), Topics.load(), Cases.load(), Reports.load()].map((x) => Promise.resolve(x).catch(() => {})));
+      if (d.record) await this.open(d.record);
+    } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
+  async edit(r) {
+    const f = document.getElementById('record-form');
+    f.reset();
+    f.elements.id.value = r ? r.id : '';
+    f.elements.title.value = r ? r.title : '';
+    f.elements.summary.value = r ? r.summary : '';
+    document.getElementById('record-form-title').textContent = r ? `Edit ${r.id}` : 'New Record';
+    document.getElementById('record-error').hidden = true;
+    await Rel.pick('record-pick', [], '', true);
+    UI.close('modal-record');
+    UI.open('modal-record-form');
+  },
+
+  async save(e) {
+    e.preventDefault();
+    const f = e.target.elements;
+    const error = document.getElementById('record-error');
+    const button = document.getElementById('record-submit');
+    error.hidden = true;
+    UI.busy(button, true);
+    try {
+      const r = await UI.api('record', { id: f.id.value, title: f.title.value, summary: f.summary.value, ids: Rel.read('record-pick'), with_related: f.with_related.checked });
+      UI.close('modal-record-form');
+      UI.toast(`Record ${r.id} saved`);
+      await Promise.all([this.load(), Topics.load(), Cases.load(), Reports.load()].map((x) => Promise.resolve(x).catch(() => {})));
+      await this.open(r.id);
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+    UI.busy(button, false);
+  },
+
+  init() {
+    document.getElementById('record-search').addEventListener('input', (e) => { this.q = e.target.value.trim(); this.paint(); });
+    document.getElementById('record-new').addEventListener('click', () => this.edit(null));
+    document.getElementById('record-form').addEventListener('submit', (e) => this.save(e));
+    document.getElementById('record-edit').addEventListener('click', () => this.edit(this.reading));
+    document.getElementById('record-restore-all').addEventListener('click', () => this.restore(this.reading.id, []));
+    document.getElementById('record-item-restore').addEventListener('click', () => this.restore(this.item_.record, [this.item_.id]));
+    document.getElementById('records').addEventListener('click', (e) => {
+      if (e.target.closest('[data-thread]')) return;
+      const tr = e.target.closest('[data-record]');
+      if (tr) this.open(tr.dataset.record);
+    });
+    document.getElementById('record-items').addEventListener('click', (e) => {
+      const o = e.target.closest('[data-item]');
+      if (o) return this.item(this.reading.id, o.dataset.item);
+      const b = e.target.closest('[data-restore]');
+      if (b) this.restore(this.reading.id, [b.dataset.restore]);
+    });
+    document.getElementById('record-item-meta').addEventListener('click', (e) => {
+      const a = e.target.closest('[data-open-record]');
+      if (!a) return;
+      e.preventDefault();
+      UI.close('modal-record-item');
+      this.open(a.dataset.openRecord);
+    });
+    this.load();
   },
 };
 
@@ -2095,7 +2240,7 @@ const Reports = {
 
 
 /* ============================================================
- * THREAD — the /reports page: sub-tabs Case (Cases) | Report (Reports); #report-… opens the Report tab
+ * THREAD — the /reports page: sub-tabs Topic | Case | Report | Record (?tab=); #report-… opens the Report tab
  * ============================================================ */
 
 const Thread = {
@@ -2104,16 +2249,18 @@ const Thread = {
     document.getElementById('thread-topic').hidden = name !== 'topic';
     document.getElementById('thread-case').hidden = name !== 'case';
     document.getElementById('thread-report').hidden = name !== 'report';
+    document.getElementById('thread-record').hidden = name !== 'record';
     localStorage.setItem('hq-thread-tab', name);
   },
 
   init() {
     document.getElementById('thread-tab').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) this.tab(b.dataset.tab); });
     const want = new URLSearchParams(location.search).get('tab');
-    this.tab(/^#report-/.test(location.hash) ? 'report' : ['topic', 'case', 'report'].includes(want) ? want : (localStorage.getItem('hq-thread-tab') || 'topic'));
+    this.tab(/^#report-/.test(location.hash) ? 'report' : ['topic', 'case', 'report', 'record'].includes(want) ? want : (localStorage.getItem('hq-thread-tab') || 'topic'));
     Topics.init();
     Cases.init();
     Reports.init();
+    Records.init();
   },
 };
 

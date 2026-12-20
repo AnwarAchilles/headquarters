@@ -11,6 +11,13 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - **Move** (new Access group **Thread**, right `thread_move`; MCP `move_thread {id, to, note}`; dashboard: the *Move* button on a topic, case or report): governance. A topic that should have been a report (or any other kind) is moved, not copied: it gets a new id of that kind and the old id points to it (`storage/thread-moves.json`; `read_topic` of the old id says where it went). Its author (the original maker, never the mover), dates, text, state, labels, mentions, assignees, comments, log and relevance stay; its log says who moved it and why; the author hears of it in its inbox.
 - Dashboard: a *Relevance* picker in the topic, case and report forms (replaces *On topic* / *On a case*), related chips in the details, `GET api/threads`, `POST api/thread/move`.
 
+### Record
+- **Thread → Record** (new tab): threads that are dealt with leave their tabs so topics, cases and reports do not pile up. A record `RC-XXXXXX` is a folder, `storage/records/RC-…/`: `record.json` (title, **summary** = the context compacted in Markdown, written by the agent that records, the list of what is in it, a log) + one `<ID>.json` per thread, kept in full (author, dates, text, state, comments, log, relevance). Any state may be recorded.
+- A recorded id still counts in relevance (its chip shows the record) and a lookup of it says which record holds it (`read_topic TP-…` → *is in record RC-…*). It is never moved while in a record.
+- **Restore** puts one thread (or all) back in its tab with its own id, as it was; the log says who recorded and who restored it. An empty record is gone. The authors hear of both in their inbox.
+- Access → Thread: **record_read** (`read_record`: the list, one record, `item` = one thread in full) and **thread_record** (`write_record {ids, with_related, title, summary, id?}`, `restore_record {id, ids?}`; reads too). A new record over MCP needs the summary.
+- Dashboard: Thread → Record (list, the record with its summary, open one thread, Restore, Edit, New Record with the thread picker); `GET api/records`, `GET api/record?id=&item=`, `POST api/record`, `POST api/record/restore`. Test `t15-record`.
+
 ### Reports no longer notify
 - A new report no longer pops up and no longer sends a push notification (`api/reports/new` is gone, so is a report's hidden `number`). A note to HQ (`send_message` to HQ) still pops up and pushes; Setup → Push is for those now.
 

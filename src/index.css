@@ -826,3 +826,9 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-an-kind .hq-row { margin-bottom: 4px; }
 .hq-an-table td { vertical-align: middle; }
 @media (max-width: 900px) { .hq-an-grid, .hq-an-tops, .hq-an-kinds { grid-template-columns: 1fr; } }
+
+/* Thread → Record */
+.hq-click { cursor: pointer; }
+.hq-click:hover td { background: rgba(255,255,255,.03); }
+#record-items .hq-people li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#record-view-body { margin-bottom: 18px; }

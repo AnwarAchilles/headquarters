@@ -18,6 +18,7 @@ use Headquarters\Platform;
 use Headquarters\Topic;
 use Headquarters\Cases;
 use Headquarters\Thread;
+use Headquarters\Record;
 use Headquarters\Session;
 use Headquarters\Setup;
 use Headquarters\Squad;
@@ -43,7 +44,8 @@ use Headquarters\Desk;
  *    Access::GROUPS)              write_topic · revise_topic · set_topic_state (open | done) · delete_topic
  *                                 (old names read_board / read_report / write_board / delete_card still answer)
  *                          Cases: read_case · write_case · revise_case · set_case_state · delete_case (Topic, Case, Report stand alone: relevance)
- *                          Thread: move_thread (a record into another kind: a new id, the old one points to it)
+ *                          Thread: move_thread (a thread into another kind: a new id, the old one points to it)
+ *                          Record: read_record · write_record (threads leave their tabs into a record RC-: a Markdown summary + each in full) · restore_record
  *                          Reports: send_report (relevance; mentions) · read_reports · comment_report · set_report_state · delete_report
  *                          Comments on a topic / a case: comment_topic (Board) · comment_case (Cases)
  *                          Watch HQ: read_logs · list_sessions · read_access · read_setup
@@ -394,6 +396,36 @@ class Tools
           'to' => ['type' => 'string', 'enum' => ['topic', 'case', 'report'], 'description' => 'The kind it becomes'],
           'note' => ['type' => 'string', 'description' => 'Why (kept in its log)'], 'hq_id' => $hq,
         ], 'required' => ['id', 'to']], false),
+      self::tool('read_record', 'Read the records',
+        'A record (RC-) holds topics, cases and reports that left their tabs so the threads do not pile up: a Markdown summary '
+          . 'of their context, then the list of what is in it. No id = every record; id = one (summary + its threads); id + item '
+          . '= one thread in full (author, dates, text, comments, log). An id of a recorded thread answers which record holds it. '
+          . 'Only when your role has that access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'A record (RC-), or a thread id (TP-, CS-, RP-): the record that holds it'],
+          'item' => ['type' => 'string', 'description' => 'One thread of the record, in full (TP-, CS-, RP-)'],
+          'q' => ['type' => 'string', 'description' => 'Filter the list by words in the title or summary'], 'hq_id' => $hq,
+        ]], true),
+      self::tool('write_record', 'Put threads into a record',
+        'Governance: topics, cases and reports (any state) leave their tabs and go into a record, so the threads do not pile up. '
+          . 'First read them all (read_topic / read_case / read_reports, their related threads too), then write summary: the context '
+          . 'compacted in Markdown (what it was about, what was decided and done, what is open, who did what, ids to look up). Each '
+          . 'thread is kept in full (its author stays, never you); its id still counts in relevance and answers where it is. id = add '
+          . 'to a record or change its title / summary. Their authors hear of it. Only when your role has the thread_record access.',
+        ['type' => 'object', 'properties' => [
+          'ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The topics, cases and reports to record (TP-, CS-, RP-)'],
+          'with_related' => ['type' => 'boolean', 'description' => 'Their related threads go in too (one step)'],
+          'title' => ['type' => 'string', 'description' => 'What the record is about (needed for a new one)'],
+          'summary' => ['type' => 'string', 'description' => 'The context compacted, Markdown (needed for a new one)'],
+          'id' => ['type' => 'string', 'description' => 'An existing record (RC-): add to it or change it; empty = a new one'], 'hq_id' => $hq,
+        ]], false),
+      self::tool('restore_record', 'Restore threads from a record',
+        'The threads go back to their tabs with their own ids, as they were (state, comments, log; the log says who restored them). '
+          . 'ids empty = all of them: the record is then gone. Only when your role has the thread_record access.',
+        ['type' => 'object', 'properties' => [
+          'id' => ['type' => 'string', 'description' => 'The record (RC-)'],
+          'ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The threads to restore; empty = all'], 'hq_id' => $hq,
+        ], 'required' => ['id']], false),
       self::tool('delete_report', 'Delete a report',
         'Delete a report by its id, e.g. "RP-7K2M9P". Only when your role has that access.',
         ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'hq_id' => $hq], 'required' => ['id']], false),
@@ -673,6 +705,9 @@ class Tools
       'delete_case'    => self::guard('delete_case', $args, fn($me) => self::deleteCase($me, $args)),
       'set_report_state' => self::guard('set_report_state', $args, fn($me) => self::setReportState($me, $args)),
       'move_thread'    => self::guard('move_thread', $args, fn($me) => self::moveThread($me, $args)),
+      'read_record'    => self::guard('read_record', $args, fn($me) => self::readRecord($me, $args)),
+      'write_record'   => self::guard('write_record', $args, fn($me) => self::writeRecord($me, $args)),
+      'restore_record' => self::guard('restore_record', $args, fn($me) => self::restoreRecord($me, $args)),
       'delete_report'  => self::guard('delete_report', $args, fn($me) => self::deleteReport($me, $args)),
       'comment_report' => self::guard('comment_report', $args, fn($me) => self::commentReport($me, $args)),
       'comment_topic'  => self::guard('comment_topic', $args, fn($me) => self::commentOn('topic', $me, $args)),
@@ -1864,6 +1899,93 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     return self::ok("Moved {$id} ({$x['title']}): it is now " . Thread::kind($new) . " $new ($read id=$new). {$id} points to it; its author, text, comments, log and relevance stay.", ['from' => $id, 'to' => $new]);
   }
 
+  /** read_record: the list, one record (summary + its threads), or one thread in it in full. */
+  private static function readRecord(array $me, array $args): array
+  {
+    $id = strtoupper(trim((string) ($args['id'] ?? '')));
+    if (Thread::valid($id)) {
+      $rc = Thread::index()[Thread::resolve($id)]['record'] ?? '';
+      if ($rc === '') {
+        return self::fail("$id is in no record." . (Thread::hint($id) !== '' ? ' ' . Thread::hint($id) : ''));
+      }
+      $args['item'] = Thread::resolve($id);
+      $id = $rc;
+    }
+    if ($id === '') {
+      $q = strtolower(trim((string) ($args['q'] ?? '')));
+      $list = array_values(array_filter(Record::all(), fn($r) => $q === '' || str_contains(strtolower($r['title'] . ' ' . $r['summary']), $q)));
+      $text = count($list) . ' record(s)' . ($q !== '' ? " with \"$q\"" : '') . ". read_record id=RC-… for one.\n";
+      foreach ($list as $r) {
+        $text .= "- {$r['id']} {$r['title']} · " . count($r['items']) . ' thread(s): ' . implode(', ', array_column($r['items'], 'id')) . " · updated {$r['updatedAt']}\n";
+      }
+      return self::ok($text, ['records' => array_map(fn($r) => ['id' => $r['id'], 'title' => $r['title'], 'items' => array_column($r['items'], 'id'), 'updatedAt' => $r['updatedAt']], $list)]);
+    }
+    $r = Record::get($id);
+    if (!$r) {
+      return self::fail("No record \"$id\".");
+    }
+    $r = Record::view($r);
+    $item = strtoupper(trim((string) ($args['item'] ?? '')));
+    if ($item !== '') {
+      $p = Record::item($r['id'], $item);
+      if (!$p) {
+        return self::fail("$item is not in {$r['id']}.");
+      }
+      $who = fn($x) => $x === Topic::OWNER ? 'HQ' : ((Profile::get($x)['name'] ?? '') !== '' ? Profile::get($x)['name'] . " ($x)" : $x);
+      $author = (string) ($p['author'] ?? $p['profile'] ?? Topic::OWNER);
+      $text = "# $item " . ($p['title'] ?? $p['subject'] ?? '') . "\nIn record {$r['id']} ({$r['title']}) · " . strtoupper((string) ($p['state'] ?? '')) . " · by " . $who($author)
+        . " · {$p['createdAt']}" . (!empty($p['relevance']) ? ' · relevance: ' . implode(', ', $p['relevance']) : '') . "\n\n" . ($p['body'] ?? $p['description'] ?? '') . "\n";
+      $notes = (array) ($p['discussion'] ?? $p['comments'] ?? []);
+      if ($notes) {
+        $text .= "\n## Comments (" . count($notes) . ")\n";
+        foreach ($notes as $c) {
+          $text .= '- ' . $who((string) ($c['by'] ?? '')) . ' · ' . ($c['createdAt'] ?? '') . ': ' . ($c['text'] ?? '') . "\n";
+        }
+      }
+      if (!empty($p['log'])) {
+        $text .= "\n## Log\n";
+        foreach ($p['log'] as $l) {
+          $text .= "- {$l['at']} " . $who((string) ($l['by'] ?? '')) . ' ' . ($l['action'] ?? '') . (isset($l['note']) ? ": {$l['note']}" : '') . "\n";
+        }
+      }
+      return self::ok($text, ['record' => $r['id'], 'item' => $p]);
+    }
+    $text = "# {$r['id']} {$r['title']}\nBy {$r['byName']} · {$r['createdAt']} · updated {$r['updatedAt']}\n\n" . ($r['summary'] !== '' ? $r['summary'] : '(no summary yet)')
+      . "\n\n## In it (" . count($r['items']) . "; read_record id={$r['id']} item=ID for one in full)\n";
+    foreach ($r['items'] as $x) {
+      $text .= "- {$x['id']} [" . strtoupper($x['state']) . "] {$x['title']} · by {$x['authorName']}" . ($x['relevance'] ? ' · relevance: ' . implode(', ', $x['relevance']) : '') . "\n";
+    }
+    return self::ok($text, ['record' => $r]);
+  }
+
+  /** write_record: threads into a record (a new one needs title + summary: the agent compacts the context). */
+  private static function writeRecord(array $me, array $args): array
+  {
+    $id = trim((string) ($args['id'] ?? ''));
+    $ids = is_array($args['ids'] ?? null) ? $args['ids'] : preg_split('~[\s,]+~', (string) ($args['ids'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+    if ($id === '' && trim((string) ($args['summary'] ?? '')) === '') {
+      return self::fail('summary: the context of these threads compacted in Markdown (read them first: what it was about, what was decided and done, what is open, who did what).');
+    }
+    [$r, $errors] = Record::write($id, $ids, (string) ($args['title'] ?? ''), (string) ($args['summary'] ?? ''), $me['hqId'], !empty($args['with_related']));
+    if ($errors) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok("Record {$r['id']} ({$r['title']}): " . count($r['items']) . ' thread(s) in it: ' . implode(', ', array_column($r['items'], 'id'))
+      . ". They left their tabs; their ids point here (read_record id={$r['id']}). restore_record brings them back.", ['record' => $r]);
+  }
+
+  /** restore_record: threads back to their tabs, the same ids. */
+  private static function restoreRecord(array $me, array $args): array
+  {
+    $ids = is_array($args['ids'] ?? null) ? $args['ids'] : preg_split('~[\s,]+~', (string) ($args['ids'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+    [$out, $errors] = Record::restore((string) ($args['id'] ?? ''), $ids, $me['hqId']);
+    if (!$out) {
+      return self::fail(implode(' ', $errors));
+    }
+    return self::ok(($out['restored'] ? 'Restored to their tabs: ' . implode(', ', $out['restored']) . '.' : 'Nothing restored.')
+      . ($out['record'] === '' ? ' The record is empty now: gone.' : " Still in {$out['record']}.") . ($errors ? ' ' . implode(' ', $errors) : ''), $out);
+  }
+
   private static function deleteReport(array $me, array $args): array
   {
     $id = trim((string) ($args['id'] ?? ''));
@@ -2147,6 +2269,8 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       $can('write_case') ? '- write_case: open a case (title + description; relevance = the threads it relates to)' : '',
       $can('send_report') ? '- send_report: report to the owner; relevance = the case or topic it is about' : '',
       $can('move_thread') ? '- move_thread: move a topic, case or report into another kind (governance: the author stays)' : '',
+      $can('read_record') ? '- read_record: the records (threads that left their tabs: a summary, each one in full)' : '',
+      $can('write_record') ? '- write_record: put threads into a record (you write the summary); restore_record brings them back' : '',
       $can('comment_report') ? '- comment_report: comment on a report (its author reads it in its inbox)' : '',
       $can('comment_topic') ? '- comment_topic: comment on a topic (to ask or answer; a piece of work is a report)' : '',
       $can('comment_case') ? '- comment_case: comment on a case (to ask or answer; a piece of work is a report)' : '',
