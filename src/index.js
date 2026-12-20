@@ -2271,6 +2271,45 @@ const Thread = {
 
 
 /* ============================================================
+ * DATASET — the /dataset page: one tab per card (Role | Access | Workflow | Plugin | GitHub | Label | Faction), ?tab= or the last one;
+ * each tab counts the rows its card's table shows
+ * ============================================================ */
+
+const Dataset = {
+  TABS: ['role', 'access', 'workflow', 'plugin', 'github', 'label', 'faction'],
+
+  tab(name) {
+    if (!this.TABS.includes(name)) name = 'role';
+    document.querySelectorAll('#dataset-tab [data-ds]').forEach((b) => b.classList.toggle('active', b.dataset.ds === name));
+    const on = document.querySelector('#dataset-tab .active'), row = on.parentElement; // a narrow screen: slide the row to the chosen tab
+    if (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = on.offsetLeft - 8;
+    document.querySelectorAll('[data-ds-card]').forEach((c) => { c.hidden = c.dataset.dsCard !== name; });
+    localStorage.setItem('hq-dataset-tab', name);
+    const url = new URL(location.href);
+    if (url.searchParams.get('tab') !== name) { url.searchParams.set('tab', name); history.replaceState(null, '', url.pathname + url.search + url.hash); }
+  },
+
+  // a tab's count: the rows of the first table in its card, kept up to date when the card paints again
+  count(card) {
+    const table = card.querySelector('.hq-table');
+    document.getElementById('n-ds-' + card.dataset.dsCard).textContent = table && table.tBodies[0] ? table.tBodies[0].rows.length : 0;
+  },
+
+  init() {
+    if (!this.ready) {
+      this.ready = true;
+      document.getElementById('dataset-tab').addEventListener('click', (e) => { const b = e.target.closest('[data-ds]'); if (b) this.tab(b.dataset.ds); });
+      document.querySelectorAll('[data-ds-card]').forEach((card) => {
+        new MutationObserver(() => this.count(card)).observe(card, { childList: true, subtree: true });
+        this.count(card);
+      });
+    }
+    this.tab(new URLSearchParams(location.search).get('tab') || localStorage.getItem('hq-dataset-tab') || 'role');
+  },
+};
+
+
+/* ============================================================
  * SETUP — the GitHub Account (api/account), CRUD of the repos by link (POST/DELETE api/repo; the Account's repos: api/setup/github), the MCP address
  * ============================================================ */
 
@@ -4470,8 +4509,8 @@ Exura.router('/reports', () => { show('reports', 'Thread'); Thread.init(); });
 Exura.router('/thread', () => { history.replaceState(null, '', '/reports'); show('reports', 'Thread'); Thread.init(); });
 Exura.router('/squads', () => { show('squads', 'Squad'); Squads.init(); });
 Exura.router('/profiles', () => { show('profiles', 'Profile'); Profiles.init(); });
-Exura.router('/dataset', () => { show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Setup.initRepos(); Labels.init(); Clients.init(); });
-Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Setup.initRepos(); Labels.init(); Clients.init(); }); // its first name
+Exura.router('/dataset', () => { show('roles', 'Dataset'); Dataset.init(); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Setup.initRepos(); Labels.init(); Clients.init(); });
+Exura.router('/roles', () => { history.replaceState(null, '', '/dataset'); show('roles', 'Dataset'); Dataset.init(); Roles.init(); Accesses.init(); Workflows.init(); Platforms.init(); Setup.initRepos(); Labels.init(); Clients.init(); }); // its first name
 Exura.router('/setup', () => { show('setup', 'Setup'); Setup.init(); });
 Exura.router('/logs', () => { show('logs', 'Logs'); Logs.init(); });
 ['/inbox'].forEach((path) => Exura.router(path, () => { history.replaceState(null, '', '/profiles'); show('profiles', 'Profile'); Profiles.init(); })); // the inbox lives in Profile now

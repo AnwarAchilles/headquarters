@@ -12,6 +12,12 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - Narrow windows: the columns slide sideways (86% wide each, snap).
 - Thread → Topic: 18 px between the toolbar and the list, as Case and Report have.
 
+### Dashboard: Dataset tabs
+- **Dataset is tabbed**: Role · Access · Workflow · Plugin · GitHub · Label · Faction, one card each, Role first, each tab with its count (the rows its table shows, kept up to date as the card paints). No more scrolling past every table.
+- The tab is in the address (`/dataset?tab=label`) and remembered (localStorage `hq-dataset-tab`): a reload or a link lands on it; the old `/roles` still opens Dataset.
+- Links go straight to their tab: Board's *repos in Dataset* and Setup's GitHub line → GitHub, Thread's *Dataset → Access*, the topic and case forms' *Dataset → Label*.
+- Narrow windows: the tab row slides sideways and scrolls to the chosen tab.
+
 ## 1.4.0 — 2026-12-19
 
 ### Thread: relevance and Move

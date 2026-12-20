@@ -852,3 +852,9 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-click:hover td { background: rgba(255,255,255,.03); }
 #record-items .hq-people li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #record-view-body { margin-bottom: 18px; }
+
+/* ---------- Dataset: one tab per card; on a narrow screen the tab row slides sideways ---------- */
+#dataset-tab { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+#dataset-tab::-webkit-scrollbar { display: none; }
+#dataset-tab button { flex: none; white-space: nowrap; }
+[data-page="roles"] .hq-head-side { max-width: 100%; min-width: 0; }
