@@ -893,3 +893,10 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-desk-empty b { color: var(--hq-text-2); }
 #desk-public.hq-desk-grid { display: block; }
 .hq-desk-md { flex: 1; margin: 0; padding: 16px 20px; overflow: auto; max-height: 70vh; max-width: none; }
+
+/* Setup → Console */
+.hq-console-parts, .hq-console-urls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.hq-console-urls code { cursor: pointer; }
+.hq-console { margin: 12px 0 0; max-height: 320px; overflow: auto; padding: 12px; border-radius: 10px; background: #050607; border: 1px solid var(--hq-border, #1e2226); color: #cfd3d6; font: 12px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.hq-console-out { max-height: 240px; }
+.hq-console-run { flex-wrap: wrap; gap: 8px; margin-top: 12px; }

@@ -428,10 +428,14 @@
         <div>
           <small class="hq-label">Push notifications</small>
           <b id="push-state">Off</b>
-          <small class="hq-muted" id="push-note">A new note to HQ from an agent (send_message to HQ) shows as a notification of this browser, also when HQ is in another tab. Reports do not notify.</small>
+          <small class="hq-muted" id="push-note">A new note to HQ from an agent (send_message to HQ) shows as a notification of this browser, also when every HQ tab is closed (Web Push; needs HTTPS or localhost). Reports do not notify.</small>
         </div>
-        <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="push-toggle"><i class="bx bx-bell"></i> Turn on</button>
+        <div class="hq-row">
+          <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="push-test" hidden><i class="bx bx-send"></i> Test</button>
+          <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="push-toggle"><i class="bx bx-bell"></i> Turn on</button>
+        </div>
       </div>
+      <ul class="hq-people" id="push-browsers"></ul>
     </div>
 
     <div class="hq-card hq-push-card">
@@ -443,6 +447,22 @@
         </div>
         <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="app-install" hidden><i class="bx bx-arrow-to-bottom"></i> Install</button>
       </div>
+    </div>
+
+    <div class="hq-card hq-push-card" id="console-card">
+      <div class="hq-connect-row">
+        <div>
+          <small class="hq-label">Console</small>
+          <b id="console-state">–</b>
+          <small class="hq-muted">What <code>php cast start</code> and its windows (server, proxy, tunnel) say, live, secrets taken out. A few safe commands run from here: only on this computer, one at a time, at most 2 minutes. Restarting HQ stays in the terminal.</small>
+        </div>
+        <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="console-clear"><i class="bx bx-eraser"></i> Clear</button>
+      </div>
+      <div class="hq-console-parts" id="console-parts"></div>
+      <div class="hq-console-urls" id="console-urls"></div>
+      <pre class="hq-console" id="console-log"></pre>
+      <div class="hq-row hq-console-run" id="console-allow"></div>
+      <pre class="hq-console hq-console-out" id="console-out" hidden></pre>
     </div>
 
     <div class="hq-card hq-push-card">

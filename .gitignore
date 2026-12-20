@@ -50,3 +50,8 @@ storage/desk/
 storage/cases.json
 storage/thread-moves.json
 storage/records/
+storage/push.key
+storage/push.json
+storage/console/
+storage/console.log
+storage/console.1.log

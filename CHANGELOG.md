@@ -5,6 +5,19 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Web Push: notes to HQ with HQ closed
+- **Real Web Push** (`core/WebPush.php`, PHP's own openssl, no library): Setup → Push notifications → *Turn on* subscribes this browser (its service worker); a note to HQ (`send_message` to HQ) is pushed **the moment it is sent** (`Inbox::send`), also with every HQ tab closed. Payload encrypted `aes128gcm` (RFC 8291: ECDH P-256 + HKDF; checked byte for byte against the RFC's own example), signed with HQ's VAPID key (ES256 JWT, RFC 8292).
+- Safety: the VAPID private key stays in `storage/push.key` (git-ignored, never in an answer); a subscription must be https on a known push service (Google, Mozilla, Windows/Edge, Apple: no request to any other host); a 404 / 410 drops it, so do 5 failures in a row; at most 20 browsers. One tag per note: the same note never shows twice; a tab in front shows its own popup and the service worker stays quiet. The 5 s poll stays as the fallback (a browser without Web Push: notifications while a tab is open, as before).
+- Setup: the subscribed browsers (service, since, last send + status) with remove, and **Test**. `GET api/push`, `POST api/push/subscribe | remove | test`. `core/bin/openssl.cnf`: PHP on Windows finds no OpenSSL config to make keys. Test `t17-push`.
+- Reports still do not notify (1.4.0).
+
+### Setup → Console
+- **What `php cast start` says, in Setup** (`core/Console.php`): start and its windows (server = php -S, proxy = Caddy, tunnel = cloudflared) write every line to `storage/console.log` too (the terminal still shows all). Colors out, **secrets out** (the values in `.echoes`, GitHub tokens, `token=` / `password=` / Bearer / JWT / private keys), the server's routine request lines (Accepted, Closing, 2xx/304) left out; past 512 KB it rolls to `console.1.log`. The card polls it by byte offset every 2 s.
+- The parts and their state (dashboard port, Caddy, each php -S, the tunnel) and the addresses to copy (dashboard, MCP here, MCP public).
+- **Allowed commands** only: `doctor`, `build`, `lint`, `roles`, `wake --doctor`. An argument array (no shell, no free command line), detached (`php cast console-run`), one at a time, killed after 120 s, the output live with its exit code, each run in Activity.
+- **Only on this computer** (`Auth::isLocal`): a request through the tunnel or another proxy is refused. Nothing restarts HQ from inside (it runs under `start`; a restart would cut the request that asked): restarts stay in the terminal.
+- `GET api/console?since=`, `DELETE api/console`, `POST api/console/run {name}`, `GET api/console/run?id=&since=`. Test `t18-console`. The new log shows after the next `php cast start`.
+
 ### Demo data: `php cast demo`
 - **`HQ_STORAGE=/tmp/hq-demo php cast demo`** fills an empty storage with demo data, so an agent can test the dashboard in its own VM or container: four roles with access, two plugins, two factions, five labels, four agents with illustrated portraits (`dist/assets/demo/*.svg`, not real people; one blocked), a squad, topics / cases / reports in every state (agent and HQ authors, relevance, mentions, assignees, comments, a long title, Markdown + a table + a mermaid block), a record of two threads, four desk boxes (public skills with subfolders, a public page, a private one, one shared `with`), inbox mail, the bulletin and a cached GitHub board (no network).
 - Safe on the owner's machine: it writes only `HQ_STORAGE`, refuses the live `storage/` and a folder with files in it (`--force` clears that folder first). Runs on Linux: no Thumb / PowerShell, no download (`core/Demo.php`, everything through the models).

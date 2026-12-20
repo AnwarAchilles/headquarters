@@ -1,0 +1,5 @@
+# A minimal OpenSSL config for HQ (core/WebPush.php): PHP on Windows ships none in reach, and openssl_pkey_new needs one.
+[req]
+default_bits = 2048
+distinguished_name = dn
+[dn]

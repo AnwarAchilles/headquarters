@@ -79,6 +79,7 @@ use Headquarters\Wake;
 use Headquarters\Caddy;
 use Headquarters\MainFrame;
 use Headquarters\Demo;
+use Headquarters\Console;
 
 /**
  * C O M M A N D S: plain Chanter::cast('name --spells', fn, 'summary'), and `php cast` shows Rune's list.
@@ -643,6 +644,11 @@ Chanter::cast('start --local --quick --port', function () {
     || (getenv('DISPLAY') && trim((string) shell_exec('command -v gnome-terminal 2>/dev/null')) !== '');
   $window = fn($title) => ['title' => $title, 'visible' => (bool) $desktop, 'exit' => false, 'blocking' => false];
 
+  // what start says goes to Setup → Console too (core/Console.php)
+  ob_start(function ($chunk) {
+    Console::add('start', $chunk);
+    return $chunk;
+  }, 1);
   hq_title('START');
   if (!hq_built()) {
     hq_php('build');
@@ -711,7 +717,8 @@ Chanter::cast('serve --port --url', function () {
   }
   hq_title('SERVER {{color-secondary}}v' . Headquarters::VERSION . '{{color-end}}');
   Whisper::echo(" Dashboard  $url{{nl}} MCP        " . Headquarters::url() . "/mcp{{nl}} {{color-secondary}}Stop: Ctrl+C or close this window{{color-end}}{{nl}}{{nl}}");
-  passthru(implode(' ', [escapeshellarg(PHP_BINARY), '-d upload_max_filesize=6M -d post_max_size=12M', "-S 127.0.0.1:$port", '-t ' . escapeshellarg(__DIR__ . '/dist'), escapeshellarg(__DIR__ . '/dist/index.php')]));
+  Console::add('server', "php -S on port $port");
+  Console::tee('server', implode(' ', [escapeshellarg(PHP_BINARY), '-d upload_max_filesize=6M -d post_max_size=12M', "-S 127.0.0.1:$port", '-t ' . escapeshellarg(__DIR__ . '/dist'), escapeshellarg(__DIR__ . '/dist/index.php')]));
 }, 'The server (start opens it)');
 
 // hidden: Caddy in front of the php -S (start opens it)
@@ -725,7 +732,8 @@ Chanter::cast('proxy --port', function () {
   $file = Caddy::write($port, [Caddy::base($port)]);
   hq_title('PROXY {{color-secondary}}Caddy ' . Caddy::VERSION . '{{color-end}}');
   Whisper::echo(" http://127.0.0.1:$port → php -S " . Caddy::base($port) . "{{nl}} Admin API  " . Caddy::admin($port) . " (this computer){{nl}} {{color-secondary}}Stop: Ctrl+C or close this window{{color-end}}{{nl}}{{nl}}");
-  passthru(escapeshellarg($bin) . ' run --config ' . escapeshellarg($file));
+  Console::add('proxy', "Caddy on port $port");
+  Console::tee('proxy', escapeshellarg($bin) . ' run --config ' . escapeshellarg($file));
 }, 'Caddy (start opens it)');
 
 Chanter::cast('tunnel --port --name', function () {
@@ -738,10 +746,10 @@ Chanter::cast('tunnel --port --name', function () {
   $origin = escapeshellarg("http://127.0.0.1:$port");
   hq_title('TUNNEL');
   if ($name = hq_opt('name')) {
-    passthru(escapeshellarg($bin) . " tunnel --no-autoupdate run --url $origin " . escapeshellarg($name));
+    Console::tee('tunnel', escapeshellarg($bin) . " tunnel --no-autoupdate run --url $origin " . escapeshellarg($name));
   } else {
     Whisper::echo(" {{color-secondary}}Your address is the https://*.trycloudflare.com line below; MCP = <address>/mcp{{color-end}}{{nl}}{{nl}}");
-    passthru(escapeshellarg($bin) . " tunnel --no-autoupdate --url $origin");
+    Console::tee('tunnel', escapeshellarg($bin) . " tunnel --no-autoupdate --url $origin");
   }
 }, 'The tunnel (start opens it)');
 
@@ -973,6 +981,11 @@ Chanter::cast('roles --examples --force', function () {
     Whisper::echo(" $state {{color-info}}" . str_pad($p['name'], 20) . "{{color-end}}{{color-secondary}}role {$p['role']} · " . count($p['sessions']) . " session(s){{color-end}}{{nl}}");
   }
 }, 'Roles (master data) + the agents');
+
+// hidden: one run of an allowed command from Setup → Console (core/Console.php starts it detached)
+Chanter::cast('console-run --id', function () {
+  Console::work((string) hq_opt('id'));
+}, 'A Console run (Setup starts it)');
 
 Chanter::cast('demo --force', function () {
   if (hq_help('demo')) {

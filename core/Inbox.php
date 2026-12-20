@@ -106,6 +106,10 @@ class Inbox
     $list[] = $m;
     self::write($list);
     Activity::add('created', 'message', $m['id'], "{$m['from']} → {$m['to']}", [], $m);
+    if ($hq) {
+      // a note to HQ reaches the owner's browsers at once, also with every HQ tab closed (core/WebPush.php; the poll stays)
+      WebPush::notify(['title' => (Profile::get($from)['name'] ?? $from) . ': note to HQ', 'body' => $text, 'url' => '/profiles?inbox=' . rawurlencode($from), 'tag' => $m['id']]);
+    }
     return [$m, []];
   }
 

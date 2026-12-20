@@ -117,7 +117,8 @@ On the profile card, each plugin it picked shows as a chip; a plugin its role su
 
 - **Account**: who HQ reads GitHub as. `php cast github` takes the sign-in your git already has, or paste a token. Without it: public repos only, 60 requests an hour.
 - **Connector**: the MCP address to give a chat.
-- **Push notifications** (below the repos): *Turn on* and allow it in the browser. A new report from an agent then shows as a browser notification when HQ is in another tab or window (HQ must stay open somewhere in the browser).
+- **Push notifications**: *Turn on* and allow it in the browser. A new note to HQ from an agent (`send_message` to HQ) then shows as a notification of this browser, **also with every HQ tab closed** (Web Push: on `localhost` / `127.0.0.1` or over HTTPS, e.g. your domain). The card lists the browsers that receive it (remove one there) and has **Test**. A browser without Web Push still notifies while an HQ tab is open. Reports do not notify.
+- **Console**: what `php cast start` and its windows (server, proxy, tunnel) say, live, with secrets taken out; the state of each part and the addresses to copy. A few safe commands run from here (`doctor`, `build`, `lint`, `roles`, `wake --doctor`): one at a time, at most 2 minutes, output and exit code shown. It works only on this computer, never through the tunnel; restarting HQ stays in the terminal.
 - **App** (Setup, under Push notifications): install Headquarters as an app (PWA): its own window and icon. Click **Install** when the browser offers it, else its menu (⋮ → Cast, save and share → Install Headquarters). No offline copy: the app is the live dashboard of this machine.
 - **GitHub repos** are on the **Dataset** page now (the GitHub card, under Plugin): the repos the Board collects. Add one by its link (`https://github.com/owner/repo`, any owner), or pick from the repos the Account can see. Deactivate a repo to stop collecting it.
 

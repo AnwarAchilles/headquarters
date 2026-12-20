@@ -567,9 +567,32 @@ const Notify = {
     setInterval(() => { if (!document.hidden || this.push()) this.check(); }, this.EVERY);
   },
 
-  /* ---------- push: the browser's own notifications for a new note to HQ (turned on in Setup) ---------- */
+  /* ---------- push: a new note to HQ as a notification of this browser (turned on in Setup) ----------
+   * Web Push (api/push, the service worker dist/sw.js) when the browser has it: it arrives with every HQ tab closed, and
+   * the in-page notification stays off (no double). Without it (no HTTPS, an old browser): the Notification API while a
+   * tab polls, as before. */
+  WEB: 'hq-webpush',
+
   push() {
     return 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem(this.PUSH) === '1';
+  },
+
+  web() {
+    return 'serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext;
+  },
+
+  key(text) {
+    const b = atob((text + '='.repeat((4 - text.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(b, (c) => c.charCodeAt(0));
+  },
+
+  async browsers(list) {
+    const ul = document.getElementById('push-browsers');
+    if (!ul) return;
+    if (!list) list = (await UI.api('push').catch(() => ({ browsers: [] }))).browsers;
+    ul.innerHTML = list.map((b) => `<li><i class="bx bx-devices"></i><span><b>${UI.esc(b.agent || 'A browser')}</b> <small class="hq-muted">${UI.esc(b.service)} · since ${UI.when(b.createdAt)}${b.lastAt ? ' · last ' + UI.when(b.lastAt) + ' (' + b.lastStatus + ')' : ''}</small></span>
+      <button type="button" class="hq-icon-btn danger hq-push" data-push-remove="${UI.esc(b.id)}" title="Remove this browser"><i class="bx bx-trash"></i></button></li>`).join('');
+    document.getElementById('push-test').hidden = !list.length;
   },
 
   // Setup: the state and the button
@@ -586,7 +609,8 @@ const Notify = {
     }
     const on = this.push();
     const blocked = Notification.permission === 'denied';
-    state.textContent = on ? 'On' : blocked ? 'Blocked' : 'Off';
+    state.textContent = on ? (localStorage.getItem(this.WEB) === '1' ? 'On (Web Push)' : 'On (while a tab is open)') : blocked ? 'Blocked' : 'Off';
+    this.browsers();
     state.className = on ? 'hq-ok-text' : '';
     if (blocked) note.textContent = 'The browser blocks notifications for this site: allow them in the site settings (the lock in the address bar), then turn on.';
     button.innerHTML = on ? '<i class="bx bx-bell-slash"></i> Turn off' : '<i class="bx bx-bell"></i> Turn on';
@@ -596,6 +620,13 @@ const Notify = {
   async togglePush() {
     if (this.push()) {
       localStorage.removeItem(this.PUSH);
+      if (localStorage.getItem(this.WEB) === '1') {
+        localStorage.removeItem(this.WEB);
+        try {
+          const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+          if (sub) { await UI.api('push/remove', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+        } catch (e) { /* gone already */ }
+      }
       UI.toast('Push notifications off');
       return this.paintPush();
     }
@@ -605,6 +636,21 @@ const Notify = {
       return this.paintPush();
     }
     localStorage.setItem(this.PUSH, '1');
+    if (this.web()) {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const { publicKey } = await UI.api('push');
+        const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: this.key(publicKey) });
+        const agent = (navigator.userAgentData?.brands || []).map((b) => b.brand).find((b) => !/not|chromium/i.test(b)) || (navigator.userAgent.match(/(Firefox|Edg|Chrome|Safari)\/[\d.]+/) || ['A browser'])[0];
+        await UI.api('push/subscribe', { subscription: sub.toJSON(), agent: `${agent} · ${navigator.platform || ''}` });
+        localStorage.setItem(this.WEB, '1');
+        UI.toast('Web Push on: notes to HQ arrive also with HQ closed');
+        this.paintPush();
+        return;
+      } catch (err) {
+        UI.toast('Web Push failed (' + err.message + '): notifications show while an HQ tab is open', 'error');
+      }
+    }
     this.paintPush();
     this.notify({ profileName: 'Headquarters', subject: 'Push notifications are on', snippet: 'New notes to HQ from agents show here.', id: '' });
   },
@@ -641,7 +687,7 @@ const Notify = {
     localStorage.setItem(this.NOTE, String(d.latest));
     d.messages.forEach((m, i, list) => {
       this.popNote({ ...m, more: i === list.length - 1 ? d.more : 0 });
-      if (this.push() && (document.hidden || !document.hasFocus())) this.notify({ profileName: m.fromName, subject: 'Note to HQ', snippet: m.text, photo: m.fromPhoto, id: '', tag: m.id });
+      if (this.push() && localStorage.getItem(this.WEB) !== '1' && (document.hidden || !document.hasFocus())) this.notify({ profileName: m.fromName, subject: 'Note to HQ', snippet: m.text, photo: m.fromPhoto, id: '', tag: m.id });
     });
   },
 
@@ -2313,6 +2359,86 @@ const Dataset = {
  * SETUP — the GitHub Account (api/account), CRUD of the repos by link (POST/DELETE api/repo; the Account's repos: api/setup/github), the MCP address
  * ============================================================ */
 
+/* ============================================================
+ * CONSOLES — Setup → Console (api/console, this computer only): the parts (dashboard, Caddy, php -S, tunnel) and their
+ * addresses, the start log polled by its byte offset (as Main-Frame), and the allowed commands (api/console/run)
+ * ============================================================ */
+const Consoles = {
+  ready: false,
+  next: 0,
+  run: null,
+  timer: null,
+
+  visible() {
+    return !!document.querySelector('.hq-page[data-page="setup"]:not([hidden])') && !document.hidden;
+  },
+
+  async load() {
+    let d;
+    try { d = await UI.api('console?since=' + this.next); } catch (err) {
+      document.getElementById('console-state').textContent = err.message;
+      document.getElementById('console-card').classList.add('hq-muted');
+      return false;
+    }
+    const log = document.getElementById('console-log');
+    const end = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    if (d.reset || this.next === 0) log.textContent = '';
+    log.textContent += d.log;
+    if (log.textContent.length > 300000) log.textContent = log.textContent.slice(-200000);
+    if (!log.textContent) log.textContent = 'Nothing yet: php cast start writes here.';
+    if (end) log.scrollTop = log.scrollHeight;
+    this.next = d.next;
+    const parts = d.status.parts;
+    const down = parts.filter((p) => p.up === false).length;
+    document.getElementById('console-state').textContent = down ? `${down} part(s) down` : 'Running';
+    document.getElementById('console-parts').innerHTML = parts.map((p) => `<span class="hq-chip ${p.up === true ? 'ok' : p.up === false ? 'bad' : 'draft'}" title="${UI.esc(p.detail)}"><i class="bx ${p.up === true ? 'bx-check' : p.up === false ? 'bx-x' : 'bx-minus'}"></i> ${UI.esc(p.name)} · ${UI.esc(p.detail)}</span>`).join('');
+    document.getElementById('console-urls').innerHTML = d.status.urls.map((u) => `<small class="hq-muted">${UI.esc(u.label)}</small> <code data-copy="${UI.esc(u.url)}" title="Copy">${UI.esc(u.url)}</code>`).join(' ');
+    const allow = document.getElementById('console-allow');
+    if (!allow.children.length) {
+      allow.innerHTML = d.status.allow.map((a) => `<button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" data-console-run="${UI.esc(a.name)}" title="${UI.esc(a.about)}"><i class="bx bx-play"></i> ${UI.esc(a.command)}</button>`).join('');
+    }
+    return true;
+  },
+
+  async start(name) {
+    try {
+      this.run = await UI.api('console/run', { name });
+      const out = document.getElementById('console-out');
+      out.hidden = false;
+      out.textContent = `$ php cast ${this.run.args.join(' ')}\n`;
+      out.dataset.next = '0';
+      this.follow();
+    } catch (err) { UI.toast(err.message, 'error'); }
+  },
+
+  async follow() {
+    if (!this.run) return;
+    const out = document.getElementById('console-out');
+    try {
+      const r = await UI.api(`console/run?id=${encodeURIComponent(this.run.id)}&since=${out.dataset.next || 0}`);
+      out.textContent += r.text;
+      out.dataset.next = r.next;
+      out.scrollTop = out.scrollHeight;
+      if (r.state === 'running') return setTimeout(() => this.follow(), 700);
+      out.textContent += `\n[${r.state}${r.code === null ? '' : ', exit code ' + r.code}]\n`;
+      this.run = null;
+    } catch (err) { out.textContent += `\n[${err.message}]\n`; this.run = null; }
+  },
+
+  init() {
+    this.next = 0;
+    this.load().then((ok) => {
+      if (!ok || this.ready) return;
+      this.ready = true;
+      document.getElementById('console-allow').addEventListener('click', (e) => { const b = e.target.closest('[data-console-run]'); if (b) this.start(b.dataset.consoleRun); });
+      document.getElementById('console-clear').addEventListener('click', async () => {
+        try { await UI.api('console', undefined, 'DELETE'); this.next = 0; await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
+      });
+      this.timer = setInterval(() => { if (this.visible()) this.load(); }, 2000);
+    });
+  },
+};
+
 const Setup = {
   account: null,
   repos: [],
@@ -2496,11 +2622,20 @@ const Setup = {
     });
     document.getElementById('mcp-copy').addEventListener('click', () => UI.copy(document.getElementById('mcp-url').textContent, 'Connector URL copied'));
     document.getElementById('push-toggle').addEventListener('click', () => Notify.togglePush());
+    document.getElementById('push-test').addEventListener('click', async () => {
+      try { const d = await UI.api('push/test', {}); UI.toast(`Sent to ${d.sent} browser(s)${d.dropped ? `, ${d.dropped} gone` : ''}`); Notify.browsers(d.browsers); } catch (err) { UI.toast(err.message, 'error'); }
+    });
+    document.getElementById('push-browsers').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-push-remove]');
+      if (!b) return;
+      try { const d = await UI.api('push/remove', { id: b.dataset.pushRemove }); Notify.browsers(d.browsers); } catch (err) { UI.toast(err.message, 'error'); }
+    });
     Notify.paintPush();
     document.getElementById('app-install').addEventListener('click', () => App.install());
     App.paint();
     Backups.init();
     Passports.init();
+    Consoles.init();
     this.connector();
     this.load();
   },

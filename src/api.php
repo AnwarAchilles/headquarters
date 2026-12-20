@@ -29,6 +29,8 @@
  *   GET    api/board               the GitHub tab: issues & PRs of the repos in Dataset (?collect=1 asks GitHub now)
  *   GET    api/topics               the topics (?state=, ?label=, ?mention=) · GET api/topic?id= one topic + its related reports and cases
  *   POST   api/topic                create / change as the owner {id?, title, body, state (open|done), labels[], mentions[] (HQ ids), assignees[] (HQ ids: who owns it), relevance[] (thread ids), note} · DELETE api/topic?id=
+ *   GET    api/console?since=      Setup → Console (this computer only): {log, next, reset, status, runs} · POST api/console/run {name} (the allow-list) · GET api/console/run?id=&since= · DELETE api/console (clear the log)
+ *   GET    api/push                Web Push: {publicKey, browsers} · POST api/push/subscribe {subscription, agent} · POST api/push/remove {id | endpoint} · POST api/push/test
  *   GET    api/inbox?profile=       Inbox: messages agent to agent and to HQ · GET api/inbox/new?since=N (popup) · POST api/inbox/read (the owner read HQ's) · DELETE api/inbox?id= · DELETE api/inbox/all?with= (clear all, or only to/from HQ or one agent) · POST api/inbox {to, text} (the owner, from HQ)
  *   GET    api/cases               the cases (?state=, ?label=, ?mention=, ?topic=) · GET api/case?id= one case + its related reports · POST api/case {id?, title, body, state, labels[], mentions[], relevance[], note} · DELETE api/case?id=
  *   GET    api/reports             reports (?profile=, ?topic= none|any|a thread id, ?case= none|any|CS id: related to it) · POST api/report {id?, profile (HQ id or OWNER), relevance[], mentions[], subject, description}
@@ -53,6 +55,8 @@ use Headquarters\Board;
 use Headquarters\Client;
 use Headquarters\Icon;
 use Headquarters\Inbox;
+use Headquarters\WebPush;
+use Headquarters\Console;
 use Headquarters\Label;
 use Headquarters\Workflow;
 use Headquarters\Wake;
@@ -954,4 +958,69 @@ Exura::module('POST', 'api/main-frame/close', function () {
   }
   return ['data' => $s];
 });
+/*
+ * C O N S O L E  —  what start and its windows say + a few allowed cast commands (core/Console.php); never through the tunnel
+ */
+function hq_console_local(): void
+{
+  if (!\Headquarters\Auth::isLocal()) {
+    hq_fail('The Console works only on the computer HQ runs on, never through the tunnel.', 403);
+  }
+}
+
+Exura::module('GET', 'api/console', function () {
+  hq_console_local();
+  $log = Console::read((int) ($_GET['since'] ?? 0));
+  return ['data' => ['log' => $log['text'], 'next' => $log['next'], 'reset' => $log['reset'], 'status' => Console::status(), 'runs' => Console::recent(8)]];
+});
+
+Exura::module('DELETE', 'api/console', function () {
+  hq_console_local();
+  Console::clear();
+  return ['data' => ['cleared' => true]];
+});
+
+Exura::module('POST', 'api/console/run', function () {
+  hq_console_local();
+  [$r, $error] = Console::run((string) (Exura::method()['name'] ?? ''));
+  if (!$r) {
+    hq_fail($error, 422);
+  }
+  return ['data' => $r];
+});
+
+Exura::module('GET', 'api/console/run', function () {
+  hq_console_local();
+  $r = Console::output((string) ($_GET['id'] ?? ''), (int) ($_GET['since'] ?? 0));
+  if (!$r) {
+    hq_fail('No such run.', 404);
+  }
+  return ['data' => $r];
+});
+
+/*
+ * P U S H  —  Web Push to the owner's browsers (core/WebPush.php): a note to HQ arrives with every HQ tab closed
+ */
+Exura::module('GET', 'api/push', fn() => ['data' => ['publicKey' => WebPush::publicKey(), 'browsers' => WebPush::all()]]);
+
+Exura::module('POST', 'api/push/subscribe', function () {
+  $in = (array) Exura::method();
+  [$id, $error] = WebPush::subscribe((array) ($in['subscription'] ?? []), (string) ($in['agent'] ?? ''));
+  if (!$id) {
+    hq_fail($error, 422);
+  }
+  return ['data' => ['id' => $id, 'browsers' => WebPush::all()]];
+});
+
+Exura::module('POST', 'api/push/remove', function () {
+  $in = (array) Exura::method();
+  WebPush::remove((string) ($in['id'] ?? $in['endpoint'] ?? ''));
+  return ['data' => ['browsers' => WebPush::all()]];
+});
+
+Exura::module('POST', 'api/push/test', function () {
+  [$sent, $dropped] = WebPush::notify(['title' => 'Headquarters', 'body' => 'Push works: a note to HQ arrives like this, also with HQ closed.', 'url' => '/setup', 'tag' => 'hq-test']);
+  return ['data' => ['sent' => $sent, 'dropped' => $dropped, 'browsers' => WebPush::all()]];
+});
+
 Exura::fallback();
