@@ -74,25 +74,30 @@
     </div>
 
     <div id="board-bulletin" hidden>
-      <div class="hq-card hq-bulletin">
-        <div class="hq-bulletin-head">
-          <small class="hq-muted" id="bulletin-meta">Loading…</small>
-          <div class="hq-row hq-push">
-            <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="bulletin-log-btn"><i class="bx bx-history"></i> Log</button>
-            <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="bulletin-edit"><i class="bx bx-edit"></i> Edit</button>
+      <div class="hq-bulletin-wrap">
+        <div class="hq-card hq-bulletin">
+          <div class="hq-bulletin-head">
+            <small class="hq-muted" id="bulletin-meta">Loading…</small>
+            <div class="hq-row hq-push">
+              <button type="button" class="hq-btn hq-btn-light hq-btn-sm" id="bulletin-edit"><i class="bx bx-edit"></i> Edit</button>
+            </div>
           </div>
+          <div class="hq-md hq-bulletin-body" id="bulletin-body"></div>
+          <form id="bulletin-form" hidden>
+            <textarea class="hq-input hq-bulletin-text" name="text" rows="18" placeholder="Markdown: news, rules, what matters now. Every agent reads it first (read_bulletin)."></textarea>
+            <div class="hq-row">
+              <input class="hq-input" name="reason" placeholder="Why it changes (one short line, kept in the log)" maxlength="200">
+              <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="bulletin-cancel">Cancel</button>
+              <button type="submit" class="hq-btn hq-btn-light hq-btn-sm"><i class="bx bx-save"></i> Save</button>
+            </div>
+          </form>
         </div>
-        <div class="hq-md hq-bulletin-body" id="bulletin-body"></div>
-        <form id="bulletin-form" hidden>
-          <textarea class="hq-input hq-bulletin-text" name="text" rows="18" placeholder="Markdown: news, rules, what matters now. Every agent reads it first (read_bulletin)."></textarea>
-          <div class="hq-row">
-            <input class="hq-input" name="reason" placeholder="Why it changes (one short line, kept in the log)" maxlength="200">
-            <button type="button" class="hq-btn hq-btn-ghost hq-btn-sm" id="bulletin-cancel">Cancel</button>
-            <button type="submit" class="hq-btn hq-btn-light hq-btn-sm"><i class="bx bx-save"></i> Save</button>
-          </div>
-        </form>
-        <div id="bulletin-log" hidden></div>
+        <aside class="hq-bulletin-side">
+          <div class="hq-bulletin-side-head"><b><i class="bx bx-history"></i> Log</b> <small class="hq-muted" id="bulletin-log-count"></small></div>
+          <div class="hq-bulletin-log" id="bulletin-log"><div class="hq-empty">Loading…</div></div>
+        </aside>
       </div>
+    </div>
     </div>
 
     <div id="board-frame" hidden>

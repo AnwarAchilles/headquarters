@@ -897,6 +897,26 @@ button.hq-top-btn i { font-size: 17px; }
 /* Setup → Console */
 .hq-console-parts, .hq-console-urls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .hq-console-urls code { cursor: pointer; }
-.hq-console { margin: 12px 0 0; max-height: 320px; overflow: auto; padding: 12px; border-radius: 10px; background: #050607; border: 1px solid var(--hq-border, #1e2226); color: #cfd3d6; font: 12px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.hq-console { margin: 12px 0 0; max-height: 320px; overflow: auto; padding: 12px; border-radius: 10px; background: #050607; border: 1px solid var(--hq-line); color: #cfd3d6; font: 12px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .hq-console-out { max-height: 240px; }
 .hq-console-run { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* ---------- Board → Bulletin: the page and its log side by side (as Main-Frame: the log and the archive) ---------- */
+.hq-bulletin-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.hq-bulletin-side { position: sticky; top: 16px; display: flex; flex-direction: column; max-height: calc(100vh - 40px); border: 1px solid var(--hq-line); border-radius: 16px; background: var(--hq-surface); overflow: hidden; }
+.hq-bulletin-side-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--hq-line); }
+.hq-bulletin-side-head b { display: inline-flex; align-items: center; gap: 6px; color: var(--hq-text); }
+.hq-bulletin-log { display: grid; gap: 10px; padding: 12px; overflow: auto; }
+.hq-blog { position: relative; overflow: hidden; display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--hq-line); background: var(--hq-surface-2); }
+.hq-blog > :not(.hq-blog-art) { position: relative; z-index: 1; }
+.hq-rcard-art.hq-blog-art { width: 110px; height: 84px; filter: brightness(.7) saturate(.9);
+  -webkit-mask-image: linear-gradient(to left, #000 20%, transparent), linear-gradient(to bottom, #000 30%, transparent);
+  mask-image: linear-gradient(to left, #000 20%, transparent), linear-gradient(to bottom, #000 30%, transparent); }
+.hq-blog:hover .hq-blog-art { filter: none; }
+.hq-blog-who { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-right: 64px; pointer-events: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .8); }
+.hq-blog-who b { color: var(--hq-text); font-size: 13px; }
+.hq-blog-who code { font-size: 10.5px; }
+.hq-blog-when { color: var(--hq-muted); font-size: 11.5px; pointer-events: none; }
+.hq-blog-reason { margin: 4px 0 0; color: var(--hq-text-2); font-size: 12.5px; line-height: 1.45; padding-right: 26px; }
+.hq-blog-undo { position: absolute !important; right: 8px; bottom: 8px; width: 26px; height: 26px; background: rgba(11, 12, 14, .75); }
+@media (max-width: 1000px) { .hq-bulletin-wrap { grid-template-columns: 1fr; } .hq-bulletin-side { position: static; max-height: 60vh; } }

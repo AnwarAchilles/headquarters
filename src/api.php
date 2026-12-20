@@ -765,7 +765,23 @@ Exura::module('DELETE', 'api/repo', function () {
 /*
  * B U L L E T I N  —  one Markdown page on the Board, read first by every agent; the owner writes it here (agents: write_bulletin)
  */
-Exura::module('GET', 'api/bulletin', fn() => ['data' => Bulletin::get()]);
+// the bulletin with a photo for its last writer and for each log line (the owner: the HQ logo), for the dashboard only
+function hq_bulletin(array $b): array
+{
+  $photos = [];
+  $photo = function (string $by) use (&$photos): string {
+    if ($by === '' || $by === 'OWNER') {
+      return Inbox::HQ_PHOTO;
+    }
+    return $photos[$by] ??= (string) (Profile::get($by)['photo'] ?? '');
+  };
+  $b['photo'] = $photo((string) $b['by']);
+  foreach ($b['log'] as $i => $l) {
+    $b['log'][$i]['photo'] = $photo((string) ($l['by'] ?? ''));
+  }
+  return $b;
+}
+Exura::module('GET', 'api/bulletin', fn() => ['data' => hq_bulletin(Bulletin::get())]);
 
 // Board → Analytics: tokens (estimated) and hits per agent and Faction, the top agents, the growth of the threads (Stats)
 Exura::module('GET', 'api/analytics', fn() => ['data' => Stats::report(max(7, min(90, (int) ($_GET['days'] ?? 30))))]);
@@ -775,7 +791,7 @@ Exura::module('POST', 'api/bulletin', function () {
   if ($error !== '') {
     hq_fail($error);
   }
-  return ['data' => $b];
+  return ['data' => hq_bulletin($b)];
 });
 
 /*
