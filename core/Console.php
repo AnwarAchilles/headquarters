@@ -52,7 +52,7 @@ class Console
       $known = [];
       $all = Echoes::all();
       array_walk_recursive($all, function ($v) use (&$known) {
-        if (is_string($v) && strlen($v) >= 12 && !preg_match('~^(https?://|[0-9.:]+$)~', $v)) {
+        if (is_string($v) && strlen($v) >= 12 && !preg_match('~^(https?://\S+|[0-9.:]+|[a-z0-9.-]+\.[a-z]{2,}|[A-Za-z]:[\\\\/].*|/.*)$~', $v)) {
           $known[] = $v;
         }
       });
@@ -80,7 +80,7 @@ class Console
     foreach (explode("\n", (string) $text) as $line) {
       $line = rtrim($line);
       // php -S says Accepted / Closing and a 2xx/304 for every poll: only the rest is worth reading
-      if ($line === '' || ($part === 'server' && preg_match('~(Accepted|Closing)$|\[(200|204|206|304)\]: (GET|POST|HEAD|OPTIONS|DELETE|PUT) ~', $line))) {
+      if ($line === '' || ($part === 'server' && preg_match('~(Accepted|Closing|Closed without sending a request.*)$|\[(200|204|206|304)\]: (GET|POST|HEAD|OPTIONS|DELETE|PUT) ~', $line))) {
         continue;
       }
       $out .= date('Y-m-d H:i:s') . " $part | " . self::redact(Headquarters::cut($line, 2000)) . "\n";

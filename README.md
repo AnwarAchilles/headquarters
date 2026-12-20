@@ -66,7 +66,8 @@ That is why there is a **Main-Frame**: profiles of the same role, or of differen
 ```
 composer install
 php cast setup        # build, example profiles, your domain (e.g. hq.example.com) + Cloudflare login + owner password
-php cast start        # Caddy + php -S + tunnel, each in its own window (Caddy is fetched once)
+php cast start        # Caddy + php -S + tunnel in the background, no windows (Caddy is fetched once); Setup → Console shows them
+php cast stop         # stop them (php cast start --windows = each in its own window, as before)
 php cast doctor       # check everything; every problem comes with the fix
 php cast wake --doctor   # the ChatGPT / Claude windows for Wake (Windows)
 ```

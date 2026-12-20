@@ -109,7 +109,8 @@ $GLOBALS['HQ_HELP'] = [
   ],
   'start' => [
     'usage' => [
-      'php cast start' => 'server + the domain from setup (each in its own window)',
+      'php cast start' => 'server + the domain from setup (in the background: no windows)',
+      'php cast stop' => 'stop what start runs (server, proxy, tunnel)',
       'php cast start --local' => 'server only, this computer',
       'php cast start --quick' => 'server + a temporary *.trycloudflare.com address',
     ],
@@ -117,10 +118,11 @@ $GLOBALS['HQ_HELP'] = [
       '--local' => 'no public address this time',
       '--quick' => 'temporary address, no domain or login needed',
       '--port=<n>' => 'another port (default 8081, remembered)',
+      '--windows' => 'each part in its own window, as before',
     ],
     'notes' => [
       'Dashboard: http://127.0.0.1:<port> (this computer only). MCP: <address>/mcp.',
-      'Close the windows to stop. Something wrong? php cast doctor',
+      'What they say: Setup → Console (storage/console.log). Stop: php cast stop. Something wrong? php cast doctor',
     ],
   ],
   'doctor' => [
@@ -629,7 +631,7 @@ Chanter::cast('setup --domain --password --relogin --local --yes', function () {
 
 /* ═══════════════════════════ S T A R T ═══════════════════════════ */
 
-Chanter::cast('start --local --quick --port', function () {
+Chanter::cast('start --local --quick --port --windows', function () {
   if (hq_help('start')) {
     return;
   }
@@ -640,9 +642,21 @@ Chanter::cast('start --local --quick --port', function () {
   if ($port !== $saved['port']) {
     Echoes::set('server.port', $port);
   }
+  // the parts run in the background (Specter detach: no window, the PID kept by title for `php cast stop`); what they
+  // say is in Setup → Console. --windows = each in its own window, as before.
   $desktop = PHP_OS_FAMILY === 'Windows' || PHP_OS_FAMILY === 'Darwin'
     || (getenv('DISPLAY') && trim((string) shell_exec('command -v gnome-terminal 2>/dev/null')) !== '');
-  $window = fn($title) => ['title' => $title, 'visible' => (bool) $desktop, 'exit' => false, 'blocking' => false];
+  $windows = Chanter::spell('windows') && $desktop;
+  $part = function (string $command, string $title) use ($windows) {
+    if ($windows) {
+      Specter::cast($command, ['title' => $title, 'visible' => true, 'exit' => false, 'blocking' => false]);
+    } else {
+      // never kills one already running under that title (it may be another HQ's): detach answers false then
+      if (Specter::cast($command, ['title' => $title, 'detach' => true]) === false) {
+        Whisper::echo(" {{color-warning}}!{{color-end}} $title already runs in the background (php cast stop first){{nl}}");
+      }
+    }
+  };
 
   // what start says goes to Setup → Console too (core/Console.php)
   ob_start(function ($chunk) {
@@ -666,13 +680,13 @@ Chanter::cast('start --local --quick --port', function () {
     $caddy = hq_caddy_install();
     $base = $caddy ? Caddy::base($port) : $port;
     if (!hq_answers($base)) {
-      Specter::cast("{{self}} serve --port=$base --url=$public", $window('Headquarters - Server'));
+      $part("{{self}} serve --port=$base --url=$public", 'Headquarters - Server');
     }
     if ($caddy) {
       for ($i = 0; $i < 50 && !hq_answers($base); $i++) {
         usleep(200000);
       }
-      Specter::cast("{{self}} proxy --port=$port", $window('Headquarters - Proxy'));
+      $part("{{self}} proxy --port=$port", 'Headquarters - Proxy');
     } else {
       Whisper::echo(" {{color-warning}}!{{color-end}} Caddy is missing: one php -S serves alone (no Main-Frame){{nl}}");
     }
@@ -680,7 +694,7 @@ Chanter::cast('start --local --quick --port', function () {
       usleep(200000);
     }
     if (!hq_answers($port)) {
-      Whisper::echo(" {{color-danger}}✕{{color-end}} The server did not start on port $port — see its window{{nl}}");
+      Whisper::echo(" {{color-danger}}✕{{color-end}} The server did not start on port $port — see Setup → Console / storage/console.log{{nl}}");
       return;
     }
   }
@@ -696,14 +710,38 @@ Chanter::cast('start --local --quick --port', function () {
     Whisper::echo(" {{color-danger}}✕{{color-end}} cloudflared is missing — php cast setup{{nl}}");
     return;
   } elseif ($mode === 'quick') {
-    Specter::cast("{{self}} tunnel --port=$port", $window('Headquarters - Tunnel'));
-    Whisper::echo(" {{color-success}}✓{{color-end}} MCP         {{color-secondary}}<the *.trycloudflare.com address in the Tunnel window>/mcp{{color-end}}{{nl}}");
+    $part("{{self}} tunnel --port=$port", 'Headquarters - Tunnel');
+    $quick = '';
+    for ($i = 0; $i < 75 && !$quick; $i++) {
+      usleep(200000);
+      $quick = preg_match_all('~https://[a-z0-9-]+\.trycloudflare\.com~', Console::read(0, 65536)['text'], $m) ? end($m[0]) : '';
+    }
+    Whisper::echo(" {{color-success}}✓{{color-end}} MCP         " . ($quick ? "$quick/mcp" : '{{color-secondary}}<the *.trycloudflare.com address in Setup → Console>/mcp{{color-end}}') . '{{nl}}');
   } else {
-    Specter::cast("{{self}} tunnel --port=$port --name={$saved['tunnel']}", $window('Headquarters - Tunnel'));
+    $part("{{self}} tunnel --port=$port --name={$saved['tunnel']}", 'Headquarters - Tunnel');
     Whisper::echo(" {{color-success}}✓{{color-end}} MCP         https://$domain/mcp{{nl}}");
   }
-  Whisper::echo("{{nl}} {{color-secondary}}Close the windows to stop · check: php cast doctor · connect an AI: php cast connect{{color-end}}{{nl}}");
+  Whisper::echo("{{nl}} {{color-secondary}}" . ($windows ? 'Close the windows to stop' : 'Runs in the background: Setup → Console shows it · stop: php cast stop') . " · check: php cast doctor · connect an AI: php cast connect{{color-end}}{{nl}}");
 }, 'Run the dashboard + MCP (+ the tunnel)');
+
+Chanter::cast('stop', function () {
+  hq_title('STOP');
+  $any = false;
+  // the tunnel first (no request comes in), then Caddy, then php -S; and the Main-Frame's php -S
+  foreach (['Tunnel', 'Proxy', 'Server'] as $name) {
+    if (Specter::kill("Headquarters - $name")) {
+      $any = true;
+      Console::add('start', "stopped: $name");
+      Whisper::echo(" {{color-success}}✓{{color-end}} $name stopped{{nl}}");
+    }
+  }
+  if ($killed = MainFrame::cleanup()) {
+    Whisper::echo(" {{color-success}}✓{{color-end}} Main-Frame: $killed process(es) stopped{{nl}}");
+  }
+  if (!$any) {
+    Whisper::echo(" {{color-secondary}}Nothing started in the background by start (a part in its own window: close the window){{color-end}}{{nl}}");
+  }
+}, 'Stop what start runs in the background');
 
 // hidden: the two windows of start
 Chanter::cast('serve --port --url', function () {

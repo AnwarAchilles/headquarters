@@ -12,6 +12,8 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - Reports still do not notify (1.4.0).
 
 ### Setup → Console
+- **`php cast start` opens no windows**: the server, the proxy and the tunnel run in the background (Rune Specter detach, the PID kept by title); what they say is in Setup → Console. **`php cast stop`** stops them (tunnel, Caddy, php -S, the Main-Frame's php -S). `start --windows` = each in its own window, as before. Start never stops a part already running under its name (it says so). A quick tunnel's `*.trycloudflare.com` address is read from the log and printed.
+- The log keeps domains and paths (only secret-looking `.echoes` values are taken out) and leaves out php -S's preconnect lines.
 - **What `php cast start` says, in Setup** (`core/Console.php`): start and its windows (server = php -S, proxy = Caddy, tunnel = cloudflared) write every line to `storage/console.log` too (the terminal still shows all). Colors out, **secrets out** (the values in `.echoes`, GitHub tokens, `token=` / `password=` / Bearer / JWT / private keys), the server's routine request lines (Accepted, Closing, 2xx/304) left out; past 512 KB it rolls to `console.1.log`. The card polls it by byte offset every 2 s.
 - The parts and their state (dashboard port, Caddy, each php -S, the tunnel) and the addresses to copy (dashboard, MCP here, MCP public).
 - **Allowed commands** only: `doctor`, `build`, `lint`, `roles`, `wake --doctor`. An argument array (no shell, no free command line), detached (`php cast console-run`), one at a time, killed after 120 s, the output live with its exit code, each run in Activity.
