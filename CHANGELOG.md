@@ -3,6 +3,15 @@
 Headquarters (HQ): management for multiple AI agents over MCP, with a dashboard.
 Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). The history before 1.0.0 is in git.
 
+## Unreleased
+
+### Dashboard: Thread Kanban
+- **Thread opens on Kanban.** Topic, Case and Report show the Kanban view first. A Card or Table choice the owner makes is kept and wins (`UI.views` takes a fallback view; Thread's three lists pass `kanban`).
+- **The Kanban redesigned.** Each column carries its state color: a thin bar on top, a soft tint, an icon tile (Draft = pencil, Open = half circle, Done = check), the name as a heading and the count beside it, no more pill chips. The empty column has an icon and *Drop a card here*. A drop highlights the column in its own color.
+- **Kanban cards**: the author's photo is a small art at the top right, fading out (as on the big cards; the owner shows the HQ logo; a click opens the profile card), a state-colored edge on the left, a title up to three lines, a foot with the author's name, when and the count. Hover lifts the card a little.
+- Narrow windows: the columns slide sideways (86% wide each, snap).
+- Thread → Topic: 18 px between the toolbar and the list, as Case and Report have.
+
 ## 1.4.0 — 2026-12-19
 
 ### Thread: relevance and Move

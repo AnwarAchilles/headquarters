@@ -41,8 +41,8 @@ const UI = {
   },
 
   // Card | Table tabs of a list page: the choice is kept per page in the browser
-  views(id, key, owner) {
-    owner.layout = localStorage.getItem(key) || 'card';
+  views(id, key, owner, fallback = 'card') {
+    owner.layout = localStorage.getItem(key) || fallback;
     document.getElementById(id).addEventListener('click', (e) => {
       const b = e.target.closest('[data-view]');
       if (!b) return;
@@ -819,23 +819,28 @@ const Card = {
 
 const Kanban = {
   // the columns: cols = [[state, name, chip class]]; card(row) = the html of one card
+  // each state's look: an accent color (r, g, b, as the chips) and an icon
+  LOOK: { warn: ['250, 204, 21', 'bx-pencil'], info: ['103, 232, 249', 'bx-circle-half'], ok: ['74, 222, 128', 'bx-check-circle'] },
+
   board(cols, rows, card, empty) {
     return `<div class="hq-kanban">${cols.map(([state, name, cls]) => {
       const list = rows.filter((r) => r.state === state);
-      return `<section class="hq-kcol" data-drop="${state}">
-        <header class="hq-kcol-head"><span class="hq-chip ${cls}">${name}</span><small class="hq-muted">${list.length}</small></header>
-        <div class="hq-kcol-body">${list.map(card).join('') || `<div class="hq-kcol-empty">${empty}</div>`}</div>
+      const [rgb, icon] = this.LOOK[cls] || this.LOOK.info;
+      return `<section class="hq-kcol" data-drop="${state}" style="--c: ${rgb}">
+        <header class="hq-kcol-head"><span class="hq-kcol-icon"><i class="bx ${icon}"></i></span><b>${name}</b><span class="hq-kcol-n">${list.length}</span></header>
+        <div class="hq-kcol-body">${list.map(card).join('') || `<div class="hq-kcol-empty"><i class="bx bx-inbox"></i>${empty}<small>Drop a card here</small></div>`}</div>
       </section>`;
     }).join('')}</div>`;
   },
 
-  // a short card: the id (and a chip after it), the author's photo, the title, labels, when + a count; a click reads it
+  // a short card: the author's photo as a small art (top right, fading out), the id (and a chip after it), the title, labels, when + a count; a click reads it
   card(r, { title, by, name = '', photo = '', extra = '', tags = '', count = '' }) {
     return `<article class="hq-kcard" draggable="true" data-id="${UI.esc(r.id)}" data-act="read">
-      <div class="hq-kcard-top"><div class="hq-kcard-id"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${extra}</div>${Card.chip(by, name, photo)}</div>
+      ${Card.art(by, name, photo).replace('class="hq-rcard-art"', 'class="hq-rcard-art hq-kcard-art" draggable="false"')}
+      <div class="hq-kcard-id"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${extra}</div>
       <b class="hq-kcard-title">${UI.esc(title)}</b>
       ${tags ? `<div class="hq-tags">${tags}</div>` : ''}
-      <div class="hq-kcard-foot"><small>${UI.when(r.updatedAt || r.createdAt)}</small>${count}</div>
+      <div class="hq-kcard-foot"><small title="${UI.esc(name || by || '')}">${UI.esc(name || (by === 'OWNER' ? 'HQ' : by) || '')}</small><span><small>${UI.when(r.updatedAt || r.createdAt)}</small>${count}</span></div>
     </article>`;
   },
 
@@ -1611,7 +1616,7 @@ const Topics = {
       document.querySelectorAll('#topic-state button').forEach((x) => x.classList.toggle('active', x === b));
       this.paint();
     });
-    UI.views('topic-view', 'hq-topic-view', this);
+    UI.views('topic-view', 'hq-topic-view', this, 'kanban');
     Kanban.bind(document.getElementById('topics'), (id, state) => Kanban.move('topic', this.list, id, state, () => this.load()));
     document.getElementById('topics').addEventListener('click', (e) => {
       if (e.target.closest('[data-card]')) return; // the photo opens the profile card
@@ -1917,7 +1922,7 @@ const Cases = {
       document.querySelectorAll('#case-state button').forEach((x) => x.classList.toggle('active', x === b));
       this.paint();
     });
-    UI.views('case-view', 'hq-case-view', this);
+    UI.views('case-view', 'hq-case-view', this, 'kanban');
     Kanban.bind(document.getElementById('cases'), (id, state) => Kanban.move('case', this.list, id, state, () => this.load()));
     document.getElementById('cases').addEventListener('click', (e) => {
       if (e.target.closest('[data-card], [data-topic]')) return; // the photo opens the profile card, the topic chip its topic
@@ -2194,7 +2199,7 @@ const Reports = {
     document.getElementById('report-form').addEventListener('submit', (e) => this.save(e));
     document.getElementById('report-mentions').addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
     document.getElementById('report-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
-    UI.views('report-view', 'hq-report-view', this);
+    UI.views('report-view', 'hq-report-view', this, 'kanban');
     Kanban.bind(document.getElementById('reports'), (id, state) => Kanban.move('report', this.list, id, state, () => this.load()));
     document.getElementById('report-view-agent').addEventListener('click', (e) => {
       const b = e.target.closest('[data-only]');
