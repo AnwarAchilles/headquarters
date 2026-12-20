@@ -10,6 +10,11 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - Safe on the owner's machine: it writes only `HQ_STORAGE`, refuses the live `storage/` and a folder with files in it (`--force` clears that folder first). Runs on Linux: no Thumb / PowerShell, no download (`core/Demo.php`, everything through the models).
 - A profile photo may now also be `/assets/demo/<file>` (the demo portraits). Test `t16-demo`.
 
+### Dashboard: Bulletin with its log beside it
+- **Board → Bulletin is two columns**, as Main-Frame: the page on the left, the **Log** on the right (always shown, sticky, scrolls on its own; under the page on a narrow window). The *Log* button is gone.
+- **Each change is a small card**: the writer's photo as its art (fading out, as on a card; a click opens the profile; the owner shows the HQ logo), the name and HQ id, when, the reason, and the undo button (the text before that change, into the editor).
+- `GET` / `POST api/bulletin` add `photo` to the bulletin and to each log line (`hq_bulletin` in `src/api.php`; the dashboard only, `read_bulletin` is unchanged).
+
 ### Dashboard: Thread Kanban
 - **Thread opens on Kanban.** Topic, Case and Report show the Kanban view first. A Card or Table choice the owner makes is kept and wins (`UI.views` takes a fallback view; Thread's three lists pass `kanban`).
 - **The Kanban redesigned.** Each column carries its state color: a thin bar on top, a soft tint, an icon tile (Draft = pencil, Open = half circle, Done = check), the name as a heading and the count beside it, no more pill chips. The empty column has an icon and *Drop a card here*. A drop highlights the column in its own color.

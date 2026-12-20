@@ -348,9 +348,18 @@ const Bulletin = {
     document.getElementById('bulletin-meta').innerHTML = b.updatedAt ? `Updated ${UI.when(b.updatedAt)} by ${this.who(b.by, b.name)} · every agent reads it first (<code>read_bulletin</code>)` : 'Empty: write what every agent should read first when it enters HQ.';
     const body = document.getElementById('bulletin-body');
     if (b.text) Markdown.render(body, b.text); else body.innerHTML = '<div class="hq-empty"><b>No bulletin yet</b>Click Edit: news, rules, what matters now.</div>';
-    document.getElementById('bulletin-log').innerHTML = b.log.length ? `<div class="hq-table-scroll"><table class="hq-table"><tbody>${b.log.map((l, i) => `
-      <tr><td class="hq-muted">${UI.when(l.at)}</td><td>${this.who(l.by, l.name)}</td><td>${UI.esc(l.reason || '–')}</td>
-      <td class="hq-actions"><button type="button" class="hq-icon-btn" data-before="${i}" title="The text before this change: put it in the editor"><i class="bx bx-undo"></i></button></td></tr>`).join('')}</tbody></table></div>` : '<small class="hq-muted">No changes yet.</small>';
+    // the log beside the page (as Main-Frame's archive): one small card a change, the writer's photo as its art (as on a card)
+    document.getElementById('bulletin-log-count').textContent = b.log.length ? `${b.log.length} change${b.log.length === 1 ? '' : 's'}` : '';
+    document.getElementById('bulletin-log').innerHTML = b.log.length ? b.log.map((l, i) => {
+      const owner = !l.by || l.by === 'OWNER';
+      return `<article class="hq-blog">
+        ${Card.art(owner ? 'OWNER' : l.by, l.name, l.photo).replace('class="hq-rcard-art"', 'class="hq-rcard-art hq-blog-art"')}
+        <div class="hq-blog-who"><b>${UI.esc(owner ? 'HQ' : (l.name || l.by))}</b>${owner ? '' : `<code>${UI.esc(l.by)}</code>`}</div>
+        <small class="hq-blog-when" title="${UI.esc(l.at)}">${UI.when(l.at)}</small>
+        <p class="hq-blog-reason">${UI.esc(l.reason || 'No reason given.')}</p>
+        <button type="button" class="hq-icon-btn hq-blog-undo" data-before="${i}" title="The text before this change: put it in the editor"><i class="bx bx-undo"></i></button>
+      </article>`;
+    }).join('') : '<div class="hq-empty"><b>No changes yet</b>Each save is kept here: who, when, why.</div>';
   },
 
   async load() {
@@ -370,7 +379,6 @@ const Bulletin = {
     this.ready = true;
     document.getElementById('bulletin-edit').addEventListener('click', () => this.edit(true));
     document.getElementById('bulletin-cancel').addEventListener('click', () => this.edit(false));
-    document.getElementById('bulletin-log-btn').addEventListener('click', () => { const l = document.getElementById('bulletin-log'); l.hidden = !l.hidden; });
     document.getElementById('bulletin-log').addEventListener('click', (e) => {
       const b = e.target.closest('[data-before]');
       if (b && this.b) this.edit(true, this.b.log[Number(b.dataset.before)].before);
