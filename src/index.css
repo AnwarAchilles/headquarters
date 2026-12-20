@@ -477,8 +477,10 @@ a.hq-chip::before { display: none; }
 .hq-gh-icon.pr { color: #a78bfa; }
 .hq-gh-md { margin: 12px 0; max-height: 56vh; }
 /* Main-Frame / GitHub tools: a row of their own, with room under the page head */
-#board-hq > .hq-tools, #board-frame > .hq-tools { margin-top: 26px; margin-bottom: 18px; gap: 12px; }
-#board-hq > .hq-tools #topic-search { flex: 1; min-width: 220px; }
+#board-frame > .hq-tools { margin-top: 26px; margin-bottom: 18px; gap: 12px; }
+/* a toolbar never touches what is under it: 18 px to the list, 10 px between two toolbar rows (Board and Thread tabs) */
+#board-analytics > .hq-tools, #board-desk > .hq-tools, #thread-record > .hq-tools { margin-bottom: 18px; }
+.hq-tools + .hq-tools { margin-top: 10px; }
 /* Thread: the list stands off its filter row, like the Board's */
 #topics, #cases, #reports { margin-top: 18px; }
 /* Board → GitHub: the repo chips stand off the cards under them */

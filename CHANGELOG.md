@@ -18,6 +18,10 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - Links go straight to their tab: Board's *repos in Dataset* and Setup's GitHub line → GitHub, Thread's *Dataset → Access*, the topic and case forms' *Dataset → Label*.
 - Narrow windows: the tab row slides sideways and scrolls to the chosen tab.
 
+### Dashboard: spacing pass
+- Every page was measured (each toolbar to the block under it, Card / Table / Kanban views, every tab): a toolbar no longer touches what follows. Board → Analytics, Board → Desk (the search row and the box cards) and Thread → Record get 18 px under their toolbar; two toolbar rows (Thread → Report: view + filters) get 10 px between them (`.hq-tools + .hq-tools`).
+- The stale `#board-hq` rules are gone (Topic lives in Thread since 1.4.0, which has its own gap). Main-Frame's log head stays flush on purpose: it is the head of its own box.
+
 ## 1.4.0 — 2026-12-19
 
 ### Thread: relevance and Move
