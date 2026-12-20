@@ -380,7 +380,7 @@ class Tools
         ], 'required' => ['id', 'text']], false),
       self::tool('set_report_state', 'Mark a report done',
         'A report is open until it is dealt with: done marks it finished, open opens it again (a draft is sent with send_report id + state open). '
-          . 'Its case or topic done marks it done too. Only when your role has that access.',
+          . 'Only the report changes: its related threads keep their own state. Only when your role has that access.',
         ['type' => 'object', 'properties' => [
           'id' => ['type' => 'string', 'description' => 'The report id'], 'state' => ['type' => 'string', 'enum' => ['open', 'done']], 'hq_id' => $hq,
         ], 'required' => ['id', 'state']], false),
