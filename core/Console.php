@@ -241,12 +241,13 @@ class Console
   }
 
   /**
-   * Run a command (an argument array, no shell) with its output in $log, killed after $timeout seconds.
+   * Run a command (an argument array, no shell) with its output in $log (stderr too, or in $errors), killed after $timeout seconds.
    * Returns the exit code, or null when it was killed.
    */
-  public static function exec(array $command, string $log, int $timeout = self::TIMEOUT): ?int
+  public static function exec(array $command, string $log, int $timeout = self::TIMEOUT, string $errors = ''): ?int
   {
-    $p = proc_open($command, [0 => ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, Headquarters::path(''));
+    // $errors: stderr in a file of its own (core/Snapshot.php: the DOM on stdout, the console on stderr)
+    $p = proc_open($command, [0 => ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $errors !== '' ? $errors : $log, 'a']], $pipes, Headquarters::path(''));
     if (!is_resource($p)) {
       return 1;
     }

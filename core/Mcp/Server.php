@@ -153,8 +153,8 @@ class Server
    */
   private static function both($result)
   {
-    if (!is_array($result) || !isset($result['content'])) {
-      return $result;
+    if (!is_array($result) || !isset($result['content']) || in_array('image', array_column((array) $result['content'], 'type'), true)) {
+      return $result; // a picture (desk_snapshot): left as content, which every client shows
     }
     $text = implode("\n\n", array_filter(array_map(fn($c) => (string) ($c['text'] ?? ''), (array) $result['content']), 'strlen'));
     $result['structuredContent'] = ['text' => $text] + (array) ($result['structuredContent'] ?? []);

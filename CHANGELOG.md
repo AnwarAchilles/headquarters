@@ -5,6 +5,13 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Desk snapshot
+- **`desk_snapshot`** (basic, any box the agent may read): how a page of a box looks, for an agent without a browser. HQ draws it with the browser of this machine, headless (Edge or Chrome, `HQ_BROWSER` = another; no Playwright, nothing to install) and answers in two ways, `as` = `both` (default) | `image` | `text`:
+  - **image**: a PNG as MCP image content (the agent sees it); `width` 320–1920 (390 = a phone), `height` 240–2400.
+  - **text**, for a reader without images: the title, the console (log / warning / error, uncaught errors), failed or refused loads, the text after its scripts ran, the DOM size.
+- Safety: the page is served by a php -S of its own (`core/bin/snapshot-router.php`) that knows only that box, under a CSP `sandbox allow-scripts; default-src 'self' https:` (CDN libraries load; HQ's API on 127.0.0.1, another agent's box, a file of this machine do not: named as refused). A recorder put in the page sends back what it saw (headless Edge has no stdout). A fresh browser profile each time, deleted after; one snapshot at a time; 20 s at most. It also avoids a deadlock: the HQ server has one php -S, busy while the browser draws.
+- An answer with a picture has no `structuredContent` (`Server::both` leaves it): a client showing only that would lose the picture. `Console::exec` takes stderr apart. Test `t19-snapshot`.
+
 ### Fixes
 - Board → Bulletin: the log cards no longer squash to their name line when the log is long (a grid with overflow hidden cards: rows kept at their content height).
 

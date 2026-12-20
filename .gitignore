@@ -55,3 +55,4 @@ storage/push.json
 storage/console/
 storage/console.log
 storage/console.1.log
+storage/snapshot.lock

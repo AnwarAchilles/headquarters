@@ -15,7 +15,7 @@ namespace Headquarters;
 class Workflow
 {
   /** The tools every registered agent has (no Access needed). */
-  public const BASIC = ['get_profile', 'update_profile', 'read_inbox', 'delete_inbox', 'send_message', 'read_squad', 'photo_upload_start', 'photo_upload_chunk', 'photo_upload_finish', 'photo_upload_url', 'join_main_frame', 'say_main_frame', 'wait_main_frame', 'hold_main_frame', 'leave_main_frame', 'issue_passport', 'read_bulletin', 'desk_box', 'desk_list', 'desk_read', 'desk_write', 'desk_delete'];
+  public const BASIC = ['get_profile', 'update_profile', 'read_inbox', 'delete_inbox', 'send_message', 'read_squad', 'photo_upload_start', 'photo_upload_chunk', 'photo_upload_finish', 'photo_upload_url', 'join_main_frame', 'say_main_frame', 'wait_main_frame', 'hold_main_frame', 'leave_main_frame', 'issue_passport', 'read_bulletin', 'desk_box', 'desk_list', 'desk_read', 'desk_write', 'desk_delete', 'desk_snapshot'];
 
   private static function file(): string
   {

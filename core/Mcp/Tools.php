@@ -28,6 +28,7 @@ use Headquarters\MainFrame;
 use Headquarters\Passport;
 use Headquarters\Bulletin;
 use Headquarters\Desk;
+use Headquarters\Snapshot;
 
 /**
  * Tools
@@ -542,6 +543,18 @@ class Tools
       self::tool('desk_delete', 'Delete from the box',
         'Delete one file or folder of the box you hold; no path = the whole box (its files and its entry).',
         ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'A file or folder in the box, e.g. "old.js" (empty = the whole box)'], 'box' => $box, 'hq_id' => $hq]], false),
+      self::tool('desk_snapshot', 'See a box page',
+        'How a page of a box looks, drawn by the browser of the HQ machine (for an agent without a browser): a PNG picture, and a text '
+          . 'for a reader without images (the title, console errors and warnings, failed or refused loads, the text after its scripts ran). '
+          . 'as = both (default) | image | text. The page may load only its own box and https (CDN libraries); nothing else. Any box you may read.',
+        ['type' => 'object', 'properties' => [
+          'path' => ['type' => 'string', 'description' => 'The page in the box, e.g. "index.html" (default) or "pages/about.html"'],
+          'as' => ['type' => 'string', 'enum' => ['both', 'image', 'text'], 'description' => 'both (default): picture + text · image: only the picture · text: only the text'],
+          'width' => ['type' => 'integer', 'description' => 'Viewport width, 320–1920 (default 1280; 390 = a phone)'],
+          'height' => ['type' => 'integer', 'description' => 'Viewport height, 240–2400 (default 800)'],
+          'box' => $box,
+          'hq_id' => $hq,
+        ]], true),
       self::tool('issue_passport', 'Get my HQ passport',
         'HQ vouches for you on another website that asks for an HQ passport: you get one code (PP- and 16 characters) and the two headers to send. '
           . 'One passport at a time: a new one revokes your old one. Your own get_profile shows it again. Only when a site asks for it.',
@@ -671,6 +684,7 @@ class Tools
       'desk_read'      => self::guard(null, $args, fn($me) => self::deskRead($me, (string) ($args['box'] ?? ''), (string) ($args['path'] ?? ''))),
       'desk_write'     => self::guard(null, $args, fn($me) => self::deskWrite($me, (string) ($args['box'] ?? ''), (string) ($args['path'] ?? ''), (string) ($args['content'] ?? ''))),
       'desk_delete'    => self::guard(null, $args, fn($me) => self::deskDelete($me, (string) ($args['box'] ?? ''), (string) ($args['path'] ?? ''))),
+      'desk_snapshot'  => self::guard(null, $args, fn($me) => self::deskSnapshot($me, $args)),
       'write_bulletin' => self::guard('write_bulletin', $args, fn($me) => self::writeBulletin($me, $args)),
       'join_main_frame'  => self::guard(null, $args, fn($me) => self::joinMainFrame($me)),
       'say_main_frame'   => self::guard(null, $args, fn($me) => self::sayMainFrame($me, (string) ($args['text'] ?? ''))),
@@ -986,6 +1000,26 @@ class Tools
       [$content, $error] = Desk::read($owner, "$box/" . ltrim(str_replace('\\', '/', trim($path)), '/'));
     }
     return $error !== '' ? self::fail($error) : self::ok($content, ['box' => self::boxName($me, $owner, $box), 'path' => $path, 'size' => strlen($content)]);
+  }
+
+  /** desk_snapshot: a picture (MCP image content) and a text of a page in a box the agent may read (core/Snapshot.php). */
+  private static function deskSnapshot(array $me, array $args): array
+  {
+    [$owner, $box, $error] = self::boxOf($me, (string) ($args['box'] ?? ''), 'read');
+    if ($error !== '') {
+      return self::fail($error);
+    }
+    $as = (string) ($args['as'] ?? 'both');
+    [$s, $error] = Snapshot::take($owner, $box, (string) ($args['path'] ?? ''), (int) ($args['width'] ?? 0), (int) ($args['height'] ?? 0), $as);
+    if (!$s) {
+      return self::fail($error);
+    }
+    $content = [['type' => 'text', 'text' => Snapshot::text($s, self::boxName($me, $owner, $box))]];
+    if ($s['image'] !== '') {
+      $content[] = ['type' => 'image', 'data' => $s['image'], 'mimeType' => 'image/png'];
+    }
+    // no structuredContent: a client that shows only that (Claude Code) would lose the picture (Server::both leaves an image answer as it is)
+    return ['content' => $content, 'isError' => false];
   }
 
   private static function deskWrite(array $me, string $boxArg, string $path, string $content): array
