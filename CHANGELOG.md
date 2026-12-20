@@ -5,6 +5,9 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Fixes
+- Board → Bulletin: the log cards no longer squash to their name line when the log is long (a grid with overflow hidden cards: rows kept at their content height).
+
 ### Web Push: notes to HQ with HQ closed
 - **Real Web Push** (`core/WebPush.php`, PHP's own openssl, no library): Setup → Push notifications → *Turn on* subscribes this browser (its service worker); a note to HQ (`send_message` to HQ) is pushed **the moment it is sent** (`Inbox::send`), also with every HQ tab closed. Payload encrypted `aes128gcm` (RFC 8291: ECDH P-256 + HKDF; checked byte for byte against the RFC's own example), signed with HQ's VAPID key (ES256 JWT, RFC 8292).
 - Safety: the VAPID private key stays in `storage/push.key` (git-ignored, never in an answer); a subscription must be https on a known push service (Google, Mozilla, Windows/Edge, Apple: no request to any other host); a 404 / 410 drops it, so do 5 failures in a row; at most 20 browsers. One tag per note: the same note never shows twice; a tab in front shows its own popup and the service worker stays quiet. The 5 s poll stays as the fallback (a browser without Web Push: notifications while a tab is open, as before).
