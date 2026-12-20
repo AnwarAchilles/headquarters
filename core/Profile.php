@@ -185,7 +185,7 @@ class Profile
   private static function photoUrl(string $url): string
   {
     $url = trim($url);
-    return preg_match('~^(https?://[^\s"\'<>]+|/assets/photos/[A-Za-z0-9._-]+(\?v=\d+)?)$~', $url) ? Headquarters::cut($url, 600) : '';
+    return preg_match('~^(https?://[^\s"\'<>]+|/assets/(photos|demo)/[A-Za-z0-9._-]+(\?v=\d+)?)$~', $url) ? Headquarters::cut($url, 600) : '';
   }
 
   /** Every agent, last seen first. */

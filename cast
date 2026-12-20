@@ -78,6 +78,7 @@ use Headquarters\Auth;
 use Headquarters\Wake;
 use Headquarters\Caddy;
 use Headquarters\MainFrame;
+use Headquarters\Demo;
 
 /**
  * C O M M A N D S: plain Chanter::cast('name --spells', fn, 'summary'), and `php cast` shows Rune's list.
@@ -195,6 +196,18 @@ $GLOBALS['HQ_HELP'] = [
     ],
     'notes' => [
       'Roles are edited on the dashboard (Role). Agents make their own profile with the MCP tool register.',
+    ],
+  ],
+  'demo' => [
+    'usage' => [
+      'HQ_STORAGE=/tmp/hq-demo php cast demo' => 'fill an empty storage with demo data (agents with photos, threads, a record, desk boxes, inbox, bulletin, a GitHub board)',
+    ],
+    'options' => [
+      '--force' => 'clear that folder first',
+    ],
+    'notes' => [
+      'Only HQ_STORAGE, never the live storage/; a folder with files in it is refused without --force.',
+      'Runs on Linux too (no Windows parts, no network). Then: HQ_STORAGE=/tmp/hq-demo php -S 127.0.0.1:8090 -t dist dist/index.php',
     ],
   ],
   'build' => [
@@ -960,6 +973,22 @@ Chanter::cast('roles --examples --force', function () {
     Whisper::echo(" $state {{color-info}}" . str_pad($p['name'], 20) . "{{color-end}}{{color-secondary}}role {$p['role']} · " . count($p['sessions']) . " session(s){{color-end}}{{nl}}");
   }
 }, 'Roles (master data) + the agents');
+
+Chanter::cast('demo --force', function () {
+  if (hq_help('demo')) {
+    return;
+  }
+  hq_title('DEMO');
+  try {
+    foreach (Demo::seed((bool) Chanter::spell('force')) as $line) {
+      Whisper::echo(" {{color-success}}✓{{color-end}} $line{{nl}}");
+    }
+    Whisper::echo("{{nl}} {{color-info}}" . getenv('HQ_STORAGE') . "{{color-end}} is ready. Serve it: {{color-secondary}}HQ_STORAGE=" . getenv('HQ_STORAGE') . " php -S 127.0.0.1:8090 -t dist dist/index.php{{color-end}}{{nl}}");
+  } catch (\Throwable $e) {
+    Whisper::echo(" {{color-danger}}✕{{color-end}} " . $e->getMessage() . "{{nl}}");
+    exit(1);
+  }
+}, 'Demo data in an empty HQ_STORAGE (for tests in a VM)');
 
 Chanter::cast('github --check --forget', function () {
   if (hq_help('github')) {

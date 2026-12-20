@@ -6,7 +6,7 @@ Same skeleton as Orphic (`../orphic`, the reference) — keep it: Rune `cast`, E
 
 ## Layout
 ```
-cast                  every command: setup, start, doctor, connect, password, roles, github; dev build, lint; hidden serve/tunnel/mcp.
+cast                  every command: setup, start, doctor, connect, password, roles, demo, github; dev build, lint; hidden serve/tunnel/mcp.
                       Plain Chanter::cast('name --spells', fn, 'summary') (Rune's list); details in HQ_HELP, hq_help() answers `--help`
 core/ (Headquarters\) Headquarters (paths, url, slug, cut), Echoes, Liberation, Auth, Role (storage/roles/<id>.json, master data; id RL-XXXXXX made by HQ, slug = the old id, still found: Role::key();
                       migrates the old storage/profiles role files once), Profile (storage/profiles/<hqId>.json = agents; photos in dist/assets/photos/, SVG cleaned; Thumb (core/Thumb.php + core/bin/thumb.ps1, System.Drawing, no GD) makes <name>_min.jpg|png ≤ 320 px on save / first ?min ask; the dashboard shows Photo.src(url) = ?min, kept in sessionStorage by Photo.boot when HQ opens),
@@ -22,6 +22,7 @@ src/                  THE WEB — edit here, then `php cast build`:
   index.head.html · index.html · index.css · index.js   dashboard: Board (/), Report (/reports), Profile (/profiles), Role (/roles), Setup (/setup), Exura.router
 dist/                 web root, BUILT (dist/index.php + dist/api.php git-ignored); dist/assets/brand/
 storage/examples/     example roles (`php cast roles --examples`)
+core/Demo.php         `HQ_STORAGE=… php cast demo [--force]`: demo data in an EMPTY scratch storage (never storage/; Linux-safe, no network), portraits in dist/assets/demo/*.svg (Profile::photoUrl takes /assets/demo/)
 ```
 
 ## Gotchas
@@ -34,7 +35,7 @@ storage/examples/     example roles (`php cast roles --examples`)
 - Tool answers: Server::both copies the text (+ the Tools::guard hints) into structuredContent.text: Claude Code shows only structuredContent when it is there, so text-only answers (desk_read, read_docs, hints) were lost.
 - `Exura::fallback()` is the last line of src/api.php: a route added after it answers "Route not found".
 - Exura answers errors with `{error: {message}}`; user-facing errors go through `hq_fail()` (422/404).
-- Several php -S behind Caddy read and write the same storage: write a whole JSON store with `Headquarters::put` (temp + rename), never `file_put_contents` on it; a read-change-write that many agents hit at once needs a lock (Log, Session, Activity do). Tests: `php tests/t1-auth.php`, `php tests/t2-writes.php`, `php tests/t3-main-frame.php`, `php tests/t4-mentions.php`, `php tests/t5-passport.php`, `php tests/t6-bulletin.php`, `php tests/t7-desk.php`, `php tests/t8-single.php`, `php tests/t9-login.php`, `php tests/t10-case.php`, `php tests/t11-access.php`, `php tests/t12-report-draft.php`, `php tests/t13-assignee.php`, `php tests/t14-thread.php`, `php tests/t15-record.php` (HQ_STORAGE = another folder, HQ_PORT = another Caddy).
+- Several php -S behind Caddy read and write the same storage: write a whole JSON store with `Headquarters::put` (temp + rename), never `file_put_contents` on it; a read-change-write that many agents hit at once needs a lock (Log, Session, Activity do). Tests: `php tests/t1-auth.php`, `php tests/t2-writes.php`, `php tests/t3-main-frame.php`, `php tests/t4-mentions.php`, `php tests/t5-passport.php`, `php tests/t6-bulletin.php`, `php tests/t7-desk.php`, `php tests/t8-single.php`, `php tests/t9-login.php`, `php tests/t10-case.php`, `php tests/t11-access.php`, `php tests/t12-report-draft.php`, `php tests/t13-assignee.php`, `php tests/t14-thread.php`, `php tests/t15-record.php`, `php tests/t16-demo.php` (HQ_STORAGE = another folder, HQ_PORT = another Caddy).
 
 ## Workflow
 Code in `src/` / `core/`, `php cast build`, `php cast lint`. The owner runs and checks the dashboard: no screenshots needed.

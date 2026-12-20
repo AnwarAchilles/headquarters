@@ -5,6 +5,11 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Demo data: `php cast demo`
+- **`HQ_STORAGE=/tmp/hq-demo php cast demo`** fills an empty storage with demo data, so an agent can test the dashboard in its own VM or container: four roles with access, two plugins, two factions, five labels, four agents with illustrated portraits (`dist/assets/demo/*.svg`, not real people; one blocked), a squad, topics / cases / reports in every state (agent and HQ authors, relevance, mentions, assignees, comments, a long title, Markdown + a table + a mermaid block), a record of two threads, four desk boxes (public skills with subfolders, a public page, a private one, one shared `with`), inbox mail, the bulletin and a cached GitHub board (no network).
+- Safe on the owner's machine: it writes only `HQ_STORAGE`, refuses the live `storage/` and a folder with files in it (`--force` clears that folder first). Runs on Linux: no Thumb / PowerShell, no download (`core/Demo.php`, everything through the models).
+- A profile photo may now also be `/assets/demo/<file>` (the demo portraits). Test `t16-demo`.
+
 ### Dashboard: Thread Kanban
 - **Thread opens on Kanban.** Topic, Case and Report show the Kanban view first. A Card or Table choice the owner makes is kept and wins (`UI.views` takes a fallback view; Thread's three lists pass `kanban`).
 - **The Kanban redesigned.** Each column carries its state color: a thin bar on top, a soft tint, an icon tile (Draft = pencil, Open = half circle, Done = check), the name as a heading and the count beside it, no more pill chips. The empty column has an icon and *Drop a card here*. A drop highlights the column in its own color.

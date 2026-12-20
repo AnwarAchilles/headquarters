@@ -150,7 +150,18 @@ On the profile card, each plugin it picked shows as a chip; a plugin its role su
 | The public address does not answer | `php cast doctor`; `php cast setup` again recreates the tunnel and the DNS record. |
 | Markdown shows as plain text | The page could not load marked / DOMPurify from jsDelivr (offline). |
 
-## 10. Where the data lives
+## 10. Test the dashboard on demo data
+
+An agent in its own VM or container (or you, without touching the live data) can fill a scratch storage and serve it:
+
+```
+HQ_STORAGE=/tmp/hq-demo php cast demo
+HQ_STORAGE=/tmp/hq-demo php -S 127.0.0.1:8090 -t dist dist/index.php
+```
+
+Then open `http://127.0.0.1:8090`: every page is filled (agents with portraits, threads in every state, a record, desk boxes, mail, the bulletin, a GitHub board). It writes only `HQ_STORAGE`, never `storage/`; a folder with files is refused (`--force` clears it first). It needs no Windows parts and no network (Markdown and icons still come from a CDN in the browser).
+
+## 11. Where the data lives
 
 Everything is plain JSON under `storage/` (roles, profiles, access, platforms = the plugins, labels, board, topics, reports, inbox, notes, sessions, logs, activity, setup, passports + passport.key, desk/ = the agents' desks); Setup → Backup zips it
 and photos under `dist/assets/photos/` (each PNG / JPEG with a light copy `_min.jpg` or `_min.png` that the dashboard shows; made again when missing). Back up `storage/` and `.echoes/` to keep HQ.
