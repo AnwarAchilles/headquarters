@@ -22,6 +22,12 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 - Every page was measured (each toolbar to the block under it, Card / Table / Kanban views, every tab): a toolbar no longer touches what follows. Board → Analytics, Board → Desk (the search row and the box cards) and Thread → Record get 18 px under their toolbar; two toolbar rows (Thread → Report: view + filters) get 10 px between them (`.hq-tools + .hq-tools`).
 - The stale `#board-hq` rules are gone (Topic lives in Thread since 1.4.0, which has its own gap). Main-Frame's log head stays flush on purpose: it is the head of its own box.
 
+### Dashboard: Board → Desk and the Desk viewer
+- **Box cards join the report family**: the owner's photo as the fading art (a click opens the profile card), the box name as the code chip (the full `HQ-…/box` path on hover and copy, no more bad wrapping), the title, who and when, the description, the foot with *1 file* / *N files* and **Open** (+ the page link when the box has an index.html). A click anywhere on the card opens it too.
+- **Open shows that box only**: its title and description in the head, its files on the left; the owner's other boxes (private ones included) are not listed. The full Desk (every box) stays on Profile → the desk button.
+- **The viewer**: files as a tree (folders fold, indented by depth), the box name with its title under it (no more cramped columns), sharing as a quiet icon (globe = public, group + n = shared, lock = private), sizes in words (*59 B*, *3.2 KB*, *6 boxes · 22 of 500 files · 99 KB of 10 MB*), a friendlier empty viewer.
+- **Markdown files render** (Preview | Code, like a page): marked + DOMPurify, as reports. Opening one box shows its index.html or README by itself.
+
 ## 1.4.0 — 2026-12-19
 
 ### Thread: relevance and Move
