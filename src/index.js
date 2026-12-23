@@ -4255,6 +4255,7 @@ const Desk = {
         const closed = this.closed.has(dir);
         html += `<div class="hq-desk-file hq-desk-folder" data-path="${UI.esc(dir)}" style="--d: ${d}"${shut || this.under(dir) ? ' hidden' : ''}>
           <button type="button" class="hq-desk-name" data-desk="fold" data-dir="${UI.esc(dir)}"><i class="bx bx-chevron-${closed ? 'right' : 'down'}"></i><i class="bx ${closed ? 'bx-folder' : 'bx-folder-open'}"></i> ${UI.esc(parts[d])}</button>
+          <button type="button" class="hq-icon-btn" data-desk="upload" data-dir="${UI.esc(dir)}" title="Upload files into this folder (or drop them here)"><i class="bx bx-arrow-to-top"></i></button>
         </div>`;
       }
       const depth = parts.length - 1;
@@ -4280,6 +4281,7 @@ const Desk = {
     let d;
     try { d = await UI.api('desk?id=' + encodeURIComponent(this.agent.hqId)); } catch (err) { list.innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
     const boxes = Object.fromEntries((d.boxes || []).map((e) => [e.box, e]));
+    this.boxes = Object.keys(boxes);
     let names = [...new Set([...Object.keys(boxes), ...d.files.map((f) => f.path.split('/')[0])])].sort();
     // one box only (the Board): its files, its title and description in the head; no other box is listed
     if (this.only) names = names.filter((n) => n === this.only);
@@ -4302,6 +4304,7 @@ const Desk = {
       return `<div class="hq-desk-boxhead" data-path="${UI.esc(name)}">
         <button type="button" class="hq-desk-dir" data-desk="fold" data-dir="${UI.esc(name)}" title="${UI.esc(e && e.description ? e.description : name)}"><i class="bx bx-chevron-${shut ? 'right' : 'down'}"></i><i class="bx ${shut ? 'bx-package' : 'bx-box'}"></i><span class="hq-desk-boxname"><b>${UI.esc(name)}</b>${e && e.title ? `<small>${UI.esc(e.title)}</small>` : ''}</span></button>
         ${this.share(e)}
+        <button type="button" class="hq-icon-btn" data-desk="upload" data-dir="${UI.esc(name)}" title="Upload files into ${UI.esc(name)} (or drop them here)"><i class="bx bx-arrow-to-top"></i></button>
         <a class="hq-icon-btn" href="${UI.esc(this.zip(name))}" download title="Download the box as a .zip"><i class="bx bx-arrow-to-bottom"></i></a>
         <button type="button" class="hq-icon-btn danger" data-desk="delete" title="Delete the box"><i class="bx bx-trash"></i></button>
       </div>` + (files.length ? this.tree(name, files, shut) : `<div class="hq-desk-file" data-path="${UI.esc(name)}/" style="--d: 0"${shut ? ' hidden' : ''}><small class="hq-muted">empty</small></div>`);
@@ -4371,6 +4374,96 @@ const Desk = {
     } catch (err) { view.querySelector('.hq-desk-code code').textContent = err.message; }
   },
 
+  // UPLOAD (the owner): files or a whole folder into a box (or a folder of it), through POST api/desk/upload in batches
+  // (PHP takes at most 20 files and 8 MB a request); the desk's own rules decide (Desk::write), refused files are listed
+  EXT: ['html', 'htm', 'css', 'js', 'mjs', 'json', 'svg', 'md', 'txt', 'csv', 'xml'],
+  MAX_FILE: 524288,
+
+  // pick files (or a folder) for dir
+  pick(dir, folder) {
+    const input = document.getElementById(folder ? 'desk-upload-dir' : 'desk-upload-files');
+    input.value = '';
+    input.onchange = () => this.upload(dir, [...input.files].map((f) => ({ file: f, path: folder ? f.webkitRelativePath || f.name : f.name })));
+    input.click();
+  },
+
+  // the header's Upload: one box open = into it; else a box by name (one of the desk's, or a new one), files or a folder
+  async ask() {
+    if (this.only) return this.pick(this.only, false);
+    const names = [...new Set(this.files.map((f) => f.path.split('/')[0]).concat(this.boxes || []))].sort();
+    const ok = await UI.confirm('Upload to the desk', `<p class="hq-text">Into a box of <b>${UI.esc(this.agent.name)}</b>: one of its boxes, or a new name (letters, digits, . _ -). Only static web files (.${this.EXT.join(' .')}), at most 512 KB each.</p>
+      <input class="hq-input" id="desk-up-box" list="desk-up-boxes" placeholder="my-box" value="${UI.esc(names[0] || '')}" autocomplete="off">
+      <datalist id="desk-up-boxes">${names.map((n) => `<option value="${UI.esc(n)}">`).join('')}</datalist>
+      <div class="hq-row hq-desk-up-as"><label><input type="radio" name="desk-up-as" value="files" checked> Files</label><label><input type="radio" name="desk-up-as" value="folder"> A folder (keeps its folders)</label></div>`, 'Choose files');
+    if (!ok) return;
+    const box = document.getElementById('desk-up-box').value.trim().replace(/^\/+|\/+$/g, '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(box)) return UI.toast('A box is one folder name: letters, digits, . _ -', 'error');
+    this.pick(box, document.querySelector('input[name="desk-up-as"]:checked').value === 'folder');
+  },
+
+  // a drop: its files, folders walked (webkitGetAsEntry), each with its path under the drop target
+  async dropped(dt) {
+    const out = [];
+    const walk = async (entry, base) => {
+      if (entry.isFile) {
+        const file = await new Promise((ok, no) => entry.file(ok, no));
+        out.push({ file, path: base + file.name });
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        let batch;
+        do {
+          batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+          for (const e of batch) await walk(e, base + entry.name + '/');
+        } while (batch.length);
+      }
+    };
+    const entries = [...dt.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    if (entries.length) { for (const e of entries) await walk(e, ''); } else out.push(...[...dt.files].map((f) => ({ file: f, path: f.name })));
+    return out;
+  },
+
+  async upload(dir, list) {
+    if (!list.length) return;
+    const refused = [];
+    const ok = list.filter(({ file, path }) => {
+      const ext = (path.split('.').pop() || '').toLowerCase();
+      if (path.split('/').some((p) => p.startsWith('.'))) return false; // hidden files (.DS_Store, .git): left out quietly
+      if (!this.EXT.includes(ext)) { refused.push({ path: `${dir}/${path}`, error: 'not a static web file' }); return false; }
+      if (file.size > this.MAX_FILE) { refused.push({ path: `${dir}/${path}`, error: 'over 512 KB' }); return false; }
+      return true;
+    });
+    const batches = [];
+    let cur = [], bytes = 0;
+    for (const x of ok) {
+      if (cur.length && (cur.length >= 20 || bytes + x.file.size > 6 * 1048576)) { batches.push(cur); cur = []; bytes = 0; }
+      cur.push(x); bytes += x.file.size;
+    }
+    if (cur.length) batches.push(cur);
+    const meta = document.getElementById('desk-meta');
+    let written = 0, n = 0;
+    for (const batch of batches) {
+      meta.textContent = `Uploading ${n + 1}–${n + batch.length} of ${ok.length}…`;
+      const form = new FormData();
+      form.append('id', this.agent.hqId);
+      form.append('dir', dir);
+      for (const { file, path } of batch) { form.append('files[]', file, file.name); form.append('paths[]', path); }
+      try {
+        const r = await fetch('/api/desk/upload', { method: 'POST', body: form, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        const json = await r.json().catch(() => ({}));
+        if (!r.ok || json.error) throw new Error((json.error && json.error.message) || 'The upload failed.');
+        written += json.data.written.length;
+        refused.push(...json.data.failed);
+      } catch (err) { refused.push(...batch.map(({ path }) => ({ path: `${dir}/${path}`, error: err.message }))); }
+      n += batch.length;
+    }
+    await this.load();
+    if (written) UI.toast(`${written} file${written === 1 ? '' : 's'} uploaded to ${dir}`);
+    if (refused.length) {
+      UI.confirm(`${refused.length} file${refused.length === 1 ? '' : 's'} not uploaded`, `<p class="hq-text">The desk takes only static web files (.${this.EXT.join(' .')}), at most 512 KB each, ${this.size(10240)} and 500 files a desk.</p>
+        <ul class="hq-desk-refused">${refused.slice(0, 50).map((x) => `<li><code>${UI.esc(x.path)}</code> <small class="hq-muted">${UI.esc(x.error)}</small></li>`).join('')}</ul>${refused.length > 50 ? `<small class="hq-muted">…and ${refused.length - 50} more</small>` : ''}`, 'OK');
+    }
+  },
+
   async remove(path) {
     const whole = !path.includes('/');
     if (!await UI.confirm(whole ? 'Delete the box?' : 'Delete from the desk?', `<code>${UI.esc(path)}</code> of <b>${UI.esc(this.agent.name)}</b> is deleted for good${whole ? ', with every file in it and who may read it' : ''}.`, 'Delete')) return;
@@ -4384,6 +4477,36 @@ const Desk = {
   bind() {
     if (this.ready) return;
     this.ready = true;
+    document.getElementById('desk-upload').addEventListener('click', () => this.ask());
+    // drop files or folders: on a box head or a folder row = into it; anywhere on the list with one box open = into that box
+    const list = document.getElementById('desk-files');
+    const target = (e) => {
+      const row = e.target.closest('.hq-desk-boxhead, .hq-desk-folder');
+      return row ? row.dataset.path : this.only || '';
+    };
+    const mark = (dir) => {
+      list.querySelectorAll('.hq-desk-drop').forEach((el) => el.classList.remove('hq-desk-drop'));
+      if (!dir) return;
+      const row = [...list.querySelectorAll('.hq-desk-boxhead, .hq-desk-folder')].find((el) => el.dataset.path === dir);
+      (dir === this.only && !row ? list : row || list).classList.add('hq-desk-drop');
+      if (row && dir === this.only) list.classList.add('hq-desk-drop');
+    };
+    list.addEventListener('dragover', (e) => {
+      if (![...e.dataTransfer.types].includes('Files')) return;
+      const dir = target(e);
+      if (!dir) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      mark(dir);
+    });
+    list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget)) mark(''); });
+    list.addEventListener('drop', async (e) => {
+      const dir = target(e);
+      mark('');
+      if (!dir || ![...e.dataTransfer.types].includes('Files')) return;
+      e.preventDefault();
+      this.upload(dir, await this.dropped(e.dataTransfer));
+    });
     document.getElementById('desk-reload').addEventListener('click', async () => { await this.load(); if (this.shown && this.files.some((f) => f.path === this.shown)) this.show(this.shown); });
     document.getElementById('desk-view').addEventListener('click', (e) => {
       const b = e.target.closest('[data-as]');
@@ -4406,6 +4529,7 @@ const Desk = {
         });
         return;
       }
+      if (b.dataset.desk === 'upload') return this.pick(b.dataset.dir, false);
       const path = b.closest('[data-path]').dataset.path;
       if (b.dataset.desk === 'show') this.show(path);
       if (b.dataset.desk === 'delete') this.remove(path);

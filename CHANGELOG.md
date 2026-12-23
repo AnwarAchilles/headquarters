@@ -5,6 +5,10 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Desk: upload files
+- POST `api/desk/upload` (the owner): multipart `id`, `dir` (a box or `box/folder`), `files[]` + `paths[]` (each file's place under dir: a folder keeps its folders). Every file goes through Desk::write, so the desk's rules hold: static web files only, 512 KB a file, 10 MB / 500 files a desk, clean names (no `..`, no hidden). A new box counts against MAX_BOXES. It answers `written` and `failed` (with why); one bad file does not stop the others.
+- Desk modal: **Upload** in the head (one box open = into it; else a box by name, one of the desk's or a new one, as files or a whole folder), an upload button on each box head and folder row, and drag & drop of files or folders onto a box, a folder, or the list (one box open). Batches of 20 files / 6 MB (PHP's limits); hidden files (.DS_Store, .git) are left out; the refused files are listed after.
+
 ### Desk: a box as a .zip
 - GET `api/desk/zip?id=<HQ id>&box=<box>` (the owner, like every api route): the box's files (Desk::files: cleaned, no links out) zipped with PharData into a temp file, sent as `<HQ id>-<box>.zip`, the temp file gone after.
 - Download buttons: each box head in the Profile desk modal, the modal head when one box is open (`.zip`), and every card on Board → Desk.

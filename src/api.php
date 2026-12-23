@@ -811,6 +811,50 @@ Exura::module('GET', 'api/desk', function () {
   return ['data' => ['boxes' => Desk::boxes($id), 'files' => Desk::files($id), 'count' => $count, 'bytes' => $bytes, 'maxFiles' => Desk::MAX_FILES, 'maxBytes' => Desk::MAX_TOTAL]];
 });
 
+// upload (the owner, from the desk modal): files into a box or a folder of it (dir = "box" or "box/folder"), each one through
+// Desk::write, so the desk's own rules hold (static web files only, 512 KB a file, the desk's size and count, clean names);
+// paths[] = each file's place under dir (a folder upload keeps its folders). A new box counts against MAX_BOXES.
+// Answers what was written and what was refused (with why): one bad file does not stop the others.
+Exura::module('POST', 'api/desk/upload', function () {
+  $id = strtoupper(trim((string) ($_POST['id'] ?? '')));
+  $dir = trim(str_replace('\\', '/', (string) ($_POST['dir'] ?? '')), '/');
+  if (!Profile::get($id)) {
+    hq_fail('No agent with that HQ id.', 404);
+  }
+  $box = explode('/', $dir)[0];
+  if (($error = Desk::name($box)) !== '') {
+    hq_fail($error);
+  }
+  [, $error] = Desk::clean($dir, false);
+  if ($error !== '') {
+    hq_fail($error);
+  }
+  if (!Desk::entry($id, $box) && !is_dir(Desk::root($id) . "/$box") && count(Desk::boxes($id)) >= Desk::MAX_BOXES) {
+    hq_fail('A desk holds at most ' . Desk::MAX_BOXES . ' boxes: delete one first.');
+  }
+  $up = $_FILES['files'] ?? null;
+  if (!$up || !is_array($up['name'] ?? null)) {
+    hq_fail('No file came (field files[]). A batch is at most ' . ini_get('max_file_uploads') . ' files and ' . ini_get('post_max_size') . '.');
+  }
+  $paths = (array) ($_POST['paths'] ?? []);
+  $written = $failed = [];
+  foreach ($up['name'] as $i => $name) {
+    $rel = trim(str_replace('\\', '/', (string) ($paths[$i] ?? $name)), '/');
+    $path = $dir . '/' . $rel;
+    if (($up['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($up['tmp_name'][$i])) {
+      $failed[] = ['path' => $path, 'error' => ($up['error'][$i] ?? 0) === UPLOAD_ERR_INI_SIZE ? 'Too big for this server.' : 'The upload did not arrive.'];
+      continue;
+    }
+    if ($up['size'][$i] > Desk::MAX_FILE) {
+      $failed[] = ['path' => $path, 'error' => 'A file is at most ' . (Desk::MAX_FILE / 1024) . ' KB.'];
+      continue;
+    }
+    [$info, $error] = Desk::write($id, $path, (string) file_get_contents($up['tmp_name'][$i]));
+    $info ? $written[] = $info : $failed[] = ['path' => $path, 'error' => $error];
+  }
+  return ['data' => ['written' => $written, 'failed' => $failed]];
+});
+
 // one box as a zip, to download (the owner only, like every api route): its files through Desk::files (cleaned, no links out), zipped
 // with PharData (no ZipArchive needed) in a temp file that goes once it is sent
 Exura::module('GET', 'api/desk/zip', function () {
