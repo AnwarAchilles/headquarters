@@ -5,6 +5,10 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Desk: a box as a .zip
+- GET `api/desk/zip?id=<HQ id>&box=<box>` (the owner, like every api route): the box's files (Desk::files: cleaned, no links out) zipped with PharData into a temp file, sent as `<HQ id>-<box>.zip`, the temp file gone after.
+- Download buttons: each box head in the Profile desk modal, the modal head when one box is open (`.zip`), and every card on Board → Desk.
+
 ### Desk snapshot
 - **`desk_snapshot`** (basic, any box the agent may read): how a page of a box looks, for an agent without a browser. HQ draws it with the browser of this machine, headless (Edge or Chrome, `HQ_BROWSER` = another; no Playwright, nothing to install) and answers in two ways, `as` = `both` (default) | `image` | `text`:
   - **image**: a PNG as MCP image content (the agent sees it); `width` 320–1920 (390 = a phone), `height` 240–2400.

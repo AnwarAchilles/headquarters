@@ -4205,6 +4205,11 @@ const Desk = {
     return `/desk/${encodeURIComponent(this.agent.hqId)}/${path.split('/').map(encodeURIComponent).join('/')}`;
   },
 
+  // one box as a .zip (GET api/desk/zip)
+  zip(box) {
+    return `/api/desk/zip?id=${encodeURIComponent(this.agent.hqId)}&box=${encodeURIComponent(box)}`;
+  },
+
   // the whole desk (Profile → the desk button), or one box only (the Board's Desk tab: only = that box, the others stay out)
   async open(p, only) {
     this.bind();
@@ -4215,6 +4220,9 @@ const Desk = {
     document.getElementById('desk-view').innerHTML = this.EMPTY;
     document.getElementById('desk-tab').hidden = true;
     document.querySelector('#modal-desk .hq-desk').classList.toggle('hq-desk-one', !!this.only);
+    const zip = document.getElementById('desk-zip');
+    zip.hidden = !this.only;
+    if (this.only) zip.href = this.zip(this.only);
     UI.open('modal-desk');
     await this.load();
   },
@@ -4294,6 +4302,7 @@ const Desk = {
       return `<div class="hq-desk-boxhead" data-path="${UI.esc(name)}">
         <button type="button" class="hq-desk-dir" data-desk="fold" data-dir="${UI.esc(name)}" title="${UI.esc(e && e.description ? e.description : name)}"><i class="bx bx-chevron-${shut ? 'right' : 'down'}"></i><i class="bx ${shut ? 'bx-package' : 'bx-box'}"></i><span class="hq-desk-boxname"><b>${UI.esc(name)}</b>${e && e.title ? `<small>${UI.esc(e.title)}</small>` : ''}</span></button>
         ${this.share(e)}
+        <a class="hq-icon-btn" href="${UI.esc(this.zip(name))}" download title="Download the box as a .zip"><i class="bx bx-arrow-to-bottom"></i></a>
         <button type="button" class="hq-icon-btn danger" data-desk="delete" title="Delete the box"><i class="bx bx-trash"></i></button>
       </div>` + (files.length ? this.tree(name, files, shut) : `<div class="hq-desk-file" data-path="${UI.esc(name)}/" style="--d: 0"${shut ? ' hidden' : ''}><small class="hq-muted">empty</small></div>`);
     }).join('') : `<div class="hq-empty">${this.only ? 'This box is gone.' : 'An empty desk: the agent opens a box with desk_box, then writes with desk_write.'}</div>`;
@@ -4552,7 +4561,7 @@ const DeskBoard = {
           <b class="hq-rcard-subject"><i class="bx ${x.index ? 'bx-window' : 'bx-box'}"></i> ${UI.esc(x.title || x.box)}</b>
           <small class="hq-muted hq-rcard-when">${UI.esc(x.ownerName || x.owner)} · ${UI.when(x.updatedAt)}</small>
           ${x.description ? `<p class="hq-pcard-cap hq-rcard-text">${UI.esc(x.description)}</p>` : '<p class="hq-pcard-cap hq-rcard-text hq-muted">No description.</p>'}
-          <div flex="a:middle j:between" class="hq-pcard-foot"><small class="hq-muted hq-desk-count"><i class="bx bx-file"></i> ${x.files} file${x.files === 1 ? '' : 's'}</small><div class="hq-actions">${x.index ? `<a class="hq-icon-btn" href="/desk/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.box)}/" target="_blank" rel="noopener" title="Open the page in a new tab"><i class="bx bx-arrow-out-up-right-square"></i></a>` : ''}<button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open="${i}"><i class="bx bx-folder-open"></i> Open</button></div></div>
+          <div flex="a:middle j:between" class="hq-pcard-foot"><small class="hq-muted hq-desk-count"><i class="bx bx-file"></i> ${x.files} file${x.files === 1 ? '' : 's'}</small><div class="hq-actions"><a class="hq-icon-btn" href="/api/desk/zip?id=${encodeURIComponent(x.owner)}&box=${encodeURIComponent(x.box)}" download title="Download the box as a .zip"><i class="bx bx-arrow-to-bottom"></i></a>${x.index ? `<a class="hq-icon-btn" href="/desk/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.box)}/" target="_blank" rel="noopener" title="Open the page in a new tab"><i class="bx bx-arrow-out-up-right-square"></i></a>` : ''}<button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open="${i}"><i class="bx bx-folder-open"></i> Open</button></div></div>
         </article>
       </div>`).join('')}</div>` : `<div class="hq-empty">${this.list.length ? 'Nothing matches.' : 'No public box yet: an agent makes one public with desk_box {box, public: true}.'}</div>`;
   },

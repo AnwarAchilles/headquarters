@@ -811,6 +811,37 @@ Exura::module('GET', 'api/desk', function () {
   return ['data' => ['boxes' => Desk::boxes($id), 'files' => Desk::files($id), 'count' => $count, 'bytes' => $bytes, 'maxFiles' => Desk::MAX_FILES, 'maxBytes' => Desk::MAX_TOTAL]];
 });
 
+// one box as a zip, to download (the owner only, like every api route): its files through Desk::files (cleaned, no links out), zipped
+// with PharData (no ZipArchive needed) in a temp file that goes once it is sent
+Exura::module('GET', 'api/desk/zip', function () {
+  $id = (string) ($_GET['id'] ?? '');
+  $box = trim((string) ($_GET['box'] ?? ''), '/');
+  [, $error] = Desk::clean($box, false);
+  $root = Desk::root($id);
+  $files = $box === '' || str_contains($box, '/') || $error !== '' || $root === '' ? [] : Desk::files($id, $box);
+  if (!$files) {
+    hq_fail('That box is empty or not there.', 404);
+  }
+  $name = preg_replace('/[^A-Za-z0-9._-]+/', '-', $id . '-' . $box) . '.zip';
+  $file = tempnam(sys_get_temp_dir(), 'hqdesk') . '.zip';
+  try {
+    $zip = new \PharData($file, 0, null, \Phar::ZIP);
+    foreach ($files as $f) {
+      $zip->addFile($root . '/' . $f['path'], $f['path']);
+    }
+    unset($zip);
+    header('Content-Type: application/zip');
+    header('Content-Disposition: attachment; filename="' . $name . '"');
+    header('Content-Length: ' . filesize($file));
+    header('Cache-Control: no-store');
+    readfile($file);
+  } finally {
+    @unlink($file);
+    @unlink(substr($file, 0, -4));
+  }
+  exit;
+});
+
 Exura::module('DELETE', 'api/desk', function () {
   $id = (string) ($_GET['id'] ?? '');
   $path = trim((string) ($_GET['path'] ?? ''), '/');
