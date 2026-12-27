@@ -938,3 +938,10 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-desk-card .hq-rcard-subject .bx.hq-desk-kind.shared { color: rgb(103, 232, 249); }
 .hq-desk-card .hq-rcard-subject .bx.hq-desk-kind.private { color: var(--hq-muted); }
 #desk-share .bx { font-size: 14px; margin-right: 2px; }
+
+/* Experimental: the tabs' panels; the Main-Frame's own row (its note, then its buttons) */
+.hq-mf-tools { margin-bottom: 18px; gap: 12px; align-items: center; }
+.hq-mf-about { margin: 0; flex: 1 1 360px; min-width: 0; }
+.hq-mf-tools > .hq-row { flex-wrap: wrap; gap: 8px; }
+.hq-xp-blank .hq-empty { padding: 72px 24px; }
+.hq-xp-blank .hq-empty .bx { font-size: 34px; color: var(--hq-faint); display: block; margin-bottom: 8px; }

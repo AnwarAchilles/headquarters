@@ -4818,6 +4818,31 @@ const Note = {
     });
   },
 };
+// EXPERIMENTAL (the /main-frame page): one tab per try: Blank | Main-Frame; ?tab= or the last one picked (Main-Frame by default)
+const Experimental = {
+  TABS: ['blank', 'main-frame'],
+  ready: false,
+
+  tab(name) {
+    if (!this.TABS.includes(name)) name = 'main-frame';
+    document.querySelectorAll('#xp-tab [data-xp]').forEach((b) => b.classList.toggle('active', b.dataset.xp === name));
+    document.querySelectorAll('[data-xp-panel]').forEach((p) => { p.hidden = p.dataset.xpPanel !== name; });
+    try { localStorage.setItem('hq-xp-tab', name); } catch (e) { /* private mode */ }
+    history.replaceState(null, '', name === 'main-frame' ? '/main-frame' : '/main-frame?tab=' + name);
+    document.title = (name === 'main-frame' ? 'Main-Frame' : 'Experimental') + ' · Headquarters';
+  },
+
+  init() {
+    if (!this.ready) {
+      this.ready = true;
+      document.getElementById('xp-tab').addEventListener('click', (e) => { const b = e.target.closest('[data-xp]'); if (b) this.tab(b.dataset.xp); });
+    }
+    let saved = '';
+    try { saved = localStorage.getItem('hq-xp-tab') || ''; } catch (e) { /* private mode */ }
+    this.tab(new URLSearchParams(location.search).get('tab') || saved || 'main-frame');
+  },
+};
+
 function show(name, title) {
   document.querySelectorAll('.hq-page').forEach((s) => { s.hidden = s.dataset.page !== name; });
   document.querySelectorAll('#nav a, .hq-top-btn').forEach((a) => a.classList.toggle('active', a.dataset.page === name));
@@ -4911,7 +4936,7 @@ document.addEventListener('click', (e) => {
   Rel.open(a.dataset.thread);
 });
 Exura.router('/', () => { show('board', 'Board'); Board.init(); });
-Exura.router('/main-frame', () => { show('main-frame', 'Main-Frame'); MainFrames.init(); });
+Exura.router('/main-frame', () => { show('main-frame', 'Experimental'); Experimental.init(); MainFrames.init(); });
 Exura.router('/reports', () => { show('reports', 'Thread'); Thread.init(); });
 Exura.router('/thread', () => { history.replaceState(null, '', '/reports'); show('reports', 'Thread'); Thread.init(); });
 Exura.router('/squads', () => { show('squads', 'Squad'); Squads.init(); });
