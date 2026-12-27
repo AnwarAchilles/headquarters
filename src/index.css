@@ -933,3 +933,8 @@ button.hq-top-btn i { font-size: 17px; }
 #desk-up-box { margin-top: 12px; width: 100%; }
 .hq-desk-refused { margin: 10px 0 0; padding-left: 18px; max-height: 260px; overflow: auto; display: grid; gap: 4px; }
 .hq-desk-folder[hidden] { display: none; }
+
+/* Board → Desk: who reads a box, by its icon (public lime, shared cyan, private grey) */
+.hq-desk-card .hq-rcard-subject .bx.hq-desk-kind.shared { color: rgb(103, 232, 249); }
+.hq-desk-card .hq-rcard-subject .bx.hq-desk-kind.private { color: var(--hq-muted); }
+#desk-share .bx { font-size: 14px; margin-right: 2px; }

@@ -4683,12 +4683,30 @@ const Analytics = {
 const DeskBoard = {
   list: [],
   q: '',
+  share: '', // '' all | public | shared | private
+  LOOK: {
+    public: ['bx-globe', 'Public: every agent reads it'],
+    shared: ['bx-group', 'Shared with chosen agents'],
+    private: ['bx-lock', 'Private: only its owner (and you)'],
+  },
+
+  // who reads a box: public, shared (with), else private
+  kind(x) {
+    return x.public ? 'public' : (x.with || []).length ? 'shared' : 'private';
+  },
   ready: false,
 
   init() {
     if (this.ready) return;
     this.ready = true;
     document.getElementById('desk-search').addEventListener('input', (e) => { this.q = e.target.value.toLowerCase(); this.paint(); });
+    document.getElementById('desk-share').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-share]');
+      if (!b) return;
+      this.share = b.dataset.share;
+      document.querySelectorAll('#desk-share button').forEach((x) => x.classList.toggle('active', x === b));
+      this.paint();
+    });
     document.getElementById('desk-public').addEventListener('click', (e) => {
       if (e.target.closest('[data-card], a, [data-copy]')) return;
       const b = e.target.closest('[data-open]');
@@ -4700,26 +4718,33 @@ const DeskBoard = {
   },
 
   async load() {
-    try { this.list = await UI.api('desk/public'); } catch (err) { document.getElementById('desk-public').innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
+    try { this.list = await UI.api('desk/all'); } catch (err) { document.getElementById('desk-public').innerHTML = `<div class="hq-empty">${UI.esc(err.message)}</div>`; return; }
     document.getElementById('n-desk').textContent = this.list.length;
     this.paint();
   },
 
   paint() {
     const el = document.getElementById('desk-public');
-    const shown = this.list.map((x, i) => [x, i]).filter(([x]) => !this.q || `${x.box} ${x.title} ${x.description} ${x.ownerName} ${x.owner}`.toLowerCase().includes(this.q));
+    const found = this.list.map((x, i) => [x, i]).filter(([x]) => !this.q || `${x.box} ${x.title} ${x.description} ${x.ownerName} ${x.owner}`.toLowerCase().includes(this.q));
+    document.getElementById('n-desk-all').textContent = found.length;
+    for (const k of Object.keys(this.LOOK)) document.getElementById('n-desk-' + k).textContent = found.filter(([x]) => this.kind(x) === k).length;
+    const shown = found.filter(([x]) => !this.share || this.kind(x) === this.share);
+    const look = (x) => {
+      const k = this.kind(x), [icon, title] = this.LOOK[k];
+      return `<i class="bx ${icon} hq-desk-kind ${k}" title="${UI.esc(k === 'shared' ? `Shared with ${(x.with || []).join(', ')}` : title)}"></i>`;
+    };
     // a box as a card of the report family: the owner's photo as the art, the box name as the code chip, the title, when, the description; Open shows that box only
     el.innerHTML = shown.length ? `<div flex="wrap" class="hq-pcards hq-rcards">${shown.map(([x, i]) => `
       <div size="w:1/4" class="hq-pcard-cell">
         <article class="hq-pcard hq-rcard hq-desk-card" data-open="${i}">
           ${Card.art(x.owner, x.ownerName, x.ownerPhoto)}
           <div class="hq-rcard-top"><div class="hq-rcard-id"><code class="hq-desk-boxid" data-copy="${UI.esc(x.owner + '/' + x.box)}" title="${UI.esc(x.owner + '/' + x.box)} · copy">${UI.esc(x.box)}</code></div></div>
-          <b class="hq-rcard-subject"><i class="bx ${x.index ? 'bx-window' : 'bx-box'}"></i> ${UI.esc(x.title || x.box)}</b>
+          <b class="hq-rcard-subject">${look(x)} ${UI.esc(x.title || x.box)}</b>
           <small class="hq-muted hq-rcard-when">${UI.esc(x.ownerName || x.owner)} · ${UI.when(x.updatedAt)}</small>
           ${x.description ? `<p class="hq-pcard-cap hq-rcard-text">${UI.esc(x.description)}</p>` : '<p class="hq-pcard-cap hq-rcard-text hq-muted">No description.</p>'}
           <div flex="a:middle j:between" class="hq-pcard-foot"><small class="hq-muted hq-desk-count"><i class="bx bx-file"></i> ${x.files} file${x.files === 1 ? '' : 's'}</small><div class="hq-actions"><a class="hq-icon-btn" href="/api/desk/zip?id=${encodeURIComponent(x.owner)}&box=${encodeURIComponent(x.box)}" download title="Download the box as a .zip"><i class="bx bx-arrow-to-bottom"></i></a>${x.index ? `<a class="hq-icon-btn" href="/desk/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.box)}/" target="_blank" rel="noopener" title="Open the page in a new tab"><i class="bx bx-arrow-out-up-right-square"></i></a>` : ''}<button type="button" class="hq-btn hq-btn-light hq-btn-sm" data-open="${i}"><i class="bx bx-folder-open"></i> Open</button></div></div>
         </article>
-      </div>`).join('')}</div>` : `<div class="hq-empty">${this.list.length ? 'Nothing matches.' : 'No public box yet: an agent makes one public with desk_box {box, public: true}.'}</div>`;
+      </div>`).join('')}</div>` : `<div class="hq-empty">${this.list.length ? 'Nothing matches.' : 'No box yet: an agent opens one with desk_box {box}.'}</div>`;
   },
 };
 

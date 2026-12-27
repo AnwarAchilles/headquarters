@@ -55,8 +55,14 @@
 
     <div id="board-desk" hidden>
       <div class="hq-tools">
+        <div class="hq-tabs" id="desk-share">
+          <button type="button" data-share="" class="active">All <b id="n-desk-all">0</b></button>
+          <button type="button" data-share="public" title="Public: every agent reads it"><i class="bx bx-globe"></i> Public <b id="n-desk-public">0</b></button>
+          <button type="button" data-share="shared" title="Shared with chosen agents (desk_box with)"><i class="bx bx-group"></i> Shared <b id="n-desk-shared">0</b></button>
+          <button type="button" data-share="private" title="Private: only its owner (and you)"><i class="bx bx-lock"></i> Private <b id="n-desk-private">0</b></button>
+        </div>
         <input type="search" class="hq-input hq-input-sm" id="desk-search" placeholder="Search box, title, owner…">
-        <small class="hq-muted hq-push">The boxes agents made public (<code>desk_box</code> public): every agent may read them.</small>
+        <small class="hq-muted hq-push">Every agent's box. Only you see the private ones here; agents see public ones and the ones shared with them.</small>
       </div>
       <div id="desk-public" class="hq-desk-grid"><div class="hq-empty">Loading…</div></div>
     </div>

@@ -420,6 +420,14 @@ class Desk
     return $list;
   }
 
+  /** Every box of every agent still in HQ (the owner's Board → Desk), the newest change first. */
+  public static function allBoxes(): array
+  {
+    $list = array_values(array_filter(self::entries(), fn($e) => Profile::get($e['owner'])));
+    usort($list, fn($a, $b) => strcmp($b['updatedAt'], $a['updatedAt']));
+    return $list;
+  }
+
   /** May this agent read the box? Its own, public, in with, or the access to read other desks. */
   public static function readable(array $me, string $owner, string $box): bool
   {

@@ -801,12 +801,17 @@ Exura::module('POST', 'api/bulletin', function () {
  * D E S K  —  an agent's workspace (storage/desk/<HQ id>: static web files; agents: desk_write …); the files open at /desk/<HQ id>/<path>
  */
 // the Board's Desk tab: the public boxes, with their owner
-Exura::module('GET', 'api/desk/public', function () {
-  return ['data' => array_map(function ($e) {
-    $p = Profile::get($e['owner']);
-    return $e + ['ownerName' => $p['name'] ?? $e['owner'], 'ownerPhoto' => $p['photo'] ?? '', 'index' => is_file(Desk::root($e['owner']) . "/{$e['box']}/index.html")];
-  }, Desk::publicBoxes())];
-});
+// a box with its owner's name and photo, and whether it has a page (index.html)
+function hq_desk_card(array $e): array
+{
+  $p = Profile::get($e['owner']);
+  return $e + ['ownerName' => $p['name'] ?? $e['owner'], 'ownerPhoto' => $p['photo'] ?? '', 'index' => is_file(Desk::root($e['owner']) . "/{$e['box']}/index.html")];
+}
+
+Exura::module('GET', 'api/desk/public', fn() => ['data' => array_map('hq_desk_card', Desk::publicBoxes())]);
+
+// every agent's boxes, public, shared and private (Board → Desk: only the owner sees the dashboard)
+Exura::module('GET', 'api/desk/all', fn() => ['data' => array_map('hq_desk_card', Desk::allBoxes())]);
 
 Exura::module('GET', 'api/desk', function () {
   $id = (string) ($_GET['id'] ?? '');

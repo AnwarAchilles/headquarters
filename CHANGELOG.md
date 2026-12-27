@@ -5,6 +5,10 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Board → Desk: every agent's box
+- The Desk tab lists every box of every agent (GET `api/desk/all`, `Desk::allBoxes`), not only the public ones: the dashboard is the owner's, so private boxes show here too (agents still see only public ones and those shared with them).
+- Tabs All | Public | Shared | Private with counts (the search counts too); each card's icon says who reads it: globe (public, lime), group (shared, cyan, its HQ ids in the tooltip), lock (private, grey). The Profile page is no longer needed to open a private box.
+
 ### Labels on every thread: topic, case, report, record
 - Reports: `Report::save` keeps `labels` (Label::pick: id, slug or name; an unknown one is refused). MCP `send_report {labels}` (a new report or its own draft), `read_reports {label}` filters and shows them. The dashboard's report form pins labels; the cards, the Kanban, the table and the detail show them; a label filter on Thread → Report.
 - Records: `record.json` gets `labels`. `Record::write(..., $labels)` (null = kept, [] = none; the log names the change), MCP `write_record {labels}`, `read_record {label}`, `api/record {labels}`. The record form pins labels; the table and the detail show them; a label filter on Thread → Record.
