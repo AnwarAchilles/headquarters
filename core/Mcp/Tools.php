@@ -224,6 +224,7 @@ class Tools
           'topic' => ['type' => 'string', 'description' => 'Older: one topic id, added to relevance'],
           'mentions' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Agents to call in (HQ ids or full names): they are asked to read it'],
           'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional: who owns the work (HQ ids or full names): they are asked to take it; an empty list takes them off'],
+          'labels' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Label ids or names (read_dataset kind=label lists them); an empty list takes them off'],
           'subject' => ['type' => 'string', 'description' => 'One line, e.g. "Reviewed PR #12 of orphic" (on a topic: optional)'],
           'description' => ['type' => 'string', 'description' => 'The report itself, Markdown welcome (headings, lists, tables)'],
           'message' => ['type' => 'string', 'description' => 'The old name of description, still taken'],
@@ -370,6 +371,7 @@ class Tools
           'mention' => ['type' => 'string', 'description' => '"me" = only the reports that mention you (they count as read)'],
           'assignee' => ['type' => 'string', 'description' => '"me" = only the reports assigned to you; or an HQ id / full name'],
           'state' => ['type' => 'string', 'enum' => ['open', 'done', 'all'], 'description' => 'open (the owner has not marked it done), done, or all (default)'],
+          'label' => ['type' => 'string', 'description' => 'Only the reports with this label (id or name)'],
           'limit' => ['type' => 'integer', 'description' => 'How many (default 20, up to 100)'],
           'hq_id' => $hq,
         ]], true),
@@ -405,7 +407,8 @@ class Tools
         ['type' => 'object', 'properties' => [
           'id' => ['type' => 'string', 'description' => 'A record (RC-), or a thread id (TP-, CS-, RP-): the record that holds it'],
           'item' => ['type' => 'string', 'description' => 'One thread of the record, in full (TP-, CS-, RP-)'],
-          'q' => ['type' => 'string', 'description' => 'Filter the list by words in the title or summary'], 'hq_id' => $hq,
+          'q' => ['type' => 'string', 'description' => 'Filter the list by words in the title or summary'],
+          'label' => ['type' => 'string', 'description' => 'Filter the list by a label (id or name)'], 'hq_id' => $hq,
         ]], true),
       self::tool('write_record', 'Put threads into a record',
         'Governance: topics, cases and reports (any state) leave their tabs and go into a record, so the threads do not pile up. '
@@ -418,6 +421,7 @@ class Tools
           'with_related' => ['type' => 'boolean', 'description' => 'Their related threads go in too (one step)'],
           'title' => ['type' => 'string', 'description' => 'What the record is about (needed for a new one)'],
           'summary' => ['type' => 'string', 'description' => 'The context compacted, Markdown (needed for a new one)'],
+          'labels' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Label ids or names (read_dataset kind=label lists them); an empty list takes them off'],
           'id' => ['type' => 'string', 'description' => 'An existing record (RC-): add to it or change it; empty = a new one'], 'hq_id' => $hq,
         ]], false),
       self::tool('restore_record', 'Restore threads from a record',
@@ -1320,7 +1324,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     } else {
       $in = ['profile' => $me['hqId'], 'case' => $k, 'topic' => $t, 'subject' => (string) ($args['subject'] ?? ''), 'description' => (string) ($args['description'] ?? $args['message'] ?? '')];
     }
-    foreach (['mentions', 'assignees', 'relevance'] as $k) {
+    foreach (['mentions', 'assignees', 'relevance', 'labels'] as $k) {
       if (isset($args[$k])) {
         $in[$k] = $args[$k];
       }
@@ -1829,6 +1833,10 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     }
     $state = (string) ($args['state'] ?? 'all');
     $all = in_array($state, Report::STATES, true) ? array_values(array_filter($all, fn($r) => $r['state'] === $state)) : $all;
+    if (($label = trim((string) ($args['label'] ?? ''))) !== '') {
+      $key = Label::key($label);
+      $all = array_values(array_filter($all, fn($r) => $key !== '' && in_array($key, $r['labels'], true)));
+    }
     $list = array_slice($all, 0, $limit);
     if (!$list) {
       return self::ok('No reports.', ['reports' => []]);
@@ -1838,7 +1846,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       if ($me) {
         Report::seen($r['id'], $me['hqId']);
       }
-      $text .= "\n## {$r['id']} {$r['subject']}\n" . strtoupper($r['state']) . ' · ' . (($rel = array_column(Thread::related($r['id'], $me['hqId'] ?? Topic::OWNER), 'id')) ? 'related: ' . implode(', ', $rel) . ' · ' : '') . ($r['mentions'] ? 'mentions: ' . implode(', ', $r['mentions']) . ' · ' : '') . ($r['assignees'] ? 'assignees: ' . implode(', ', $r['assignees']) . ' · ' : '') . "from {$r['profile']}" . ($r['profileName'] !== '' ? " ({$r['profileName']})" : '')
+      $text .= "\n## {$r['id']} {$r['subject']}\n" . strtoupper($r['state']) . ' · ' . (($rel = array_column(Thread::related($r['id'], $me['hqId'] ?? Topic::OWNER), 'id')) ? 'related: ' . implode(', ', $rel) . ' · ' : '') . ($r['mentions'] ? 'mentions: ' . implode(', ', $r['mentions']) . ' · ' : '') . ($r['assignees'] ? 'assignees: ' . implode(', ', $r['assignees']) . ' · ' : '') . ($r['labels'] ? 'labels: ' . implode(', ', $r['labels']) . ' · ' : '') . "from {$r['profile']}" . ($r['profileName'] !== '' ? " ({$r['profileName']})" : '')
         . " · {$r['createdAt']}\n" . Headquarters::cut($r['description'], 1500) . "\n" . self::comments($r);
     }
     return self::ok(rtrim($text), ['reports' => $list]);
@@ -1947,12 +1955,13 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     }
     if ($id === '') {
       $q = strtolower(trim((string) ($args['q'] ?? '')));
-      $list = array_values(array_filter(Record::all(), fn($r) => $q === '' || str_contains(strtolower($r['title'] . ' ' . $r['summary']), $q)));
+      $key = ($label = trim((string) ($args['label'] ?? ''))) !== '' ? Label::key($label) : null;
+      $list = array_values(array_filter(Record::all(), fn($r) => ($q === '' || str_contains(strtolower($r['title'] . ' ' . $r['summary']), $q)) && ($key === null || ($key !== '' && in_array($key, $r['labels'], true)))));
       $text = count($list) . ' record(s)' . ($q !== '' ? " with \"$q\"" : '') . ". read_record id=RC-… for one.\n";
       foreach ($list as $r) {
-        $text .= "- {$r['id']} {$r['title']} · " . count($r['items']) . ' thread(s): ' . implode(', ', array_column($r['items'], 'id')) . " · updated {$r['updatedAt']}\n";
+        $text .= "- {$r['id']} {$r['title']} · " . ($r['labels'] ? 'labels: ' . implode(', ', $r['labels']) . ' · ' : '') . count($r['items']) . ' thread(s): ' . implode(', ', array_column($r['items'], 'id')) . " · updated {$r['updatedAt']}\n";
       }
-      return self::ok($text, ['records' => array_map(fn($r) => ['id' => $r['id'], 'title' => $r['title'], 'items' => array_column($r['items'], 'id'), 'updatedAt' => $r['updatedAt']], $list)]);
+      return self::ok($text, ['records' => array_map(fn($r) => ['id' => $r['id'], 'title' => $r['title'], 'labels' => $r['labels'], 'items' => array_column($r['items'], 'id'), 'updatedAt' => $r['updatedAt']], $list)]);
     }
     $r = Record::get($id);
     if (!$r) {
@@ -1984,7 +1993,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
       }
       return self::ok($text, ['record' => $r['id'], 'item' => $p]);
     }
-    $text = "# {$r['id']} {$r['title']}\nBy {$r['byName']} · {$r['createdAt']} · updated {$r['updatedAt']}\n\n" . ($r['summary'] !== '' ? $r['summary'] : '(no summary yet)')
+    $text = "# {$r['id']} {$r['title']}\nBy {$r['byName']} · {$r['createdAt']} · updated {$r['updatedAt']}" . ($r['labels'] ? ' · labels: ' . implode(', ', $r['labels']) : '') . "\n\n" . ($r['summary'] !== '' ? $r['summary'] : '(no summary yet)')
       . "\n\n## In it (" . count($r['items']) . "; read_record id={$r['id']} item=ID for one in full)\n";
     foreach ($r['items'] as $x) {
       $text .= "- {$x['id']} [" . strtoupper($x['state']) . "] {$x['title']} · by {$x['authorName']}" . ($x['relevance'] ? ' · relevance: ' . implode(', ', $x['relevance']) : '') . "\n";
@@ -2000,7 +2009,7 @@ HQ reminds you in its answers when a required step is not done yet." : '';
     if ($id === '' && trim((string) ($args['summary'] ?? '')) === '') {
       return self::fail('summary: the context of these threads compacted in Markdown (read them first: what it was about, what was decided and done, what is open, who did what).');
     }
-    [$r, $errors] = Record::write($id, $ids, (string) ($args['title'] ?? ''), (string) ($args['summary'] ?? ''), $me['hqId'], !empty($args['with_related']));
+    [$r, $errors] = Record::write($id, $ids, (string) ($args['title'] ?? ''), (string) ($args['summary'] ?? ''), $me['hqId'], !empty($args['with_related']), array_key_exists('labels', $args) ? (array) $args['labels'] : null);
     if ($errors) {
       return self::fail(implode(' ', $errors));
     }

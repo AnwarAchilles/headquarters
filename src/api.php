@@ -390,13 +390,16 @@ Exura::module('DELETE', 'api/workflow', function () {
 });
 
 /*
- * L A B E L S  —  master data (Dataset page): {name, color #rrggbb, description}, pinned on topics
+ * L A B E L S  —  master data (Dataset page): {name, color #rrggbb, description}, pinned on topics, cases, reports and records
  */
 Exura::module('GET', 'api/labels', function () {
+  // how many threads carry it: topics, cases, reports and records
   $used = [];
-  foreach (Topic::all() as $t) {
-    foreach ($t['labels'] as $id) {
-      $used[$id] = ($used[$id] ?? 0) + 1;
+  foreach ([Topic::all(), Cases::all(), Report::all(), Record::all()] as $list) {
+    foreach ($list as $t) {
+      foreach ($t['labels'] ?? [] as $id) {
+        $used[$id] = ($used[$id] ?? 0) + 1;
+      }
     }
   }
   return ['data' => array_map(fn($l) => $l + ['topics' => $used[$l['id']] ?? 0], Label::all())];
@@ -615,7 +618,7 @@ Exura::module('GET', 'api/record', function () {
 
 Exura::module('POST', 'api/record', function () {
   $in = (array) Exura::method();
-  [$r, $errors] = Record::write((string) ($in['id'] ?? ''), (array) ($in['ids'] ?? []), (string) ($in['title'] ?? ''), (string) ($in['summary'] ?? ''), Topic::OWNER, !empty($in['with_related']));
+  [$r, $errors] = Record::write((string) ($in['id'] ?? ''), (array) ($in['ids'] ?? []), (string) ($in['title'] ?? ''), (string) ($in['summary'] ?? ''), Topic::OWNER, !empty($in['with_related']), array_key_exists('labels', $in) ? (array) $in['labels'] : null);
   if ($errors) {
     hq_fail(implode(' ', $errors), 422);
   }

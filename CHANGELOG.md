@@ -5,6 +5,12 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Labels on every thread: topic, case, report, record
+- Reports: `Report::save` keeps `labels` (Label::pick: id, slug or name; an unknown one is refused). MCP `send_report {labels}` (a new report or its own draft), `read_reports {label}` filters and shows them. The dashboard's report form pins labels; the cards, the Kanban, the table and the detail show them; a label filter on Thread → Report.
+- Records: `record.json` gets `labels`. `Record::write(..., $labels)` (null = kept, [] = none; the log names the change), MCP `write_record {labels}`, `read_record {label}`, `api/record {labels}`. The record form pins labels; the table and the detail show them; a label filter on Thread → Record.
+- Dataset → Label: the count is "Used" (topics, cases, reports and records). The label picker and filter are shared (`Labels.picks / read / filter`).
+- Test: `php tests/t20-labels.php`.
+
 ### Desk: upload files
 - POST `api/desk/upload` (the owner): multipart `id`, `dir` (a box or `box/folder`), `files[]` + `paths[]` (each file's place under dir: a folder keeps its folders). Every file goes through Desk::write, so the desk's rules hold: static web files only, 512 KB a file, 10 MB / 500 files a desk, clean names (no `..`, no hidden). A new box counts against MAX_BOXES. It answers `written` and `failed` (with why); one bad file does not stop the others.
 - Desk modal: **Upload** in the head (one box open = into it; else a box by name, one of the desk's or a new one, as files or a whole folder), an upload button on each box head and folder row, and drag & drop of files or folders onto a box, a folder, or the list (one box open). Batches of 20 files / 6 MB (PHP's limits); hidden files (.DS_Store, .git) are left out; the refused files are listed after.

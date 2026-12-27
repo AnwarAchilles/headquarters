@@ -240,6 +240,10 @@ class Report
     if (array_key_exists('relevance', $in)) {
       [$in['relevance'], $lost] = Thread::check($in['relevance'], strtoupper(trim((string) ($in['profile'] ?? $old['profile'] ?? Topic::OWNER))), $id);
     }
+    $unknown = [];
+    if (array_key_exists('labels', $in)) {
+      [$in['labels'], $unknown] = Label::pick($in['labels']);
+    }
     $nobody = [];
     if (array_key_exists('mentions', $in)) {
       [$in['mentions'], $nobody] = Topic::people($in['mentions']);
@@ -248,8 +252,11 @@ class Report
       [$in['assignees'], $nobody2] = Topic::people($in['assignees']);
       $nobody = array_merge($nobody, $nobody2);
     }
-    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'relevance', 'mentions', 'assignees', 'subject', 'description', 'state']))));
+    $r = self::normalize(array_merge($old, array_intersect_key($in, array_flip(['profile', 'relevance', 'labels', 'mentions', 'assignees', 'subject', 'description', 'state']))));
     $errors = [];
+    if ($unknown) {
+      $errors[] = 'Not a label of HQ: ' . implode(', ', $unknown) . ' (Dataset → Label lists them).';
+    }
     if ($nobody) {
       $errors[] = 'Not a profile of HQ: ' . implode(', ', $nobody) . ' (mention by HQ id or full name).';
     }

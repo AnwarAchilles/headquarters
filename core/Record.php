@@ -59,6 +59,7 @@ class Record
     }
     return [
       'id' => $id, 'title' => (string) ($m['title'] ?? ''), 'summary' => (string) ($m['summary'] ?? ''),
+      'labels' => array_values(array_unique(array_filter(array_map(fn($x) => Label::key((string) $x), (array) ($m['labels'] ?? []))))),
       'by' => (string) ($m['by'] ?? Topic::OWNER), 'createdAt' => (string) ($m['createdAt'] ?? ''), 'updatedAt' => (string) ($m['updatedAt'] ?? ''),
       'items' => array_values(array_filter((array) ($m['items'] ?? []), fn($x) => is_array($x) && Thread::valid((string) ($x['id'] ?? '')))),
       'log' => array_values(array_filter((array) ($m['log'] ?? []), 'is_array')),
@@ -127,9 +128,10 @@ class Record
 
   /**
    * Make a record (or add to one: $rc), as $by (OWNER or an HQ id): the threads $ids leave their stores and go in.
-   * $related = their related threads go in too (one step). Returns [the record, errors]; nothing moves on an error.
+   * $related = their related threads go in too (one step). $labels = its labels (null = keep them; [] = none).
+   * Returns [the record, errors]; nothing moves on an error.
    */
-  public static function write(string $rc, array $ids, string $title, string $summary, string $by, bool $related = false): array
+  public static function write(string $rc, array $ids, string $title, string $summary, string $by, bool $related = false, ?array $labels = null): array
   {
     $by = strtoupper(trim($by)) ?: Topic::OWNER;
     $rc = strtoupper(trim($rc));
@@ -170,11 +172,17 @@ class Record
     if (!$old && $title === '') {
       $errors[] = 'title: what this record is about.';
     }
+    if ($labels !== null) {
+      [$labels, $unknown] = Label::pick($labels);
+      if ($unknown) {
+        $errors[] = 'Not a label of HQ: ' . implode(', ', $unknown) . ' (Dataset → Label lists them).';
+      }
+    }
     if ($errors) {
       return [null, array_values(array_unique($errors))];
     }
     $now = date('c');
-    $r = $old ?: ['id' => self::newId(), 'title' => '', 'summary' => '', 'by' => $by, 'createdAt' => $now, 'updatedAt' => $now, 'items' => [], 'log' => []];
+    $r = $old ?: ['id' => self::newId(), 'title' => '', 'summary' => '', 'labels' => [], 'by' => $by, 'createdAt' => $now, 'updatedAt' => $now, 'items' => [], 'log' => []];
     $changed = [];
     if ($title !== '' && $title !== $r['title']) {
       $r['title'] = $title;
@@ -183,6 +191,10 @@ class Record
     if ($summary !== '' && $summary !== $r['summary']) {
       $r['summary'] = $summary;
       $changed[] = 'summary';
+    }
+    if ($labels !== null && $labels !== ($r['labels'] ?? [])) {
+      $r['labels'] = $labels;
+      $changed[] = 'labels';
     }
     $dir = self::dir() . "/{$r['id']}";
     if (!is_dir($dir)) {

@@ -208,6 +208,7 @@
         <button type="button" data-state="all">All</button>
       </div>
       <select class="hq-input hq-input-sm" id="report-profile"><option value="">Every profile</option></select>
+      <select class="hq-input hq-input-sm" id="report-label"><option value="">Every label</option></select>
       <select class="hq-input hq-input-sm" id="report-kind"><option value="">All reports</option><option value="case">On a case</option><option value="none">On no case</option></select>
       <input type="search" class="hq-input hq-input-sm" id="report-search" placeholder="Search subject, description…">
       <small class="hq-muted hq-push" id="report-count"></small>
@@ -218,6 +219,7 @@
 
     <div id="thread-record" hidden>
       <div class="hq-tools">
+        <select class="hq-input hq-input-sm" id="record-label"><option value="">Every label</option></select>
         <input type="search" class="hq-input hq-input-sm" id="record-search" placeholder="Search title, summary, an id…">
         <small class="hq-muted" id="record-count"></small>
         <div class="hq-row hq-push">
@@ -783,6 +785,7 @@
           <textarea class="hq-input hq-mono-sm" name="description" rows="10" maxlength="10000" placeholder="## What I did&#10;- …&#10;&#10;## Found&#10;- …"></textarea>
           <div class="hq-md hq-md-preview" id="report-md-preview" hidden></div>
         </div>
+        <div class="hq-field"><span>Labels <small class="hq-muted">click to pin (<a href="/dataset?tab=label">Dataset → Label</a>)</small></span><div class="hq-tags" id="report-labels"></div></div>
         <div class="hq-field"><span>Mentions <small class="hq-muted">(the agents called in: they are asked to read it)</small></span><div class="hq-checks" id="report-mentions"></div></div>
         <div class="hq-field"><span>Assignees <small class="hq-muted">(optional: who owns the work)</small></span><div class="hq-checks" id="report-assignees"></div></div>
         <div class="hq-field"><span>Relevance <small class="hq-muted">optional: the topics, cases and reports it relates to (the link reads both ways)</small></span><div class="hq-rel-box" id="report-relevance"></div></div>
@@ -1047,6 +1050,7 @@
       <div class="hq-grid hq-grid-1">
         <label class="hq-field"><span>Title</span><input class="hq-input" name="title" maxlength="200" placeholder="What these threads were about"></label>
         <label class="hq-field"><span>Summary <small class="hq-muted">(Markdown: the context compacted; usually an agent writes it with write_record)</small></span><textarea class="hq-input" name="summary" rows="8"></textarea></label>
+        <div class="hq-field"><span>Labels <small class="hq-muted">click to pin (<a href="/dataset?tab=label">Dataset → Label</a>)</small></span><div class="hq-tags" id="record-labels"></div></div>
         <div class="hq-field"><span>Threads to put in <small class="hq-muted">(they leave their tabs)</small></span><div class="hq-rel-box" id="record-pick"></div></div>
         <label class="hq-check"><input type="checkbox" name="with_related"> Their related threads go in too</label>
       </div>

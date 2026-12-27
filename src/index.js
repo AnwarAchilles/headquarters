@@ -1263,22 +1263,24 @@ const Rel = {
 const Records = {
   list: [],
   q: '',
+  label: '',
   reading: null,
   item_: null,
 
   async load() {
-    try { this.list = await UI.api('records'); } catch (err) { this.list = []; UI.toast(err.message, 'error'); }
+    try { [this.list] = await Promise.all([UI.api('records'), Labels.list.length ? null : Labels.load()]); } catch (err) { this.list = []; UI.toast(err.message, 'error'); }
+    Labels.filter('record-label', this);
     this.paint();
   },
 
   paint() {
     document.getElementById('n-record').textContent = this.list.length;
     const q = this.q.toLowerCase();
-    const rows = this.list.filter((r) => !q || `${r.id} ${r.title} ${r.summary} ${r.items.map((x) => x.id + ' ' + x.title).join(' ')}`.toLowerCase().includes(q));
+    const rows = this.list.filter((r) => (!this.label || (r.labels || []).includes(this.label)) && (!q || `${r.id} ${r.title} ${r.summary} ${r.items.map((x) => x.id + ' ' + x.title).join(' ')}`.toLowerCase().includes(q)));
     document.getElementById('record-count').textContent = `${rows.length} record(s)`;
     document.getElementById('records').innerHTML = rows.length ? `<div class="hq-card hq-table-card"><table class="hq-table"><thead><tr><th>Record</th><th>Threads</th><th>By</th><th>Updated</th></tr></thead><tbody>${rows.map((r) => `
       <tr data-record="${UI.esc(r.id)}" class="hq-click">
-        <td><b>${UI.esc(r.title)}</b><br><code>${UI.esc(r.id)}</code> <small class="hq-muted">${UI.esc(r.summary.replace(/[#*`>\-]/g, '').slice(0, 140))}</small></td>
+        <td><b>${UI.esc(r.title)}</b><br><code>${UI.esc(r.id)}</code> ${Labels.pills(r.labels || [])} <small class="hq-muted">${UI.esc(r.summary.replace(/[#*`>\-]/g, '').slice(0, 140))}</small></td>
         <td>${r.items.map((x) => Rel.chip({ ...x, record: '' })).join(' ')}</td>
         <td>${UI.esc(r.byName || r.by)}</td>
         <td><small class="hq-muted">${UI.when(r.updatedAt)}</small></td>
@@ -1291,7 +1293,8 @@ const Records = {
     try { r = await UI.api('record?id=' + encodeURIComponent(id)); } catch (err) { return UI.toast(err.message, 'error'); }
     this.reading = r;
     document.getElementById('record-view-title').textContent = r.title;
-    document.getElementById('record-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code> · by ${UI.esc(r.byName || r.by)} · ${UI.when(r.createdAt)}${r.updatedAt !== r.createdAt ? ' · updated ' + UI.when(r.updatedAt) : ''}`;
+    if (!Labels.list.length) await Labels.load();
+    document.getElementById('record-view-meta').innerHTML = `${Labels.pills(r.labels || [])} <code>${UI.esc(r.id)}</code> · by ${UI.esc(r.byName || r.by)} · ${UI.when(r.createdAt)}${r.updatedAt !== r.createdAt ? ' · updated ' + UI.when(r.updatedAt) : ''}`;
     const body = document.getElementById('record-view-body');
     if (r.summary) Markdown.render(body, r.summary); else body.innerHTML = '<span class="hq-muted">No summary yet: an agent writes it (write_record), or Edit.</span>';
     document.getElementById('record-items-head').textContent = `In it (${r.items.length})`;
@@ -1340,6 +1343,8 @@ const Records = {
     f.elements.id.value = r ? r.id : '';
     f.elements.title.value = r ? r.title : '';
     f.elements.summary.value = r ? r.summary : '';
+    if (!Labels.list.length) await Labels.load();
+    Labels.picks('record-labels', r ? r.labels || [] : []);
     document.getElementById('record-form-title').textContent = r ? `Edit ${r.id}` : 'New Record';
     document.getElementById('record-error').hidden = true;
     await Rel.pick('record-pick', [], '', true);
@@ -1355,7 +1360,7 @@ const Records = {
     error.hidden = true;
     UI.busy(button, true);
     try {
-      const r = await UI.api('record', { id: f.id.value, title: f.title.value, summary: f.summary.value, ids: Rel.read('record-pick'), with_related: f.with_related.checked });
+      const r = await UI.api('record', { id: f.id.value, title: f.title.value, summary: f.summary.value, labels: Labels.read('record-labels'), ids: Rel.read('record-pick'), with_related: f.with_related.checked });
       UI.close('modal-record-form');
       UI.toast(`Record ${r.id} saved`);
       await Promise.all([this.load(), Topics.load(), Cases.load(), Reports.load()].map((x) => Promise.resolve(x).catch(() => {})));
@@ -1371,6 +1376,8 @@ const Records = {
     document.getElementById('record-search').addEventListener('input', (e) => { this.q = e.target.value.trim(); this.paint(); });
     document.getElementById('record-new').addEventListener('click', () => this.edit(null));
     document.getElementById('record-form').addEventListener('submit', (e) => this.save(e));
+    document.getElementById('record-labels').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (b) b.classList.toggle('on'); });
+    document.getElementById('record-label').addEventListener('change', (e) => { this.label = e.target.value; this.paint(); });
     document.getElementById('record-edit').addEventListener('click', () => this.edit(this.reading));
     document.getElementById('record-restore-all').addEventListener('click', () => this.restore(this.reading.id, []));
     document.getElementById('record-item-restore').addEventListener('click', () => this.restore(this.item_.record, [this.item_.id]));
@@ -2007,6 +2014,7 @@ const Reports = {
   layout: 'card', // card | table (UI.views; not "view": that is the detail)
   profiles: null,
   profile: '',
+  label: '',
   q: '',
 
   // the profiles, for the selects (loaded once per page)
@@ -2022,7 +2030,8 @@ const Reports = {
 
   async load() {
     try {
-      this.list = await UI.api('reports');
+      [this.list] = await Promise.all([UI.api('reports'), Labels.list.length ? null : Labels.load()]);
+      Labels.filter('report-label', this);
       this.paint();
       const want = decodeURIComponent((location.hash.match(/^#report-(.+)$/) || [])[1] || '');
       const r = want && this.list.find((x) => x.id === want);
@@ -2034,7 +2043,7 @@ const Reports = {
 
   paint() {
     const q = this.q.toLowerCase();
-    const base = this.list.filter((r) => (!this.profile || r.profile === this.profile) && (!this.kind || (this.kind === 'case') === !!r.case) && (!q || [r.id, r.subject, r.description, r.profileName, r.profile, r.topic, r.case].join(' ').toLowerCase().includes(q)));
+    const base = this.list.filter((r) => (!this.profile || r.profile === this.profile) && (!this.label || (r.labels || []).includes(this.label)) && (!this.kind || (this.kind === 'case') === !!r.case) && (!q || [r.id, r.subject, r.description, r.profileName, r.profile, r.topic, r.case].join(' ').toLowerCase().includes(q)));
     ['draft', 'open', 'done'].forEach((s) => { document.getElementById('n-report-' + s).textContent = base.filter((r) => r.state === s).length; });
     const rows = base.filter((r) => this.state === 'all' || r.state === this.state);
     document.getElementById('report-count').textContent = `${rows.length} of ${this.list.length}`;
@@ -2047,7 +2056,7 @@ const Reports = {
         ? `<a href="#" class="hq-chip info hq-topic-link" data-case="${UI.esc(r.case)}" title="A report on this case"><i class="bx bx-briefcase"></i> ${UI.esc(r.case)}</a>`
         : r.topic ? `<a href="#" class="hq-chip info hq-topic-link" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-bubble-dots"></i> ${UI.esc(r.topic)}</a>` : '';
       document.getElementById('reports').innerHTML = Kanban.board([['draft', 'Draft', 'warn'], ['open', 'Open', 'info'], ['done', 'Done', 'ok']], base, (r) => Kanban.card(r, {
-        title: r.subject, by: r.profile, name: r.profileName, photo: r.photo, extra: on(r),
+        title: r.subject, by: r.profile, name: r.profileName, photo: r.photo, extra: on(r), tags: Labels.pills(r.labels || []),
         count: (r.comments || []).length ? `<small title="Comments"><i class="bx bx-message"></i> ${r.comments.length}</small>` : '',
       }), 'No reports');
       return;
@@ -2071,6 +2080,7 @@ const Reports = {
               <div class="hq-rcard-meta"><div class="hq-rcard-id"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.state !== 'open' ? Topics.chip(r.state) : ''}</div></div>
             </div>
             <b class="hq-rcard-subject">${UI.esc(r.subject)}</b>
+            ${(r.labels || []).length ? `<div class="hq-tags">${Labels.pills(r.labels)}</div>` : ''}
             <small class="hq-muted hq-rcard-when">${UI.when(r.createdAt)}</small>
             <p class="hq-pcard-cap hq-rcard-text">${UI.esc(r.description.replace(/[#>*_`|~-]+/g, ' ').replace(/\s+/g, ' ').trim())}</p>
             <div flex="a:middle j:between" class="hq-pcard-foot"><div>${r.case ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-case="${UI.esc(r.case)}" title="A report on this case (topic ${UI.esc(r.topic)})"><i class="bx bx-briefcase"></i> ${UI.esc(r.case)}</a>` : r.topic ? `<a href="#" class="hq-chip info hq-topic-link hq-rcard-topic" data-topic="${UI.esc(r.topic)}" title="A report on this topic"><i class="bx bx-message-bubble-dots"></i> ${UI.esc(r.topic)}</a>` : ''}${(r.mentionNames || []).length ? ' ' + Cases.mentions(r) : ''}${(r.comments || []).length ? ` <span class="hq-rcard-comments" title="Comments"><i class="bx bx-message"></i> ${r.comments.length}</span>` : ''}</div><div class="hq-actions">${buttons(r)}</div></div>
@@ -2081,7 +2091,7 @@ const Reports = {
     document.getElementById('reports').innerHTML = UI.boxed(rows.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Profile</th><th>Subject</th><th>Sent</th><th></th></tr></thead><tbody>${rows.map((r) => `
       <tr data-id="${UI.esc(r.id)}">
         <td><div class="hq-who">${Profiles.avatar(r)}<div><a href="#" data-card="${UI.esc(r.profile)}"><b>${UI.esc(r.profileName || 'Unknown profile')}</b></a><small><code>${UI.esc(r.profile)}</code></small></div></div></td>
-        <td><a href="#" data-act="read"><b>${UI.esc(r.subject)}</b></a><small class="hq-clip"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code>${r.case ? ` · on <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''} · ${UI.esc(r.description)}</small></td>
+        <td><a href="#" data-act="read"><b>${UI.esc(r.subject)}</b></a><small class="hq-clip"><code data-copy="${UI.esc(r.id)}" title="Copy the id">${UI.esc(r.id)}</code> ${Labels.pills(r.labels || [])}${r.case ? ` · on <a href="#" data-case="${UI.esc(r.case)}">${UI.esc(r.case)}</a>` : ''}${r.topic ? ` · topic <a href="#" data-topic="${UI.esc(r.topic)}">${UI.esc(r.topic)}</a>` : ''} · ${UI.esc(r.description)}</small></td>
         <td>${UI.when(r.createdAt)}${r.state !== 'open' ? ' ' + Topics.chip(r.state) : ''}</td>
         <td class="hq-actions">
           ${close(r)}
@@ -2098,6 +2108,8 @@ const Reports = {
     const f = form.elements;
     if (!Profiles.list.length) Profiles.list = await UI.api('profiles').catch(() => []);
     Assign.pick('report-assignees', r ? r.assignees || [] : [], false);
+    if (!Labels.list.length) await Labels.load();
+    Labels.picks('report-labels', r ? r.labels || [] : []);
     document.getElementById('report-mentions').innerHTML = Profiles.list.map((p) => `<button type="button" class="hq-member-pick${r && (r.mentions || []).includes(p.hqId) ? ' on' : ''}" data-hq="${UI.esc(p.hqId)}">${Profiles.avatar(p)}<span><b>${UI.esc(p.name)}</b><small>${UI.esc(p.hqId)}</small></span></button>`).join('') || '<small class="hq-muted">No profiles yet.</small>';
     f.id.value = r ? r.id : '';
     document.getElementById('report-form-from').innerHTML = r && r.profile !== 'OWNER' ? `${UI.esc(r.profileName || r.profile)} <code>${UI.esc(r.profile)}</code> (you edit an agent's report; it stays theirs)` : 'HQ (you). Agents send their own with <code>send_report</code>.';
@@ -2129,7 +2141,7 @@ const Reports = {
   view(r) {
     this.reading = r;
     document.getElementById('report-view-title').textContent = r.subject;
-    document.getElementById('report-view-meta').innerHTML = `<code>${UI.esc(r.id)}</code> ${Rel.chips(r)}${(r.mentionNames || []).length ? ' · ' + Cases.mentions(r) : ''}${(r.assigneeNames || []).length ? ' · ' + Assign.chips(r) : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
+    document.getElementById('report-view-meta').innerHTML = `${Labels.pills(r.labels || [])} <code>${UI.esc(r.id)}</code> ${Rel.chips(r)}${(r.mentionNames || []).length ? ' · ' + Cases.mentions(r) : ''}${(r.assigneeNames || []).length ? ' · ' + Assign.chips(r) : ''} · sent ${UI.when(r.createdAt)}${r.updatedAt && r.updatedAt !== r.createdAt ? ' · edited ' + UI.when(r.updatedAt) : ''}`;
     const body = document.getElementById('report-view-body');
     body.dataset.raw = '';
     Markdown.render(body, r.description);
@@ -2202,7 +2214,7 @@ const Reports = {
     UI.busy(button, true);
     try {
       const mentions = [...document.querySelectorAll('#report-mentions .hq-member-pick.on')].map((b) => b.dataset.hq);
-      const r = await UI.api('report', { id: f.id.value, relevance: Rel.read('report-relevance'), mentions, assignees: Assign.read('report-assignees'), subject: f.subject.value, description: f.description.value, ...(f.id.value ? {} : { state: f.state.value }) });
+      const r = await UI.api('report', { id: f.id.value, relevance: Rel.read('report-relevance'), labels: Labels.read('report-labels'), mentions, assignees: Assign.read('report-assignees'), subject: f.subject.value, description: f.description.value, ...(f.id.value ? {} : { state: f.state.value }) });
       UI.close('modal-report');
       UI.toast(`Report ${r.id} saved`);
       await this.load();
@@ -2252,6 +2264,8 @@ const Reports = {
     });
     document.getElementById('report-form').addEventListener('submit', (e) => this.save(e));
     document.getElementById('report-mentions').addEventListener('click', (e) => { const b = e.target.closest('[data-hq]'); if (b) b.classList.toggle('on'); });
+    document.getElementById('report-labels').addEventListener('click', (e) => { const b = e.target.closest('[data-label]'); if (b) b.classList.toggle('on'); });
+    document.getElementById('report-label').addEventListener('change', (e) => { this.label = e.target.value; this.paint(); });
     document.getElementById('report-search').addEventListener('input', (e) => { this.q = e.target.value; this.paint(); });
     UI.views('report-view', 'hq-report-view', this, 'kanban');
     Kanban.bind(document.getElementById('reports'), (id, state) => Kanban.move('report', this.list, id, state, () => this.load()));
@@ -3572,7 +3586,7 @@ const Platforms = {
 
 
 /* ============================================================
- * LABELS — master data (Dataset page): {name, color, description}, pinned on topics (GET api/labels, POST/DELETE api/label).
+ * LABELS — master data (Dataset page): {name, color, description}, pinned on topics, cases, reports and records (GET api/labels, POST/DELETE api/label).
  * A label shows as a pill: its color as the text, the same color faint behind it (CSS --c).
  * ============================================================ */
 
@@ -3595,10 +3609,28 @@ const Labels = {
     return (ids || []).map((id) => this.pill(id)).join('');
   },
 
+  // a form's labels (topic, case, report, record): every label as a pill, the pinned ones lit; a click pins or unpins
+  picks(box, on) {
+    document.getElementById(box).innerHTML = this.list.length ? this.list.map((l) => `<button type="button" class="hq-label-pick${on.includes(l.id) ? ' on' : ''}" data-label="${UI.esc(l.id)}">${this.pill(l.id)}</button>`).join('')
+      : '<small class="hq-muted">No labels yet: add them in Dataset → Label.</small>';
+  },
+
+  read(box) {
+    return [...document.querySelectorAll(`#${box} .hq-label-pick.on`)].map((b) => b.dataset.label);
+  },
+
+  // a list's label filter (a select): every label; owner.label keeps the choice while it still exists
+  filter(id, owner) {
+    const sel = document.getElementById(id);
+    sel.innerHTML = '<option value="">Every label</option>' + this.list.map((l) => `<option value="${UI.esc(l.id)}">${UI.esc(l.name)}</option>`).join('');
+    sel.value = this.list.some((l) => l.id === owner.label) ? owner.label : '';
+    owner.label = sel.value;
+  },
+
   paint() {
     const box = document.getElementById('labels');
     if (!box) return;
-    box.innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Label</th><th>Description</th><th>Topics</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((l) => `
+    box.innerHTML = this.list.length ? `<div class="hq-table-scroll"><table class="hq-table"><thead><tr><th>Label</th><th>Description</th><th title="Topics, cases, reports and records that carry it">Used</th><th>Updated</th><th></th></tr></thead><tbody>${this.list.map((l) => `
       <tr data-id="${UI.esc(l.id)}">
         <td>${this.pill(l.id)}<small><code>${UI.esc(l.id)}</code></small></td>
         <td>${l.description ? UI.esc(l.description) : '<span class="hq-muted">–</span>'}</td>
@@ -3664,7 +3696,7 @@ const Labels = {
       const l = this.list.find((x) => x.id === b.closest('tr').dataset.id);
       if (!l) return;
       if (b.dataset.act === 'edit') return this.edit(l);
-      if (!await UI.confirm('Delete the label?', `<b>${UI.esc(l.name)}</b> is removed from the list (${l.topics} topic(s) keep its id until they are edited).`, 'Delete')) return;
+      if (!await UI.confirm('Delete the label?', `<b>${UI.esc(l.name)}</b> is removed from the list (${l.topics} topic(s), case(s), report(s) and record(s) keep its id until they are edited).`, 'Delete')) return;
       try { await UI.api('label?id=' + encodeURIComponent(l.id), undefined, 'DELETE'); UI.toast(`${l.name} deleted`); await this.load(); } catch (err) { UI.toast(err.message, 'error'); }
     });
   },
