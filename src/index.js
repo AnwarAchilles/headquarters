@@ -4830,6 +4830,7 @@ const Hive = {
     lobby: ['Lobby', 'bx-door-open'], office: ['Office', 'bx-briefcase'], workshop: ['Workshop', 'bx-hammer'],
     hall: ['Hall', 'bx-group'], archive: ['Archive', 'bx-archive'], control: ['Control', 'bx-shield-quarter'],
   },
+  FIXTURES: { bulletin: 'lobby' }, // Juniper Lane's fixtures (dist/assets/hive/fixtures): they stand on a room's floor and play when used
   REPLAY: 10,  // on open (and on Replay) only the last 10 events play again; the older ones of the window only count in Log gaps
   IDLE: 180,   // seconds with nothing done: asleep where it stands (online) or out of the building (not online)
   POLL: 4000,
@@ -4858,7 +4859,8 @@ const Hive = {
       this.ready = true;
       this.reset();
       document.getElementById('hive-rooms').innerHTML = Object.entries(this.ROOMS).map(([id, [name, icon]]) =>
-        `<div class="hq-hive-room" data-room="${id}"><span class="hq-hive-door" title="Door"></span><span class="hq-hive-room-name"><i class="bx ${icon}"></i> ${name}</span><i class="bx ${icon} hq-hive-room-art"></i></div>`).join('');
+        `<div class="hq-hive-room" data-room="${id}"><span class="hq-hive-door" title="Door"></span><span class="hq-hive-room-name"><i class="bx ${icon}"></i> ${name}</span><i class="bx ${icon} hq-hive-room-art"></i>${Object.entries(this.FIXTURES).filter(([, r]) => r === id).map(([f]) => `<div class="hq-hive-fixture" data-fixture="${f}"></div>`).join('')}</div>`).join('');
+      this.fixtures();
       document.getElementById('hive-replay').addEventListener('click', () => this.replay());
       const menu = document.getElementById('hive-menu');
       const open = (on) => { document.documentElement.classList.toggle('hq-hive-open', on); menu.setAttribute('aria-expanded', on ? 'true' : 'false'); };
@@ -4907,6 +4909,7 @@ const Hive = {
       if (first) {
         this.from = d.since;
         this.clock = d.since;
+        Object.entries(d.fixtures || {}).forEach(([f, state]) => this.board(f, state));
         d.agents.forEach((a) => { if (a.active && a.status === 'online') this.place(a, 'lobby'); }); // only who is online now is in the building (idle = a session kept, but quiet: not in it); its room comes with its next call
       }
       d.agents.forEach((a) => { this.people[a.id] = a; if (this.agents[a.id]) this.agents[a.id].status = a.status; });
@@ -5027,7 +5030,8 @@ const Hive = {
       const r = this.rect(room);
       if (!r) return;
       const x0 = r.left + 8 + this.DOOR + 10;
-      const room_ = r.width - (x0 - r.left) - 8;
+      const fix = document.querySelector(`.hq-hive-room[data-room="${room}"] .hq-hive-fixture`);
+      const room_ = r.width - (x0 - r.left) - 8 - (fix ? fix.offsetWidth + 18 : 0); // nobody stands in front of a fixture
       const n = list.length;
       const s = Math.max(0.7, Math.min(1, room_ / (n * (this.SIZE + 10)))); // shrink only when even close spacing does not fit
       const size = this.SIZE * s;
@@ -5112,6 +5116,56 @@ const Hive = {
     a.hush = setTimeout(() => a.el.classList.remove('saying'), this.live ? 3200 : 1400);
   },
 
+  // the fixtures' SVGs, inline (their animations live in their own <style>): fetched once
+  async fixtures() {
+    for (const el of document.querySelectorAll('.hq-hive-fixture')) {
+      try {
+        const r = await fetch('/assets/hive/fixtures/' + el.dataset.fixture + '.svg');
+        if (r.ok) el.innerHTML = await r.text();
+        if (el.dataset.state) el.querySelector('svg')?.setAttribute('data-state', el.dataset.note === '0' ? 'empty' : 'idle');
+      } catch (e) { /* no fixture: the scene goes on without it */ }
+    }
+    this.layout(false);
+  },
+
+  // set a fixture's state. A board has a note or not (el.dataset.note); a state played again restarts
+  // (idle or empty, a reflow, then the state). Read on an empty board and remove with no note play nothing.
+  board(name, state) {
+    const el = document.querySelector(`.hq-hive-fixture[data-fixture="${name}"]`);
+    if (!el) return;
+    const had = el.dataset.note !== '0';
+    let from = '';
+    if (state === 'idle' || state === 'empty') el.dataset.note = state === 'idle' ? '1' : '0';
+    else if (state === 'write') { from = 'empty'; el.dataset.note = '1'; }
+    else if (state === 'read') { if (!had) state = 'empty'; else from = 'idle'; }
+    else if (state === 'remove') { if (!had) state = 'empty'; else { from = 'idle'; el.dataset.note = '0'; } }
+    el.dataset.state = state;
+    const svg = el.querySelector('svg');
+    if (!svg) return;
+    if (from) { svg.dataset.state = from; void svg.getBoundingClientRect(); }
+    svg.dataset.state = state;
+  },
+
+  // a box uses a fixture: it hops, the fixture plays once (3 s) where it stands
+  use(a, name, state) {
+    const el = document.querySelector(`.hq-hive-fixture[data-fixture="${name}"]`);
+    if (!el) return;
+    clearTimeout(el.wait);
+    el.wait = setTimeout(() => {
+      const svg = el.querySelector('svg');
+      if (svg) { // the note flies in from the box: --from-x in the SVG's units, from its note (x 74)
+        const st = document.getElementById('hive-stage').getBoundingClientRect();
+        const f = el.getBoundingClientRect();
+        const k = f.width / 96;
+        svg.style.setProperty('--from-x', Math.round((a.x + this.SIZE * a.s / 2 - (f.left - st.left + 74 * k)) / k) + 'px');
+      }
+      a.el.classList.remove('hop');
+      void a.el.offsetWidth;
+      a.el.classList.add('hop');
+      this.board(name, state);
+    }, this.live ? 900 : 300); // after its walk there
+  },
+
   // Juniper Lane's prop for the action (dist/assets/hive/props), beside the box while it works; never mirrored with it
   prop(a, name) {
     const img = a.el.querySelector('.hq-hive-prop');
@@ -5136,6 +5190,7 @@ const Hive = {
   text(e) {
     if (e.src === 'log') return e.tool;
     if (e.type === 'message') return 'message';
+    if (e.fixture && e.fixture[0] === 'bulletin') return e.fixture[1] === 'remove' ? 'cleared the bulletin' : 'wrote the bulletin';
     return `${e.action} ${e.type}${e.target && e.target !== e.by ? ' ' + e.target : ''}`;
   },
 
@@ -5152,6 +5207,7 @@ const Hive = {
     }
     this.say(a, text, !!e.gap);
     this.prop(a, e.prop || '');
+    if (e.fixture) this.use(a, e.fixture[0], e.fixture[1]);
     this.title(a, text);
     this.feed.unshift({ at: e.at, by: a, text, room: a.room, gap: e.gap, title: e.title || '' });
     this.feed.length = Math.min(this.feed.length, 16);

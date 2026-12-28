@@ -19,7 +19,7 @@ class Hive
 {
   /** Room id => [name, the MCP tools that put a box there ("*" = any run of letters)]. Order = the building, left to right, top floor first. */
   public const ROOMS = [
-    'lobby' => ['Lobby', ['list_roles', 'register', 'login', 'read_bulletin', 'get_profile', 'update_profile', 'read_squad', 'read_docs', 'issue_passport', 'photo_*']],
+    'lobby' => ['Lobby', ['list_roles', 'register', 'login', 'read_bulletin', 'write_bulletin', 'get_profile', 'update_profile', 'read_squad', 'read_docs', 'issue_passport', 'photo_*']],
     'office' => ['Office', ['*_topic', '*_case', '*_report', 'set_*_state', 'read_reports', 'read_github', 'collect_github', 'move_thread']],
     'workshop' => ['Workshop', ['desk_*']],
     'hall' => ['Hall', ['*_main_frame']],
@@ -40,7 +40,7 @@ class Hive
     'record' => 'archive',
     'profile' => 'lobby', 'passport' => 'lobby',
     'role' => 'control', 'platform' => 'control', 'label' => 'control', 'access' => 'control', 'workflow' => 'control', 'squad' => 'control',
-    'client' => 'control', 'repo' => 'control', 'bulletin' => 'control', 'push' => 'control', 'backup' => 'control', 'console' => 'control',
+    'client' => 'control', 'repo' => 'control', 'bulletin' => 'lobby', 'push' => 'control', 'backup' => 'control', 'console' => 'control',
   ];
 
   /** The tools whose target an Activity line names (a write): a call of one with no Activity line next to it = its target is unknown. */
@@ -67,7 +67,7 @@ class Hive
    * The first pattern that fits wins, so the specific ones come first. Mail has its envelope instead.
    */
   public const PROPS = [
-    ['read_bulletin', 'bulletin'], ['write_bulletin', 'bulletin'], ['read_docs', 'book'], ['issue_passport', 'passport'], ['read_squad', 'squad'],
+    ['read_docs', 'book'], ['issue_passport', 'passport'], ['read_squad', 'squad'],
     ['comment_*', 'comment'], ['set_*_state', 'stamp'], ['move_thread', 'move'], ['read_github', 'github'], ['collect_github', 'github'],
     ['desk_write', 'pencil'], ['desk_snapshot', 'camera'], ['desk_delete', 'bin'], ['desk_*', 'desk'],
     ['say_main_frame', 'mic'], ['wait_main_frame', 'hourglass'], ['hold_main_frame', 'hourglass'], ['*_main_frame', 'table'],
@@ -78,7 +78,26 @@ class Hive
     ['read_dataset', 'gear'], ['read_access', 'gear'], ['read_setup', 'gear'], ['edit_profile', 'gear'], ['upload_photo', 'gear'], ['write_*', 'gear'],
   ];
 
-  /** The prop of a tool ('' = none: mail, or a tool not in PROPS). */
+  /**
+   * Fixtures (Juniper Lane, dist/assets/hive/fixtures/<name>.svg): they stand on a room's floor and play when used.
+   * fixture => [room, tool => state]. A write plays from its Activity line (write, or remove when it emptied the board).
+   */
+  public const FIXTURES = [
+    'bulletin' => ['lobby', ['read_bulletin' => 'read', 'write_bulletin' => '']], // '' = it plays from the Activity line
+  ];
+
+  /** The fixture a tool uses: [fixture, state] ([] = none). */
+  public static function fixture(string $tool): array
+  {
+    foreach (self::FIXTURES as $name => [, $tools]) {
+      if (isset($tools[$tool])) {
+        return $tools[$tool] === '' ? [] : [$name, $tools[$tool]];
+      }
+    }
+    return [];
+  }
+
+  /** The prop of a tool ('' = none: mail, a fixture's tool, or a tool not in PROPS). */
   public static function prop(string $tool): string
   {
     foreach (self::PROPS as [$t, $prop]) {
@@ -154,6 +173,17 @@ class Hive
     $missed = [];
     $events = [];
 
+    // a bulletin line keeps only the text before; the text after is the next newer line's before (the newest: the page now)
+    $after = Bulletin::get()['text'];
+    $board = []; // Activity key => write | remove
+    $boardNow = $after !== '';
+    foreach ($work as $a) {
+      if (($a['type'] ?? '') === 'bulletin' && ($a['action'] ?? '') === 'changed') {
+        $board[($a['at'] ?? '') . '|' . ($a['by'] ?? '')] = $after === '' ? 'remove' : 'write';
+        $after = (string) (((array) ($a['before'] ?? []))['text'] ?? '');
+      }
+    }
+
     // Activity first: the calls look for their work in it
     $done = []; // HQ id => [unix times of its Activity lines]
     foreach ($work as $a) {
@@ -182,6 +212,9 @@ class Hive
       $events[] = ['key' => $key, 'at' => $at, 'src' => 'activity', 'by' => $by, 'room' => $room,
         'action' => (string) ($a['action'] ?? ''), 'type' => $type, 'target' => $target, 'to' => $to, 'via' => (string) ($a['via'] ?? ''),
         'title' => $type === 'message' ? '' : Headquarters::cut((string) ($a['title'] ?? ''), 80), 'ok' => true, 'gap' => '']; // a message's title is only "A → B"
+      if ($type === 'bulletin' && isset($board[($a['at'] ?? '') . '|' . $by])) {
+        $events[array_key_last($events)]['fixture'] = ['bulletin', $board[($a['at'] ?? '') . '|' . $by]];
+      }
     }
 
     foreach ($log as $l) {
@@ -215,7 +248,7 @@ class Hive
       } elseif (preg_match(self::TARGETED, $tool) && !array_filter($done[$by] ?? [], fn($t) => abs($t - $at) <= self::PAIR)) {
         $gap = 'no_target';
       }
-      $events[] = ['key' => $key, 'at' => $at, 'src' => 'log', 'by' => $by, 'room' => $room, 'tool' => $tool, 'prop' => self::prop($tool), 'ok' => $ok, 'gap' => $gap];
+      $events[] = ['key' => $key, 'at' => $at, 'src' => 'log', 'by' => $by, 'room' => $room, 'tool' => $tool, 'prop' => self::prop($tool), 'fixture' => self::fixture($tool) ?: null, 'ok' => $ok, 'gap' => $gap];
     }
 
     // oldest first; at the same second, the call before its work
@@ -237,6 +270,7 @@ class Hive
       'agents' => $agents,
       'rooms' => array_map(fn($r) => $r[0], self::ROOMS),
       'missed' => $missed,
+      'fixtures' => ['bulletin' => $boardNow ? 'idle' : 'empty'], // each fixture's state now
       'gaps' => self::GAPS,
       'limits' => [
         'log' => ['keep' => Log::KEEP, 'count' => count($log), 'oldest' => $oldest($log)],

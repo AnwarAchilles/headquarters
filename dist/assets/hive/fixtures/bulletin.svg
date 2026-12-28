@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="hb" data-state="idle" viewBox="0 0 96 94" width="96" height="94" fill="none" stroke-linecap="round" stroke-linejoin="round" style="overflow:visible;--from-x:-86px">
+<style>
+.hb .hb-l{stroke:#e9e7f2;stroke-width:3.5}
+.hb .hb-lens{opacity:0}
+.hb .hb-note,.hb .hb-lens,.hb .hb-pin{animation-duration:3s;animation-fill-mode:both;transform-box:view-box}
+.hb .hb-note{transform-origin:74px 30px}
+.hb[data-state=empty] .hb-note,.hb[data-state=empty] .hb-pin{opacity:0}
+.hb[data-state=write] .hb-note{animation-name:hb-write}
+.hb[data-state=write] .hb-pin{animation-name:hb-pin-in}
+.hb[data-state=read] .hb-lens{animation-name:hb-read;animation-timing-function:ease-in-out}
+.hb[data-state=remove] .hb-note{animation-name:hb-remove;transform-origin:68px 20px}
+.hb[data-state=remove] .hb-pin{animation-name:hb-pin-out}
+@keyframes hb-write{0%{transform:translate(var(--from-x),44px) scale(.5) rotate(-20deg);opacity:0}8%{transform:translate(var(--from-x),40px) scale(.6) rotate(-20deg);opacity:1}38%{transform:translate(0,-3px) scale(1.18) rotate(5deg)}46%,100%{transform:none;opacity:1}}
+@keyframes hb-pin-in{0%,44%{transform:translateY(-16px);opacity:0}52%{transform:translateY(2px);opacity:1}57%,100%{transform:none;opacity:1}}
+@keyframes hb-read{0%{transform:translate(-22px,58px) scale(.6);opacity:0}14%{transform:translate(20px,25px);opacity:1}26%{transform:translate(30px,25px)}38%{transform:translate(24px,42px)}52%{transform:translate(51px,25px)}64%{transform:translate(51px,44px)}80%{transform:translate(74px,30px);opacity:1}90%{transform:translate(74px,30px) scale(1.15);opacity:1}100%{transform:translate(74px,30px) scale(.8);opacity:0}}
+@keyframes hb-pin-out{0%,10%{transform:none;opacity:1}24%,100%{transform:translateY(-14px);opacity:0}}
+@keyframes hb-remove{0%,20%{transform:none;opacity:1}32%{transform:rotate(22deg)}46%{transform:translate(8px,20px) rotate(-12deg)}60%{transform:translate(-6px,44px) rotate(16deg);opacity:1}72%{transform:translate(0,50px) rotate(82deg);opacity:1}88%,100%{transform:translate(0,50px) rotate(82deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){.hb *{animation-duration:.01s!important}}
+</style>
+<path class="hb-l" d="M20 60v29M76 60v29M13 90h14M69 90h14"/>
+<rect class="hb-l" x="6" y="8" width="84" height="54" rx="4" fill="#a8743f"/>
+<rect x="14" y="17" width="22" height="34" rx="1.5" fill="#d8d6e6"/>
+<rect x="42" y="17" width="18" height="15" rx="1.5" fill="#d9a53a"/>
+<rect x="42" y="37" width="18" height="14" rx="1.5" fill="#5cc0a2"/>
+<path d="M18 24h14M18 31h14M18 38h9" stroke="#3a3d55" stroke-width="2.5"/>
+<rect x="66" y="19" width="16" height="22" rx="1.5" stroke="#e9e7f2" stroke-width="1.5" stroke-dasharray="3 3" opacity=".45"/>
+<g class="hb-note"><rect x="66" y="19" width="16" height="22" rx="1.5" fill="#d0607f"/><path d="M70 26h8M70 32h5" stroke="#fff" stroke-width="2.5"/></g>
+<circle class="hb-pin" cx="74" cy="18" r="3.5" fill="#e9e7f2"/>
+<g class="hb-lens"><path d="M7 7l9 9" stroke="#e9e7f2" stroke-width="5"/><circle r="10" fill="#4a8fd8" fill-opacity=".35" stroke="#e9e7f2" stroke-width="3.5"/></g>
+</svg>

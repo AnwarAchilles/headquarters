@@ -995,6 +995,11 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-hive-prop[hidden] { display: none; }
 .hq-hive-agent.warp > .hq-hive-prop { opacity: 0; }
 @keyframes hq-hive-prop { from { transform: scale(.4) translateY(6px); opacity: 0; } }
+.hq-hive-fixture { position: absolute; right: 16px; bottom: 8px; width: 77px; height: 75px; pointer-events: none; z-index: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .6)); }
+.hq-hive-fixture svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.hq-hive-alone .hq-hive-fixture { width: 96px; height: 94px; }
+.hq-hive-agent.hop > .hq-hb { animation: hq-hive-hop .45s ease-out; }
+@keyframes hq-hive-hop { 40% { translate: 0 -9px; } }
 .hq-hive-say.gap { background: var(--hq-surface); color: var(--hq-warn); outline: 1px dashed var(--hq-warn); }
 .hq-hive-agent.saying .hq-hive-say { opacity: 1; transform: translateX(-50%) scale(1); }
 .hq-hive-agent:hover { z-index: 40 !important; }
