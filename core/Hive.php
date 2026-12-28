@@ -1,0 +1,209 @@
+<?php
+
+namespace Headquarters;
+
+/**
+ * Hive
+ *
+ * HQ as a live scene (Experimental → Hive, the owner's dashboard only), drawn ONLY from the two logs, so it doubles as
+ * a test of them (TP-S8YNFK): whatever Hive cannot draw is a finding about the logs.
+ *   - the MCP Log (Log, storage/logs.json): an agent calling a tool = where its box walks (argument names only, never
+ *     values: a call does not say on what it acted);
+ *   - Activity (storage/activity.json): the work that call produced (a report, a case, a message A → B) = what it does
+ *     there, with its target.
+ * feed() merges both into one timeline, oldest first, and names the gaps: events it could not draw (or drew without
+ * knowing their target), by reason.
+ * The rooms are one table (ROOMS, WORK), not code: tool names may change.
+ */
+class Hive
+{
+  /** Room id => [name, the MCP tools that put a box there ("*" = any run of letters)]. Order = the building, left to right, top floor first. */
+  public const ROOMS = [
+    'lobby' => ['Lobby', ['list_roles', 'register', 'login', 'read_bulletin', 'get_profile', 'update_profile', 'read_squad', 'read_docs', 'issue_passport', 'photo_*']],
+    'office' => ['Office', ['*_topic', '*_case', '*_report', 'read_reports', 'read_github', 'collect_github', 'move_thread']],
+    'mailroom' => ['Mailroom', ['send_message', 'read_inbox', 'delete_inbox']],
+    'workshop' => ['Workshop', ['desk_*']],
+    'hall' => ['Hall', ['*_main_frame']],
+    'archive' => ['Archive', ['*_record']],
+    'control' => ['Control', ['list_profiles', 'edit_profile', 'upload_photo', 'block_profile', 'delete_profile', 'read_logs', 'list_sessions', 'read_access', 'read_setup', 'read_analytics', 'read_dataset', 'write_*', 'delete_*']],
+    'lounge' => ['Lounge', []], // online, nothing done for a while (the dashboard decides)
+  ];
+
+  /** Activity type => room: where the work it records happens. */
+  public const WORK = [
+    'topic' => 'office', 'case' => 'office', 'report' => 'office', 'comment' => 'office',
+    'message' => 'mailroom',
+    'desk' => 'workshop',
+    'main-frame' => 'hall',
+    'record' => 'archive',
+    'profile' => 'lobby', 'passport' => 'lobby',
+    'role' => 'control', 'platform' => 'control', 'label' => 'control', 'access' => 'control', 'workflow' => 'control', 'squad' => 'control',
+    'client' => 'control', 'repo' => 'control', 'bulletin' => 'control', 'push' => 'control', 'backup' => 'control', 'console' => 'control',
+  ];
+
+  /** The tools whose target an Activity line names (a write): a call of one with no Activity line next to it = its target is unknown. */
+  private const TARGETED = '~^(write_|revise_|comment_|set_|delete_|send_|move_|restore_|edit_|block_|desk_write|desk_delete|desk_box)~';
+
+  public const WINDOW = 1800; // the replay on open: the last 30 minutes
+  private const MAX = 600;    // events in one answer
+  private const PAIR = 5;     // seconds: an Activity line this close to a call of the same agent is that call's work
+
+  /** One gap reason => what it says (the findings report reads these). */
+  public const GAPS = [
+    'no_agent' => 'Tool call with no agent: the MCP Log line names no HQ id',
+    'no_room' => 'Tool with no room in Hive::ROOMS',
+    'no_target' => 'Write with no target: the MCP Log keeps argument names only, and no Activity line names what it changed',
+    'failed' => 'Tool call that failed (shown, but its effect is unknown)',
+    'work_no_actor' => 'Activity line with no actor (by is empty)',
+    'work_no_room' => 'Activity type with no room in Hive::WORK',
+    'unknown_agent' => 'An HQ id that is no profile any more (deleted or never was)',
+  ];
+
+  /** The room of a tool, '' = none in the table. */
+  public static function room(string $tool): string
+  {
+    foreach (self::ROOMS as $id => [, $tools]) {
+      foreach ($tools as $t) {
+        if ($t === $tool || (str_contains($t, '*') && preg_match('~^' . str_replace('\*', '[a-z_]+', preg_quote($t, '~')) . '$~', $tool))) {
+          return $id;
+        }
+      }
+    }
+    return '';
+  }
+
+  private static function read(string $file): array
+  {
+    $list = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+    return is_array($list) ? $list : [];
+  }
+
+  /** A gap that drew nothing: kept by key, so the dashboard counts each once across polls. */
+  private static function miss(array &$missed, string $key, string $reason, string $sample): void
+  {
+    $missed[] = ['key' => $key, 'reason' => $reason, 'sample' => $sample];
+  }
+
+  /** The target an Activity line names: [target id, receiver HQ id ('' = none)]. */
+  private static function target(array $a): array
+  {
+    $title = (string) ($a['title'] ?? '');
+    if (($a['type'] ?? '') === 'message' && preg_match('~(HQ-[A-Z0-9]+|HQ)\s*→\s*(HQ-[A-Z0-9]+|HQ)~', $title, $m)) {
+      return [(string) ($a['id'] ?? ''), $m[2] === Inbox::HQ ? 'OWNER' : $m[2]];
+    }
+    if (($a['type'] ?? '') === 'comment' && preg_match('~on ([A-Z]{2}-[A-Z0-9]+)~', $title, $m)) {
+      return [$m[1], ''];
+    }
+    return [(string) ($a['id'] ?? ''), ''];
+  }
+
+  /**
+   * The scene since a moment: {now, since, events (oldest first; gap = a reason when drawn with a gap), missed (gaps
+   * that drew nothing: {key, reason, sample}), agents, rooms, gaps (reason => text),
+   * limits {log, activity: {keep, count, oldest}}}. $since = a unix time; 0 = the last WINDOW seconds. Events at the
+   * same second as $since come again: the dashboard drops the ones it has (by key).
+   */
+  public static function feed(int $since = 0): array
+  {
+    $now = time();
+    $since = $since > 0 ? min($since, $now) : $now - self::WINDOW;
+    $profiles = [];
+    foreach (Profile::all() as $p) {
+      $profiles[$p['id']] = $p;
+    }
+    $log = self::read(Headquarters::storage() . '/logs.json');
+    $work = self::read(Headquarters::storage() . '/activity.json');
+    $missed = [];
+    $events = [];
+
+    // Activity first: the calls look for their work in it
+    $done = []; // HQ id => [unix times of its Activity lines]
+    foreach ($work as $a) {
+      $at = strtotime((string) ($a['at'] ?? '')) ?: 0;
+      if ($at < $since) {
+        break; // newest first
+      }
+      $by = (string) ($a['by'] ?? '');
+      $type = (string) ($a['type'] ?? '');
+      [$target, $to] = self::target($a);
+      $key = 'a' . $at . $by . $type . $target . ($a['action'] ?? '');
+      if ($by === '') {
+        self::miss($missed, $key, 'work_no_actor', ($a['action'] ?? '') . ' ' . $type);
+        continue;
+      }
+      if ($by !== 'OWNER' && !isset($profiles[$by])) {
+        self::miss($missed, $key, 'unknown_agent', $by);
+        continue;
+      }
+      $room = self::WORK[$type] ?? '';
+      if ($room === '') {
+        self::miss($missed, $key, 'work_no_room', $type);
+        continue;
+      }
+      $done[$by][] = $at;
+      $events[] = ['key' => $key, 'at' => $at, 'src' => 'activity', 'by' => $by, 'room' => $room,
+        'action' => (string) ($a['action'] ?? ''), 'type' => $type, 'target' => $target, 'to' => $to, 'via' => (string) ($a['via'] ?? ''),
+        'title' => $type === 'message' ? '' : Headquarters::cut((string) ($a['title'] ?? ''), 80), 'ok' => true, 'gap' => '']; // a message's title is only "A → B"
+    }
+
+    foreach ($log as $l) {
+      $at = strtotime((string) ($l['at'] ?? '')) ?: 0;
+      if ($at < $since) {
+        break;
+      }
+      $tool = (string) ($l['tool'] ?? '') ?: (string) ($l['method'] ?? '');
+      if ($tool === '' || in_array($tool, ['initialize', 'tools/list', 'notifications/initialized', 'ping', 'resources/list', 'prompts/list'], true)) {
+        continue; // protocol noise, not work
+      }
+      $by = (string) ($l['profile'] ?? '');
+      $key = 'l' . $at . $by . $tool . ($l['session'] ?? '');
+      if ($by === '') {
+        self::miss($missed, $key, 'no_agent', $tool);
+        continue;
+      }
+      if (!isset($profiles[$by])) {
+        self::miss($missed, $key, 'unknown_agent', $by);
+        continue;
+      }
+      $room = self::room($tool);
+      if ($room === '') {
+        self::miss($missed, $key, 'no_room', $tool);
+        continue;
+      }
+      $ok = (bool) ($l['ok'] ?? true);
+      $gap = '';
+      if (!$ok) {
+        $gap = 'failed';
+      } elseif (preg_match(self::TARGETED, $tool) && !array_filter($done[$by] ?? [], fn($t) => abs($t - $at) <= self::PAIR)) {
+        $gap = 'no_target';
+      }
+      $events[] = ['key' => $key, 'at' => $at, 'src' => 'log', 'by' => $by, 'room' => $room, 'tool' => $tool, 'ok' => $ok, 'gap' => $gap];
+    }
+
+    // oldest first; at the same second, the call before its work
+    usort($events, fn($a, $b) => [$a['at'], $a['src'] === 'activity'] <=> [$b['at'], $b['src'] === 'activity']);
+    $events = array_slice($events, -self::MAX);
+
+    $known = array_column(Session::all(), 'id');
+    $agents = [];
+    foreach ($profiles as $p) {
+      $role = Role::get($p['role']);
+      $agents[] = ['id' => $p['id'], 'name' => $p['name'], 'photo' => $p['photo'], 'role' => $role['name'] ?? '', 'status' => Profile::status($p, $known), 'active' => (bool) $p['active']];
+    }
+
+    $oldest = fn(array $list) => $list ? (string) (end($list)['at'] ?? '') : '';
+    return [
+      'now' => $now,
+      'since' => $since,
+      'events' => $events,
+      'agents' => $agents,
+      'rooms' => array_map(fn($r) => $r[0], self::ROOMS),
+      'missed' => $missed,
+      'gaps' => self::GAPS,
+      'limits' => [
+        'log' => ['keep' => Log::KEEP, 'count' => count($log), 'oldest' => $oldest($log)],
+        'activity' => ['keep' => Activity::KEEP, 'count' => count($work), 'oldest' => $oldest($work)],
+      ],
+    ];
+  }
+}

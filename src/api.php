@@ -25,6 +25,7 @@
  *   GET    api/sessions            the chats that connected through MCP
  *   DELETE api/sessions            forget them all · DELETE api/session?id= one
  *   GET    api/logs                what the agents did through MCP (?limit=) · DELETE clears it
+ *   GET    api/hive                Experimental → Hive: the scene from the MCP Log + Activity (?since= unix time; none = the last 30 minutes), its gaps and the logs' limits
  *   GET    api/activity            every data change (?limit=, type=, action=, by=): who, via, created / changed / deleted, before · DELETE clears it (the Logs page, Activity tab)
  *   GET    api/board               the GitHub tab: issues & PRs of the repos in Dataset (?collect=1 asks GitHub now)
  *   GET    api/topics               the topics (?state=, ?label=, ?mention=) · GET api/topic?id= one topic + its related reports and cases
@@ -83,6 +84,7 @@ use Headquarters\Passport;
 use Headquarters\Bulletin;
 use Headquarters\Desk;
 use Headquarters\Stats;
+use Headquarters\Hive;
 
 // dist/api.php → the project root is one folder up
 require_once dirname(__DIR__) . '/vendor/autoload.php';
@@ -495,6 +497,8 @@ Exura::module('DELETE', 'api/sessions', function () {
 });
 
 // what the agents did through MCP (initialize, tool calls), newest first · DELETE clears it
+Exura::module('GET', 'api/hive', fn() => ['data' => Hive::feed((int) ($_GET['since'] ?? 0))]);
+
 Exura::module('GET', 'api/logs', fn() => ['data' => Log::all((int) ($_GET['limit'] ?? 200) ?: 200)]);
 // every data change (who, through what, created / changed / deleted, before): kept, not cleared with the logs
 Exura::module('GET', 'api/activity', fn() => ['data' => Activity::all((int) ($_GET['limit'] ?? 300) ?: 300, (string) ($_GET['type'] ?? ''), (string) ($_GET['action'] ?? ''), (string) ($_GET['by'] ?? ''))]);

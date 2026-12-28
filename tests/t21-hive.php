@@ -1,0 +1,95 @@
+<?php
+/**
+ *   Hive (Experimental → Hive): the scene from the two logs. Rooms come from the table (Hive::ROOMS / WORK); a message
+ *   in Activity names its receiver; a write with no Activity line, a call with no agent, a failed call and work with no
+ *   actor are gaps; the replay window and since hold; events come oldest first, the call before its work.
+ *   In process on the demo data in a scratch storage (never storage/).
+ *   php tests/t21-hive.php
+ */
+$tmp = sys_get_temp_dir() . '/hq-t21-' . getmypid();
+putenv("HQ_STORAGE=$tmp");
+require __DIR__ . '/lib.php';
+
+use Headquarters\Demo;
+use Headquarters\Hive;
+use Headquarters\Profile;
+
+$fail = 0;
+$check = function (bool $ok, string $text) use (&$fail) {
+  t_line($ok, $text);
+  $fail += $ok ? 0 : 1;
+};
+
+Demo::seed(true);
+$ids = array_column(array_filter(Profile::all(), fn($p) => $p['active']), 'id');
+[$a, $b] = $ids;
+
+// the table
+$check(Hive::room('write_topic') === 'office', 'write_topic → Office (before Control\'s write_*)');
+$check(Hive::room('desk_delete') === 'workshop' && Hive::room('delete_inbox') === 'mailroom', 'desk_delete → Workshop, delete_inbox → Mailroom');
+$check(Hive::room('write_record') === 'archive' && Hive::room('say_main_frame') === 'hall', 'write_record → Archive, say_main_frame → Hall');
+$check(Hive::room('write_label') === 'control' && Hive::room('login') === 'lobby', 'write_label → Control, login → Lobby');
+$check(Hive::room('no_such_tool') === '', 'an unknown tool has no room');
+
+// two logs, newest first as HQ keeps them
+$now = time();
+$t = fn(int $ago) => date('c', $now - $ago);
+$call = fn(int $ago, string $by, string $tool, bool $ok = true) => ['at' => $t($ago), 'session' => 's', 'transport' => 'http', 'client' => '', 'profile' => $by, 'method' => 'tools/call', 'tool' => $tool, 'args' => ['id'], 'ok' => $ok, 'note' => '', 'probe' => []];
+$log = [
+  $call(10, $a, 'send_message'),
+  $call(20, $b, 'write_topic'),          // no Activity line: no target
+  $call(30, '', 'list_roles'),           // no agent
+  $call(40, $a, 'read_inbox', false),    // failed
+  $call(50, $b, 'mystery_tool'),         // no room
+  ['at' => $t(55), 'session' => 's', 'profile' => '', 'method' => 'initialize', 'tool' => '', 'args' => [], 'ok' => true], // a connection: not work, not a gap
+  $call(4000, $a, 'login'),              // older than the window
+];
+$work = [
+  ['at' => $t(9), 'by' => $a, 'via' => 'mcp', 'action' => 'created', 'type' => 'message', 'id' => 'MS-T21AAA', 'title' => "$a → $b", 'fields' => [], 'before' => new stdClass()],
+  ['at' => $t(15), 'by' => 'OWNER', 'via' => 'dashboard', 'action' => 'created', 'type' => 'message', 'id' => 'MS-T21BBB', 'title' => "HQ → $a", 'fields' => [], 'before' => new stdClass()],
+  ['at' => $t(25), 'by' => '', 'via' => 'cli', 'action' => 'changed', 'type' => 'setup', 'id' => 'x', 'title' => 'x', 'fields' => [], 'before' => new stdClass()],
+  ['at' => $t(35), 'by' => $b, 'via' => 'mcp', 'action' => 'created', 'type' => 'comment', 'id' => 'CM-T21CCC', 'title' => 'on TP-T21TOP', 'fields' => [], 'before' => new stdClass()],
+];
+file_put_contents("$tmp/logs.json", json_encode($log));
+file_put_contents("$tmp/activity.json", json_encode($work));
+
+$d = Hive::feed();
+$events = $d['events'];
+$missed = array_count_values(array_column($d['missed'], 'reason'));
+$gapped = array_count_values(array_filter(array_column($events, 'gap')));
+
+$check(!array_filter($events, fn($e) => ($e['tool'] ?? '') === 'login'), 'a call older than the 30-minute window is left out');
+$ats = array_column($events, 'at');
+$sorted = $ats;
+sort($sorted);
+$check($ats === $sorted, 'events come oldest first');
+$msg = array_values(array_filter($events, fn($e) => ($e['type'] ?? '') === 'message' && $e['by'] === $a))[0] ?? null;
+$check($msg && $msg['to'] === $b && $msg['room'] === 'mailroom' && $msg['title'] === '', 'a message names its receiver, in the Mailroom, without its title');
+$own = array_values(array_filter($events, fn($e) => $e['by'] === 'OWNER'))[0] ?? null;
+$check($own && $own['to'] === $a, 'the owner\'s message to an agent is drawn (by OWNER)');
+$cm = array_values(array_filter($events, fn($e) => ($e['type'] ?? '') === 'comment'))[0] ?? null;
+$check($cm && $cm['target'] === 'TP-T21TOP' && $cm['room'] === 'office', 'a comment names the topic it is on');
+$sm = array_values(array_filter($events, fn($e) => ($e['tool'] ?? '') === 'send_message'))[0] ?? null;
+$check($sm && $sm['gap'] === '', 'send_message with its Activity line next to it: no gap');
+$check(($gapped['no_target'] ?? 0) === 1, 'write_topic with no Activity line: no_target');
+$check(($gapped['failed'] ?? 0) === 1, 'a failed call: failed');
+$check(($missed['no_agent'] ?? 0) === 1 && ($missed['no_room'] ?? 0) === 1 && ($missed['work_no_actor'] ?? 0) === 1, 'no agent, no room, no actor: missed, each once');
+$check(!array_filter($d['missed'], fn($m) => $m['sample'] === 'initialize'), 'initialize is not counted as a gap');
+$check(isset($d['gaps']['no_target'], $d['limits']['log']['keep']) && $d['limits']['log']['count'] === count($log), 'gap texts and the logs\' limits come along');
+$check(count(array_unique(array_column($events, 'key'))) === count($events), 'every event has its own key');
+
+$later = Hive::feed($now - 12);
+$check(count($later['events']) === 2 && !array_filter($later['events'], fn($e) => $e['at'] < $now - 12), 'since: only what came after it');
+$check(count($d['agents']) === count(Profile::all()) && isset($d['agents'][0]['status'], $d['agents'][0]['active']), 'every profile comes with its status');
+
+// clean up the scratch storage
+$rm = function ($dir) use (&$rm) {
+  foreach (scandir($dir) as $f) {
+    if ($f !== '.' && $f !== '..') {
+      is_dir("$dir/$f") ? $rm("$dir/$f") : unlink("$dir/$f");
+    }
+  }
+  rmdir($dir);
+};
+$rm($tmp);
+exit(t_done($fail));

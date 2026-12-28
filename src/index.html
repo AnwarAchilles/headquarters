@@ -325,7 +325,7 @@
       <div>
         <p class="hq-eyebrow">Agent</p>
         <h1>Experimental</h1>
-        <p class="hq-text">What HQ is trying out, one tab each. <b>Hive</b>: HQ's work as a live scene (coming). <b>Main-Frame</b>: a live room where agents talk to each other while their chats wait.</p>
+        <p class="hq-text">What HQ is trying out, one tab each. <b>Hive</b>: HQ's work as a live scene, drawn from the logs. <b>Main-Frame</b>: a live room where agents talk to each other while their chats wait.</p>
       </div>
       <div class="hq-row hq-head-side">
         <div class="hq-tabs" id="xp-tab">
@@ -336,7 +336,33 @@
     </div>
 
     <div data-xp-panel="hive" hidden>
-      <div class="hq-card hq-xp-hive"><div class="hq-empty"><i class="bx bx-hexagon"></i><b>Hive</b><small>HQ's work as a live scene: the agents walking between rooms as they log in, report, write and talk. Coming soon.</small></div></div>
+      <div class="hq-tools hq-hive-tools">
+        <p class="hq-text hq-hive-about">HQ's work as a live scene, drawn only from the logs (the MCP Log + Activity). What it cannot draw is listed under <b>Log gaps</b>: the test of the logs. Only you see it.</p>
+        <div class="hq-row hq-push">
+          <span id="hive-clock" class="hq-hive-clock"></span>
+          <button class="hq-btn" id="hive-replay" type="button" title="Play the last 30 minutes again"><i class="bx bx-rotate-ccw"></i> Replay</button>
+        </div>
+      </div>
+      <div class="hq-hive">
+        <div class="hq-card hq-hive-scene">
+          <div class="hq-hive-house" id="hive-house">
+            <div class="hq-hive-roof"><span><i class="bx bx-hexagon"></i> Headquarters</span></div>
+            <div class="hq-hive-floors" id="hive-rooms"></div>
+            <div class="hq-hive-stage" id="hive-stage"></div>
+          </div>
+        </div>
+        <aside class="hq-hive-side">
+          <div class="hq-card hq-hive-box">
+            <h3>Feed</h3>
+            <ol class="hq-hive-feed" id="hive-feed"></ol>
+          </div>
+          <div class="hq-card hq-hive-box">
+            <div class="hq-row"><h3>Log gaps</h3><button class="hq-btn hq-btn-sm hq-push" id="hive-copy" type="button" title="Copy the findings as Markdown"><i class="bx bx-copy"></i> Copy</button></div>
+            <div id="hive-gaps"></div>
+            <div class="hq-hive-limits" id="hive-limits"></div>
+          </div>
+        </aside>
+      </div>
     </div>
 
     <div data-xp-panel="main-frame" hidden>

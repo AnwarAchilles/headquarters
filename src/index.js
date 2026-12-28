@@ -4819,6 +4819,317 @@ const Note = {
   },
 };
 // EXPERIMENTAL (the /main-frame page): one tab per try: Hive | Main-Frame; ?tab= or the last one picked (Main-Frame by default)
+/* =========================================================================
+ * Hive (Experimental → Hive): HQ as a live scene, drawn only from the logs (GET api/hive = core/Hive.php: the MCP Log
+ * + Activity). An agent = Juniper Lane's walking box (HQ-CCSQQ6/hive-assets), coloured by its HQ id; a tool call walks
+ * it to that tool's room, its work shows as a bubble, a message flies to its receiver. On open the last 30 minutes
+ * replay fast, then it goes live. What it cannot draw is counted under Log gaps: the test of the logs (TP-S8YNFK).
+ * ========================================================================= */
+const Hive = {
+  ROOMS: {
+    lobby: ['Lobby', 'bx-door-open'], office: ['Office', 'bx-briefcase'], mailroom: ['Mailroom', 'bx-envelope'], workshop: ['Workshop', 'bx-hammer'],
+    hall: ['Hall', 'bx-group'], archive: ['Archive', 'bx-archive'], control: ['Control', 'bx-shield-quarter'], lounge: ['Lounge', 'bx-coffee'],
+  },
+  IDLE: 180,   // seconds with nothing done: to the Lounge
+  POLL: 4000,
+  SIZE: 40,    // a box, px
+  ready: false,
+  timer: null,
+
+  reset() {
+    this.agents = {};      // id → {id, name, role, status, el, room, last}: the boxes in the building
+    this.people = {};      // id → the profile (api/hive agents)
+    this.seen = new Set(); // event keys already played
+    this.missed = new Map(); // key → {reason, sample}: the gaps (each counted once)
+    this.queue = [];
+    this.feed = [];
+    this.since = 0;
+    this.clock = 0;
+    this.live = false;
+    this.texts = {};
+    this.limits = null;
+    this.from = 0;
+    document.getElementById('hive-stage').innerHTML = '';
+  },
+
+  init() {
+    if (!this.ready) {
+      this.ready = true;
+      this.reset();
+      document.getElementById('hive-rooms').innerHTML = Object.entries(this.ROOMS).map(([id, [name, icon]]) =>
+        `<div class="hq-hive-room" data-room="${id}"><span class="hq-hive-room-name"><i class="bx ${icon}"></i> ${name}</span><i class="bx ${icon} hq-hive-room-art"></i></div>`).join('');
+      document.getElementById('hive-replay').addEventListener('click', () => this.replay());
+      document.getElementById('hive-copy').addEventListener('click', () => this.copy());
+      document.addEventListener('visibilitychange', () => { if (this.visible()) this.start(); });
+      new ResizeObserver(() => this.layout(false)).observe(document.getElementById('hive-house'));
+    }
+    this.start();
+  },
+
+  visible() {
+    const panel = document.querySelector('[data-xp-panel="hive"]');
+    return !!panel && !panel.hidden && !panel.closest('.hq-page').hidden && !document.hidden;
+  },
+
+  start() {
+    if (this.timer || !this.visible()) return;
+    this.load();
+  },
+
+  replay() {
+    clearTimeout(this.timer);
+    clearTimeout(this.pumping);
+    this.timer = null;
+    this.pumping = null;
+    this.reset();
+    this.load();
+  },
+
+  async load() {
+    this.timer = null;
+    if (!this.visible()) return; // left the tab: stop until it shows again
+    try {
+      const d = await UI.api('hive' + (this.since ? '?since=' + this.since : ''));
+      const first = !this.since;
+      this.since = d.now;
+      this.texts = d.gaps;
+      this.limits = d.limits;
+      if (first) {
+        this.from = d.since;
+        this.clock = d.since;
+        d.agents.forEach((a) => { if (a.active && a.status !== 'offline') this.place(a, 'lounge'); }); // who is around now waits in the Lounge
+      }
+      d.agents.forEach((a) => { this.people[a.id] = a; if (this.agents[a.id]) this.agents[a.id].status = a.status; });
+      d.missed.forEach((m) => { if (!this.missed.has(m.key)) this.missed.set(m.key, m); });
+      const fresh = d.events.filter((e) => !this.seen.has(e.key));
+      fresh.forEach((e) => { this.seen.add(e.key); if (e.gap) this.missed.set(e.key, { reason: e.gap, sample: e.tool || e.type }); });
+      this.queue.push(...fresh);
+      if (!this.pumping) this.pump();
+      this.paintGaps();
+    } catch (err) {
+      document.getElementById('hive-clock').textContent = 'Could not load: ' + err.message;
+    }
+    this.timer = setTimeout(() => this.load(), this.POLL);
+  },
+
+  // the next event: fast while replaying (80× real time, 90 ms–0.9 s apart), then one by one as they come
+  pump() {
+    const e = this.queue.shift();
+    if (!e) {
+      this.pumping = null;
+      this.live = true;
+      this.clock = Math.floor(Date.now() / 1000);
+      this.sweep();
+      this.paintClock();
+      this.pumping = setTimeout(() => this.pump(), 2000); // keep sweeping to the Lounge while quiet
+      if (!this.visible()) { clearTimeout(this.pumping); this.pumping = null; }
+      return;
+    }
+    this.clock = e.at;
+    this.apply(e);
+    this.sweep();
+    this.paintClock();
+    const next = this.queue[0];
+    const wait = next ? (this.live ? 450 : Math.min(900, Math.max(90, (next.at - e.at) * 1000 / 80))) : 400;
+    this.pumping = setTimeout(() => this.pump(), wait);
+  },
+
+  hue(id) {
+    let h = 0;
+    for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    return h;
+  },
+
+  box() {
+    return '<svg class="hq-hb" viewBox="0 0 120 120" aria-hidden="true">'
+      + '<g class="hq-hb-f1"><rect class="hq-hb-o" x="32" y="92" width="16" height="22" rx="4"/></g>'
+      + '<g class="hq-hb-f2"><rect class="hq-hb-o" x="72" y="92" width="16" height="22" rx="4"/></g>'
+      + '<g class="hq-hb-body"><rect class="hq-hb-o" x="16" y="16" width="88" height="84" rx="14"/>'
+      + '<g class="hq-hb-eyes" fill="#fff"><circle cx="58" cy="52" r="7"/><circle cx="86" cy="52" r="7"/></g></g></svg>';
+  },
+
+  // an agent on the scene (made on its first appearance: walks in through the Lobby)
+  agent(id) {
+    if (this.agents[id]) return this.agents[id];
+    const p = this.people[id] || { id, name: id === 'OWNER' ? 'HQ' : id, role: '' };
+    return this.place(p, 'lobby');
+  },
+
+  place(p, room) {
+    if (this.agents[p.id]) return this.agents[p.id];
+    const owner = p.id === 'OWNER';
+    const el = document.createElement(owner ? 'span' : 'button');
+    el.className = 'hq-hive-agent' + (owner ? ' owner' : '');
+    if (!owner) { el.type = 'button'; el.dataset.card = p.id; }
+    el.style.setProperty('--c', owner ? 'var(--hq-primary)' : `hsl(${this.hue(p.id)} 55% 55%)`);
+    el.style.setProperty('--blink', (this.hue(p.id) % 30) / 10 + 's');
+    el.innerHTML = `<span class="hq-hive-say"></span><span class="hq-hive-name">${UI.esc(owner ? 'HQ' : p.name)}</span>${this.box()}`;
+    document.getElementById('hive-stage').appendChild(el);
+    const a = { id: p.id, name: owner ? 'HQ' : p.name, role: p.role || '', status: p.status || '', el, room, last: this.clock, x: null, y: null };
+    this.agents[p.id] = a;
+    this.title(a, 'waiting');
+    this.layout(false);
+    return a;
+  },
+
+  title(a, doing) {
+    a.el.title = `${a.name}${a.role ? ' · ' + a.role : ''}${a.id !== 'OWNER' ? ' · ' + a.id : ''}\n${this.ROOMS[a.room][0]}: ${doing}`;
+  },
+
+  // every box's spot: rooms hold them in rows along the floor
+  layout(walk = true) {
+    const stage = document.getElementById('hive-stage');
+    if (!stage || !stage.offsetWidth) return;
+    const base = stage.getBoundingClientRect();
+    const by = {};
+    Object.values(this.agents).forEach((a) => (by[a.room] = by[a.room] || []).push(a));
+    Object.entries(by).forEach(([room, list]) => {
+      const r = document.querySelector(`.hq-hive-room[data-room="${room}"]`).getBoundingClientRect();
+      const per = Math.max(1, Math.floor((r.width - 16) / (this.SIZE + 10)));
+      list.forEach((a, i) => {
+        const x = r.left - base.left + 10 + (i % per) * (this.SIZE + 10);
+        const y = r.bottom - base.top - this.SIZE - 8 - Math.floor(i / per) * 18;
+        this.move(a, x, y, walk);
+        a.el.style.zIndex = 10 + Math.floor(i / per) * -1 + 5;
+      });
+    });
+  },
+
+  move(a, x, y, walk) {
+    if (a.x === null) { // first time: no walk
+      a.el.style.transition = 'none';
+      a.el.style.transform = `translate(${x}px, ${y}px)`;
+      a.x = x; a.y = y;
+      return;
+    }
+    const d = Math.hypot(x - a.x, y - a.y);
+    if (d < 1) return;
+    const secs = walk ? (this.live ? Math.min(2.4, Math.max(0.4, d / 140)) : Math.min(0.5, Math.max(0.15, d / 1600))) : 0; // a replay walks fast, or the boxes trail the events
+    a.el.classList.toggle('left', x < a.x);
+    a.el.classList.toggle('walk', secs > 0);
+    a.el.style.transition = secs ? `transform ${secs}s linear` : 'none';
+    a.el.style.transform = `translate(${x}px, ${y}px)`;
+    a.x = x; a.y = y;
+    clearTimeout(a.stop);
+    if (secs) a.stop = setTimeout(() => a.el.classList.remove('walk'), secs * 1000);
+  },
+
+  go(a, room) {
+    if (a.room === room) return;
+    a.room = room;
+    this.layout(true);
+  },
+
+  say(a, text, gap = false) {
+    const s = a.el.querySelector('.hq-hive-say');
+    s.textContent = text;
+    s.classList.toggle('gap', gap);
+    a.el.classList.add('saying');
+    clearTimeout(a.hush);
+    a.hush = setTimeout(() => a.el.classList.remove('saying'), this.live ? 3200 : 1400);
+  },
+
+  // an envelope from one box to another
+  fly(from, to) {
+    const env = document.createElement('i');
+    env.className = 'bx bx-envelope hq-hive-mail';
+    env.style.transform = `translate(${from.x + 12}px, ${from.y - 10}px)`;
+    document.getElementById('hive-stage').appendChild(env);
+    requestAnimationFrame(() => requestAnimationFrame(() => { env.style.transform = `translate(${to.x + 12}px, ${to.y - 10}px)`; }));
+    setTimeout(() => env.remove(), this.live ? 1700 : 900);
+  },
+
+  text(e) {
+    if (e.src === 'log') return e.tool;
+    if (e.type === 'message') return 'message';
+    return `${e.action} ${e.type}${e.target && e.target !== e.by ? ' ' + e.target : ''}`;
+  },
+
+  apply(e) {
+    const a = this.agent(e.by);
+    a.last = e.at;
+    this.go(a, e.room);
+    let text = this.text(e);
+    if (e.type === 'message' && e.to) {
+      const to = this.agent(e.to);
+      text = '✉ → ' + to.name;
+      setTimeout(() => this.fly(a, to), this.live ? 600 : 200);
+    }
+    this.say(a, text, !!e.gap);
+    this.title(a, text);
+    this.feed.unshift({ at: e.at, by: a, text, room: e.room, gap: e.gap, title: e.title || '' });
+    this.feed.length = Math.min(this.feed.length, 16);
+    this.paintFeed();
+  },
+
+  // nothing done for IDLE seconds: to the Lounge; gone (offline) and quiet: out of the building
+  sweep() {
+    Object.values(this.agents).forEach((a) => {
+      if (a.room === 'lounge' || this.clock - a.last < this.IDLE) return;
+      if (a.status === 'offline' && this.live) {
+        a.el.remove();
+        delete this.agents[a.id];
+        this.layout(true);
+        return;
+      }
+      this.go(a, 'lounge');
+      this.title(a, 'idle');
+    });
+  },
+
+  time(t) {
+    return new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  },
+
+  paintClock() {
+    const c = document.getElementById('hive-clock');
+    c.className = 'hq-hive-clock' + (this.live ? ' live' : '');
+    c.innerHTML = this.live ? `<i></i> Live · ${Object.keys(this.agents).length} in the building` : `Replay · ${this.time(this.clock)} · ${this.queue.length} to go`;
+  },
+
+  paintFeed() {
+    document.getElementById('hive-feed').innerHTML = this.feed.map((f) =>
+      `<li class="${f.gap ? 'gap' : ''}" title="${UI.esc(f.title)}"><time>${this.time(f.at)}</time><span class="hq-hive-dot" style="--c:${UI.esc(f.by.el.style.getPropertyValue('--c'))}"></span><b>${UI.esc(f.by.name)}</b> <span>${UI.esc(f.text)}</span> <small>${this.ROOMS[f.room][0]}</small></li>`).join('')
+      || '<li class="hq-hive-none">Nothing yet.</li>';
+  },
+
+  // the gaps by reason (each event once): drawn with a gap + not drawn at all
+  gapList() {
+    const out = {};
+    this.missed.forEach((m) => {
+      const g = out[m.reason] = out[m.reason] || { count: 0, samples: [] };
+      g.count++;
+      if (m.sample && g.samples.length < 3 && !g.samples.includes(m.sample)) g.samples.push(m.sample);
+    });
+    return Object.entries(out).sort((x, y) => y[1].count - x[1].count);
+  },
+
+  paintGaps() {
+    const list = this.gapList();
+    document.getElementById('hive-gaps').innerHTML = list.length
+      ? '<ul class="hq-hive-gaps">' + list.map(([reason, g]) => `<li><b>${g.count}</b><span>${UI.esc(this.texts[reason] || reason)}<small>${g.samples.map(UI.esc).join(' · ')}</small></span></li>`).join('') + '</ul>'
+      : '<p class="hq-hive-none">No gaps in this window.</p>';
+    const L = this.limits;
+    if (!L) return;
+    const line = (name, l) => {
+      const span = l.oldest ? Math.round((Date.now() / 1000 - Date.parse(l.oldest) / 1000) / 60) : 0;
+      return `<div><b>${name}</b> ${l.count}/${l.keep} lines${l.oldest ? ` · reaches back ${span < 120 ? span + ' min' : Math.round(span / 60) + ' h'}` : ''}${l.count >= l.keep ? ' · <em>full: older lines are gone</em>' : ''}</div>`;
+    };
+    document.getElementById('hive-limits').innerHTML = line('MCP Log', L.log) + line('Activity', L.activity);
+  },
+
+  copy() {
+    const list = this.gapList();
+    const L = this.limits || { log: {}, activity: {} };
+    const md = [`## Hive: findings on the logs (${this.time(this.from)}–${this.time(Math.floor(Date.now() / 1000))})`, '',
+      `- MCP Log: ${L.log.count}/${L.log.keep} lines, oldest ${L.log.oldest || '–'}`,
+      `- Activity: ${L.activity.count}/${L.activity.keep} lines, oldest ${L.activity.oldest || '–'}`, '',
+      '| Gap | Count | Examples |', '|---|---|---|',
+      ...list.map(([reason, g]) => `| ${this.texts[reason] || reason} | ${g.count} | ${g.samples.join(', ')} |`)].join('\n');
+    navigator.clipboard.writeText(md).then(() => UI.toast('Findings copied'), () => UI.toast('Could not copy', 'error'));
+  },
+};
+
 const Experimental = {
   TABS: ['hive', 'main-frame'],
   ready: false,
@@ -4830,6 +5141,7 @@ const Experimental = {
     try { localStorage.setItem('hq-xp-tab', name); } catch (e) { /* private mode */ }
     history.replaceState(null, '', name === 'main-frame' ? '/main-frame' : '/main-frame?tab=' + name);
     document.title = (name === 'main-frame' ? 'Main-Frame' : 'Hive') + ' · Headquarters';
+    if (name === 'hive') Hive.init();
   },
 
   init() {

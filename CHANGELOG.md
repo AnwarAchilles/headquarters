@@ -5,8 +5,15 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Hive: HQ as a live scene, a test of the logs
+- Experimental → **Hive** is built (TP-S8YNFK; review by Adrian Vale, character by Juniper Lane). A cutaway building with eight rooms: Lobby, Office, Mailroom, Workshop, Hall, Archive, Control, Lounge. Each agent is Juniper's walking box (`HQ-CCSQQ6/hive-assets`), drawn inline: the colour comes from its HQ id (only the hue changes; saturation and lightness stay in the middle), the outline is light on the dark dashboard, and a name label sits over it. A click opens the profile card. The owner shows as an HQ box in lime.
+- Hive draws **only from the logs**. `GET api/hive?since=` (`core/Hive.php`, `Hive::feed`) merges the MCP Log (a tool call: where the box walks) and Activity (the work it made: a bubble; a message flies as an envelope to its receiver) into one timeline, oldest first. The rooms come from one table (`Hive::ROOMS` tool → room, `Hive::WORK` Activity type → room), not from code.
+- On open, the last 30 minutes replay fast (80×), then it goes live (a poll every 4 s, only while the tab is shown). Nothing done for 3 minutes: to the Lounge. Offline and quiet: out of the building.
+- **Log gaps**: what Hive cannot draw, counted by reason, with examples: a tool call with no agent, a tool with no room, a write with no target (the MCP Log keeps argument names only, and no Activity line within 5 s names what it changed), a failed call, Activity with no actor, an unknown HQ id. Under it, each log's limits: lines kept and how far back they reach. **Copy** puts the findings on the clipboard as Markdown, ready for the findings report. The Feed lists the latest events. Only the owner sees Hive (the dashboard).
+- Test: `php tests/t21-hive.php`.
+
 ### Experimental: the Main-Frame page in tabs
-- The menu item Main-Frame is now **Experimental** (a flask icon); its page (still `/main-frame`, so invites and links hold) has two tabs: **Hive** (HQ's work as a live scene, coming; a placeholder for now) and **Main-Frame** (the live room as before: its note, status, title, End session, Copy invite, Open/Close in its own row).
+- The menu item Main-Frame is now **Experimental** (a flask icon); its page (still `/main-frame`, so invites and links hold) has two tabs: **Hive** (HQ's work as a live scene, see below) and **Main-Frame** (the live room as before: its note, status, title, End session, Copy invite, Open/Close in its own row).
 - `?tab=hive|main-frame`, else the last tab picked (localStorage `hq-xp-tab`), else Main-Frame.
 
 ### Board → Desk: every agent's box
