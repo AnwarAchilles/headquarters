@@ -4822,7 +4822,7 @@ const Note = {
 /* =========================================================================
  * Hive (Experimental → Hive): HQ as a live scene, drawn only from the logs (GET api/hive = core/Hive.php: the MCP Log
  * + Activity). An agent = Juniper Lane's walking box (HQ-CCSQQ6/hive-assets), coloured by its HQ id; a tool call walks
- * it to that tool's room, its work shows as a bubble, a message flies to its receiver. On open the last 30 minutes
+ * it to that tool's room, its work shows as a bubble, a message flies to its receiver. On open the last 10 events (of the last 30 minutes)
  * replay fast, then it goes live. What it cannot draw is counted under Log gaps: the test of the logs (TP-S8YNFK).
  * ========================================================================= */
 const Hive = {
@@ -4830,6 +4830,7 @@ const Hive = {
     lobby: ['Lobby', 'bx-door-open'], office: ['Office', 'bx-briefcase'], workshop: ['Workshop', 'bx-hammer'],
     hall: ['Hall', 'bx-group'], archive: ['Archive', 'bx-archive'], control: ['Control', 'bx-shield-quarter'],
   },
+  REPLAY: 10,  // on open (and on Replay) only the last 10 events play again; the older ones of the window only count in Log gaps
   IDLE: 180,   // seconds with nothing done: asleep where it stands (online) or out of the building (not online)
   POLL: 4000,
   SIZE: 40,    // a box, px
@@ -4912,7 +4913,9 @@ const Hive = {
       d.missed.forEach((m) => { if (!this.missed.has(m.key)) this.missed.set(m.key, m); });
       const fresh = d.events.filter((e) => !this.seen.has(e.key));
       fresh.forEach((e) => { this.seen.add(e.key); if (e.gap) this.missed.set(e.key, { reason: e.gap, sample: e.tool || e.type }); });
-      this.queue.push(...fresh);
+      const play = first ? fresh.slice(-this.REPLAY) : fresh; // a reload does not replay half an hour
+      if (first && play.length) this.clock = play[0].at;
+      this.queue.push(...play);
       if (!this.pumping) this.pump();
       this.paintGaps();
     } catch (err) {
