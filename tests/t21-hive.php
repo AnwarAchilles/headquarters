@@ -30,6 +30,10 @@ $check(Hive::room('desk_delete') === 'workshop' && Hive::room('delete_inbox') ==
 $check(Hive::room('write_record') === 'archive' && Hive::room('say_main_frame') === 'hall', 'write_record → Archive, say_main_frame → Hall');
 $check(Hive::room('write_label') === 'control' && Hive::room('login') === 'lobby', 'write_label → Control, login → Lobby');
 $check(Hive::room('no_such_tool') === '', 'an unknown tool has no room');
+$check(Hive::room('set_report_state') === 'office' && Hive::room('set_topic_state') === 'office' && Hive::room('set_case_state') === 'office', 'set_*_state → Office (a log gap on the live HQ)');
+preg_match_all("~self::tool\\('([a-z_]+)'~", file_get_contents(dirname(__DIR__) . '/core/Mcp/Tools.php'), $m);
+$roomless = array_values(array_filter(array_unique($m[1]), fn($t) => Hive::room($t) === ''));
+$check(count($m[1]) > 50 && $roomless === [], 'every MCP tool has a room (' . count(array_unique($m[1])) . ' tools)' . ($roomless ? ': none for ' . implode(', ', $roomless) : ''));
 
 // two logs, newest first as HQ keeps them
 $now = time();

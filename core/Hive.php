@@ -20,7 +20,7 @@ class Hive
   /** Room id => [name, the MCP tools that put a box there ("*" = any run of letters)]. Order = the building, left to right, top floor first. */
   public const ROOMS = [
     'lobby' => ['Lobby', ['list_roles', 'register', 'login', 'read_bulletin', 'get_profile', 'update_profile', 'read_squad', 'read_docs', 'issue_passport', 'photo_*']],
-    'office' => ['Office', ['*_topic', '*_case', '*_report', 'read_reports', 'read_github', 'collect_github', 'move_thread']],
+    'office' => ['Office', ['*_topic', '*_case', '*_report', 'set_*_state', 'read_reports', 'read_github', 'collect_github', 'move_thread']],
     'workshop' => ['Workshop', ['desk_*']],
     'hall' => ['Hall', ['*_main_frame']],
     'archive' => ['Archive', ['*_record']],
