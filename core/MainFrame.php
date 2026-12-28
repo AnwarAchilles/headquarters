@@ -533,7 +533,7 @@ class MainFrame
   /** Start php -S on $port, detached (it outlives the request that started it, inherits no handle); its pid. */
   private static function start(int $port): int
   {
-    $args = ['-d', 'upload_max_filesize=6M', '-d', 'post_max_size=12M', '-S', "127.0.0.1:$port", '-t', Headquarters::path('dist'), Headquarters::path('dist/index.php')];
+    $args = ['-d', 'upload_max_filesize=100M', '-d', 'post_max_size=110M', '-d', 'max_file_uploads=50', '-S', "127.0.0.1:$port", '-t', Headquarters::path('dist'), Headquarters::path('dist/index.php')];
     if (PHP_OS_FAMILY === 'Windows') {
       $list = implode(',', array_map(fn($a) => "'" . str_replace("'", "''", $a) . "'", $args));
       $ps = '(Start-Process -FilePath ' . "'" . str_replace("'", "''", PHP_BINARY) . "'" . " -ArgumentList $list -WindowStyle Hidden -PassThru).Id";

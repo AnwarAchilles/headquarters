@@ -4323,10 +4323,10 @@ const Desk = {
       const e = boxes[this.only] || {};
       document.getElementById('desk-title').textContent = e.title || this.only;
       const n = this.files.length, kb = this.files.reduce((t, f) => t + f.size, 0) / 1024;
-      meta.innerHTML = `${UI.esc(this.agent.name)} · <code>${UI.esc(this.agent.hqId)}/${UI.esc(this.only)}</code> · ${n} file${n === 1 ? '' : 's'} · ${this.size(kb)}${e.description ? `<span class="hq-desk-about">${UI.esc(e.description)}</span>` : ''}`;
+      meta.innerHTML = `${UI.esc(this.agent.name)} · <code>${UI.esc(this.agent.hqId)}/${UI.esc(this.only)}</code> · ${n} file${n === 1 ? '' : 's'} · ${this.size(kb)} of ${this.size((d.maxBox || 0) / 1024)}${e.description ? `<span class="hq-desk-about">${UI.esc(e.description)}</span>` : ''}`;
     } else {
       const n = (d.boxes || []).length;
-      meta.textContent = `${n} box${n === 1 ? '' : 'es'} · ${d.count} of ${d.maxFiles} files · ${this.size(d.bytes / 1024)} of ${this.size(d.maxBytes / 1024)}`;
+      meta.textContent = `${n} box${n === 1 ? '' : 'es'} · ${d.count} of ${d.maxFiles} files · ${this.size(d.bytes / 1024)} · ${this.size(d.maxBox / 1024)} a box`;
     }
     // a box: its head (name, its title under it, who reads it, delete), then its files as a tree
     list.innerHTML = names.length ? names.map((name) => {
@@ -4409,7 +4409,7 @@ const Desk = {
   // UPLOAD (the owner): files or a whole folder into a box (or a folder of it), through POST api/desk/upload in batches
   // (PHP takes at most 20 files and 8 MB a request); the desk's own rules decide (Desk::write), refused files are listed
   EXT: ['html', 'htm', 'css', 'js', 'mjs', 'json', 'svg', 'md', 'txt', 'csv', 'xml'],
-  MAX_FILE: 524288,
+  BATCH: 96 * 1048576, // a batch of files under the server's post_max_size (110M); one bigger file goes alone
 
   // pick files (or a folder) for dir
   pick(dir, folder) {
@@ -4423,7 +4423,7 @@ const Desk = {
   async ask() {
     if (this.only) return this.pick(this.only, false);
     const names = [...new Set(this.files.map((f) => f.path.split('/')[0]).concat(this.boxes || []))].sort();
-    const ok = await UI.confirm('Upload to the desk', `<p class="hq-text">Into a box of <b>${UI.esc(this.agent.name)}</b>: one of its boxes, or a new name (letters, digits, . _ -). Only static web files (.${this.EXT.join(' .')}), at most 512 KB each.</p>
+    const ok = await UI.confirm('Upload to the desk', `<p class="hq-text">Into a box of <b>${UI.esc(this.agent.name)}</b>: one of its boxes, or a new name (letters, digits, . _ -). Only static web files (.${this.EXT.join(' .')}), up to 100 MB a box.</p>
       <input class="hq-input" id="desk-up-box" list="desk-up-boxes" placeholder="my-box" value="${UI.esc(names[0] || '')}" autocomplete="off">
       <datalist id="desk-up-boxes">${names.map((n) => `<option value="${UI.esc(n)}">`).join('')}</datalist>
       <div class="hq-row hq-desk-up-as"><label><input type="radio" name="desk-up-as" value="files" checked> Files</label><label><input type="radio" name="desk-up-as" value="folder"> A folder (keeps its folders)</label></div>`, 'Choose files');
@@ -4461,13 +4461,12 @@ const Desk = {
       const ext = (path.split('.').pop() || '').toLowerCase();
       if (path.split('/').some((p) => p.startsWith('.'))) return false; // hidden files (.DS_Store, .git): left out quietly
       if (!this.EXT.includes(ext)) { refused.push({ path: `${dir}/${path}`, error: 'not a static web file' }); return false; }
-      if (file.size > this.MAX_FILE) { refused.push({ path: `${dir}/${path}`, error: 'over 512 KB' }); return false; }
       return true;
     });
     const batches = [];
     let cur = [], bytes = 0;
     for (const x of ok) {
-      if (cur.length && (cur.length >= 20 || bytes + x.file.size > 6 * 1048576)) { batches.push(cur); cur = []; bytes = 0; }
+      if (cur.length && (cur.length >= 20 || bytes + x.file.size > this.BATCH)) { batches.push(cur); cur = []; bytes = 0; }
       cur.push(x); bytes += x.file.size;
     }
     if (cur.length) batches.push(cur);
@@ -4491,7 +4490,7 @@ const Desk = {
     await this.load();
     if (written) UI.toast(`${written} file${written === 1 ? '' : 's'} uploaded to ${dir}`);
     if (refused.length) {
-      UI.confirm(`${refused.length} file${refused.length === 1 ? '' : 's'} not uploaded`, `<p class="hq-text">The desk takes only static web files (.${this.EXT.join(' .')}), at most 512 KB each, ${this.size(10240)} and 500 files a desk.</p>
+      UI.confirm(`${refused.length} file${refused.length === 1 ? '' : 's'} not uploaded`, `<p class="hq-text">The desk takes only static web files (.${this.EXT.join(' .')}), ${this.size(102400)} a box (no limit per file) and 500 files a desk.</p>
         <ul class="hq-desk-refused">${refused.slice(0, 50).map((x) => `<li><code>${UI.esc(x.path)}</code> <small class="hq-muted">${UI.esc(x.error)}</small></li>`).join('')}</ul>${refused.length > 50 ? `<small class="hq-muted">…and ${refused.length - 50} more</small>` : ''}`, 'OK');
     }
   },

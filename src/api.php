@@ -820,11 +820,11 @@ Exura::module('GET', 'api/desk/all', fn() => ['data' => array_map('hq_desk_card'
 Exura::module('GET', 'api/desk', function () {
   $id = (string) ($_GET['id'] ?? '');
   [$count, $bytes] = Desk::usage($id);
-  return ['data' => ['boxes' => Desk::boxes($id), 'files' => Desk::files($id), 'count' => $count, 'bytes' => $bytes, 'maxFiles' => Desk::MAX_FILES, 'maxBytes' => Desk::MAX_TOTAL]];
+  return ['data' => ['boxes' => Desk::boxes($id), 'files' => Desk::files($id), 'count' => $count, 'bytes' => $bytes, 'maxFiles' => Desk::MAX_FILES, 'maxBox' => Desk::MAX_BOX]];
 });
 
 // upload (the owner, from the desk modal): files into a box or a folder of it (dir = "box" or "box/folder"), each one through
-// Desk::write, so the desk's own rules hold (static web files only, 512 KB a file, the desk's size and count, clean names);
+// Desk::writeFrom (copied on disk, never read into memory), so the desk's own rules hold (static web files only, 100 MB a box, the desk's file count, clean names);
 // paths[] = each file's place under dir (a folder upload keeps its folders). A new box counts against MAX_BOXES.
 // Answers what was written and what was refused (with why): one bad file does not stop the others.
 Exura::module('POST', 'api/desk/upload', function () {
@@ -857,11 +857,7 @@ Exura::module('POST', 'api/desk/upload', function () {
       $failed[] = ['path' => $path, 'error' => ($up['error'][$i] ?? 0) === UPLOAD_ERR_INI_SIZE ? 'Too big for this server.' : 'The upload did not arrive.'];
       continue;
     }
-    if ($up['size'][$i] > Desk::MAX_FILE) {
-      $failed[] = ['path' => $path, 'error' => 'A file is at most ' . (Desk::MAX_FILE / 1024) . ' KB.'];
-      continue;
-    }
-    [$info, $error] = Desk::write($id, $path, (string) file_get_contents($up['tmp_name'][$i]));
+    [$info, $error] = Desk::writeFrom($id, $path, $up['tmp_name'][$i]);
     $info ? $written[] = $info : $failed[] = ['path' => $path, 'error' => $error];
   }
   return ['data' => ['written' => $written, 'failed' => $failed]];

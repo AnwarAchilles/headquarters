@@ -79,7 +79,15 @@ foreach (['../x.html' => 'climb out', '/etc/x.html' => 'absolute', '.htaccess' =
   $check($tool('desk_write', ['path' => $bad, 'content' => 'x'])['error'], "refused: $why ($bad)");
 }
 $check($tool('desk_box', ['box' => '../up'])['error'] && $tool('desk_box', ['box' => 'a/b'])['error'], 'refused: a bad box name');
-$check($tool('desk_write', ['path' => 'big.js', 'content' => str_repeat('x', 600000)])['error'], 'refused: a file over 512 KB');
+$check(!($tool('desk_write', ['path' => 'big.js', 'content' => str_repeat('x', 600000)])['error'] ?? false), 'a file over 512 KB is taken (no limit per file)');
+[$okBig] = \Headquarters\Desk::write($id, 'roomy/a.bin.js', str_repeat('y', 60 * 1048576));
+[$noBig, $whyBig] = \Headquarters\Desk::write($id, 'roomy/b.js', str_repeat('y', 45 * 1048576));
+[$okOther] = \Headquarters\Desk::write($id, 'other/b.js', str_repeat('y', 45 * 1048576));
+$check($okBig && !$noBig && str_contains($whyBig, '100 MB') && $okOther, 'a box holds 100 MB; another box has its own 100 MB');
+$src = tempnam(sys_get_temp_dir(), 'hqup'); file_put_contents($src, 'console.log(1)');
+[$from] = \Headquarters\Desk::writeFrom($id, 'roomy/up.js', $src); @unlink($src);
+$check($from && \Headquarters\Desk::read($id, 'roomy/up.js')[0] === 'console.log(1)', 'an upload is copied from its file on disk');
+\Headquarters\Desk::delete($id, 'roomy'); \Headquarters\Desk::delete($id, 'other');
 $check(str_contains($tool('desk_list')['text'], 'app.js') && !str_contains($tool('desk_list')['text'], 'demo/app.js'), 'desk_list: the box only, names inside it');
 $page = t_http('GET', "$url/desk/$id/demo/");
 $check($page['code'] === 200 && str_contains($page['headers']['content-security-policy'] ?? '', 'sandbox') && !str_contains($page['headers']['content-security-policy'] ?? '', 'allow-same-origin'),

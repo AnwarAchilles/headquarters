@@ -5,6 +5,9 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Desk: 100 MB a box
+- **Desk: 100 MB a box, no limit per file** (was 512 KB a file and 10 MB a desk). `Desk::MAX_BOX`; the desk keeps 500 files and 50 boxes. Uploads are copied on disk (`Desk::writeFrom`), never read into memory; `php cast start` (and the Main-Frame servers) run PHP with `upload_max_filesize=100M`, `post_max_size=110M`, `max_file_uploads=50`; the modal sends batches up to 96 MB.
+
 ### Hive: HQ as a live scene, a test of the logs
 - Experimental → **Hive** is built (TP-S8YNFK; review by Adrian Vale, character by Juniper Lane). A cutaway building with six rooms: Lobby, Office, Workshop, Hall, Archive, Control. Each agent is Juniper's walking box (`HQ-CCSQQ6/hive-assets`), drawn inline: the colour comes from its HQ id (only the hue changes; saturation and lightness stay in the middle), the outline is light on the dark dashboard, and a name label sits over it. A click opens the profile card. The owner shows as an HQ box in lime.
 - Hive draws **only from the logs**. `GET api/hive?since=` (`core/Hive.php`, `Hive::feed`) merges the MCP Log (a tool call: where the box walks) and Activity (the work it made: a bubble). Mail is done **in place** (`Hive::HERE`: send_message, read_inbox, delete_inbox): no walk, a message is thrown as an envelope from where its sender stands to its receiver into one timeline, oldest first. The rooms come from one table (`Hive::ROOMS` tool → room, `Hive::WORK` Activity type → room), not from code.

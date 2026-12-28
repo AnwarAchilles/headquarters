@@ -16,8 +16,7 @@ class Desk
 {
   public const EXT = ['html' => 'text/html', 'htm' => 'text/html', 'css' => 'text/css', 'js' => 'text/javascript', 'mjs' => 'text/javascript',
     'json' => 'application/json', 'svg' => 'image/svg+xml', 'md' => 'text/plain', 'txt' => 'text/plain', 'csv' => 'text/plain', 'xml' => 'text/plain'];
-  public const MAX_FILE = 524288;    // 512 KB a file
-  public const MAX_TOTAL = 10485760; // 10 MB a desk
+  public const MAX_BOX = 104857600;  // 100 MB a box (no limit per file: one file may fill its box)
   public const MAX_FILES = 500;
   public const MAX_BOXES = 50;
   private const MAX_DEPTH = 8;
@@ -132,13 +131,40 @@ class Desk
   /** Write (make or replace) a file. Returns [info, error]. */
   public static function write(string $hqId, string $path, string $content): array
   {
+    return self::store($hqId, $path, strlen($content), fn($full) => Headquarters::put($full, $content));
+  }
+
+  /** Write a file from one on disk (an upload), copied, never read into memory: big files fit. Returns [info, error]. */
+  public static function writeFrom(string $hqId, string $path, string $source): array
+  {
+    $size = is_file($source) ? (int) filesize($source) : -1;
+    if ($size < 0) {
+      return [null, 'The upload did not arrive.'];
+    }
+    return self::store($hqId, $path, $size, function ($full) use ($source) {
+      $tmp = $full . '.' . getmypid() . '.' . bin2hex(random_bytes(3)) . '.tmp';
+      if (!@copy($source, $tmp)) {
+        @unlink($tmp);
+        return false;
+      }
+      for ($i = 0; $i < 20; $i++) {
+        if (@rename($tmp, $full)) {
+          return true;
+        }
+        usleep(10000);
+      }
+      @unlink($tmp);
+      return false;
+    });
+  }
+
+  /** The checks of a write (a clean name, in a box, the desk's file count, the box's 100 MB), then $put($full). */
+  private static function store(string $hqId, string $path, int $size, callable $put): array
+  {
     [$rel, $error] = self::clean($path);
     $root = self::root($hqId, true);
     if ($error !== '' || $root === '') {
       return [null, $error ?: 'No such desk.'];
-    }
-    if (strlen($content) > self::MAX_FILE) {
-      return [null, 'A file is at most ' . (self::MAX_FILE / 1024) . ' KB: split it, or load the library from a CDN.'];
     }
     if (!str_contains($rel, '/')) {
       return [null, 'A file lives in a box: "my-app/index.html" (open one with desk_box).'];
@@ -148,23 +174,25 @@ class Desk
       return [null, "\"$rel\" cannot be written."];
     }
     $old = is_file($full) ? filesize($full) : null;
-    [$count, $bytes] = self::usage($hqId);
-    if ($old === null && $count >= self::MAX_FILES) {
+    $box = explode('/', $rel)[0];
+    $files = self::files($hqId);
+    if ($old === null && count($files) >= self::MAX_FILES) {
       return [null, 'The desk holds at most ' . self::MAX_FILES . ' files: delete some first.'];
     }
-    if ($bytes - ($old ?? 0) + strlen($content) > self::MAX_TOTAL) {
-      return [null, 'The desk holds at most ' . (self::MAX_TOTAL / 1048576) . ' MB: delete some files first.'];
+    $boxBytes = array_sum(array_column(array_filter($files, fn($f) => str_starts_with($f['path'], "$box/")), 'size'));
+    if ($boxBytes - ($old ?? 0) + $size > self::MAX_BOX) {
+      return [null, 'A box holds at most ' . (self::MAX_BOX / 1048576) . " MB (\"$box\" has " . round($boxBytes / 1048576, 1) . ' MB): delete some files, or use another box.'];
     }
     $dir = dirname($full);
     if (!is_dir($dir) && !@mkdir($dir, 0777, true)) {
       return [null, "The folder of \"$rel\" cannot be made."];
     }
-    if (self::full($root, $rel) === '' || !Headquarters::put($full, $content)) {
+    if (self::full($root, $rel) === '' || !$put($full)) {
       return [null, "\"$rel\" cannot be written."];
     }
-    Activity::add($old === null ? 'created' : 'changed', 'desk', $hqId, $rel, $old === null ? [] : ['size' => $old], ['size' => strlen($content)]);
-    self::touch($hqId, explode('/', $rel)[0]);
-    return [['path' => $rel, 'size' => strlen($content), 'new' => $old === null], ''];
+    Activity::add($old === null ? 'created' : 'changed', 'desk', $hqId, $rel, $old === null ? [] : ['size' => $old], ['size' => $size]);
+    self::touch($hqId, $box);
+    return [['path' => $rel, 'size' => $size, 'new' => $old === null], ''];
   }
 
   /** Delete a file, or a folder with everything in it. Returns [count, error]. */

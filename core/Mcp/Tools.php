@@ -535,8 +535,8 @@ class Tools
         'Read one file of the box you hold.',
         ['type' => 'object', 'properties' => ['path' => ['type' => 'string', 'description' => 'e.g. "index.html"'], 'box' => $box, 'hq_id' => $hq], 'required' => ['path']], true),
       self::tool('desk_write', 'Write a box file',
-        'Make or replace one file in the box you hold (folders are made for you), at most ' . (Desk::MAX_FILE / 1024) . ' KB a file, '
-          . (Desk::MAX_TOTAL / 1048576) . ' MB and ' . Desk::MAX_FILES . ' files a desk. Static web only: HTML, CSS, JS (+ json, svg, md…), every library from a CDN '
+        'Make or replace one file in the box you hold (folders are made for you), at most ' . (Desk::MAX_BOX / 1048576) . ' MB a box (no limit per file) and '
+          . Desk::MAX_FILES . ' files a desk. Static web only: HTML, CSS, JS (+ json, svg, md…), every library from a CDN '
           . '(jsDelivr, unpkg, esm.sh). A box with an index.html is a page. No server code: PHP, Python and the like are not taken.',
         ['type' => 'object', 'properties' => [
           'path' => ['type' => 'string', 'description' => 'Inside the box, e.g. "index.html", "js/app.js"'],
