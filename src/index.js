@@ -4857,7 +4857,7 @@ const Hive = {
       this.ready = true;
       this.reset();
       document.getElementById('hive-rooms').innerHTML = Object.entries(this.ROOMS).map(([id, [name, icon]]) =>
-        `<div class="hq-hive-room" data-room="${id}"><span class="hq-hive-room-name"><i class="bx ${icon}"></i> ${name}</span><i class="bx ${icon} hq-hive-room-art"></i></div>`).join('');
+        `<div class="hq-hive-room" data-room="${id}"><span class="hq-hive-door" title="Door"></span><span class="hq-hive-room-name"><i class="bx ${icon}"></i> ${name}</span><i class="bx ${icon} hq-hive-room-art"></i></div>`).join('');
       document.getElementById('hive-replay').addEventListener('click', () => this.replay());
       document.getElementById('hive-copy').addEventListener('click', () => this.copy());
       document.addEventListener('visibilitychange', () => { if (this.visible()) this.start(); });
@@ -4934,10 +4934,11 @@ const Hive = {
     this.pumping = setTimeout(() => this.pump(), wait);
   },
 
+  // the hue of an HQ id: FNV-1a, spread by the golden angle, so close ids still get far colours
   hue(id) {
-    let h = 0;
-    for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
-    return h;
+    let h = 2166136261;
+    for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    return Math.round((h % 1000) * 137.508) % 360;
   },
 
   box() {
@@ -4948,14 +4949,14 @@ const Hive = {
       + '<g class="hq-hb-eyes" fill="#fff"><circle cx="58" cy="52" r="7"/><circle cx="86" cy="52" r="7"/></g></g></svg>';
   },
 
-  // an agent on the scene (made on its first appearance: walks in through the Lobby)
+  // an agent on the scene (made on its first appearance: comes in through the Lobby's door)
   agent(id) {
     if (this.agents[id]) return this.agents[id];
     const p = this.people[id] || { id, name: id === 'OWNER' ? 'HQ' : id, role: '' };
-    return this.place(p, 'lobby');
+    return this.place(p, 'lobby', true);
   },
 
-  place(p, room) {
+  place(p, room, door = false) {
     if (this.agents[p.id]) return this.agents[p.id];
     const owner = p.id === 'OWNER';
     const el = document.createElement(owner ? 'span' : 'button');
@@ -4965,10 +4966,14 @@ const Hive = {
     el.style.setProperty('--blink', (this.hue(p.id) % 30) / 10 + 's');
     el.innerHTML = `<span class="hq-hive-say"></span><span class="hq-hive-name">${UI.esc(owner ? 'HQ' : p.name)}</span>${this.box()}`;
     document.getElementById('hive-stage').appendChild(el);
-    const a = { id: p.id, name: owner ? 'HQ' : p.name, role: p.role || '', status: p.status || '', el, room, last: this.clock, x: null, y: null };
+    const a = { id: p.id, name: owner ? 'HQ' : p.name, role: p.role || '', status: p.status || '', el, room, last: this.clock, x: null, y: null, s: 1, tx: 0, ty: 0, tok: 0, warping: false, from: '' };
     this.agents[p.id] = a;
     this.title(a, 'waiting');
-    this.layout(false);
+    if (door) { // out of the door, then to its spot
+      const d = this.door(room, 1);
+      if (d) { this.put(a, d.x, d.y); this.flash(room); }
+    }
+    this.layout(door);
     return a;
   },
 
@@ -4976,46 +4981,112 @@ const Hive = {
     a.el.title = `${a.name}${a.role ? ' · ' + a.role : ''}${a.id !== 'OWNER' ? ' · ' + a.id : ''}\n${this.ROOMS[a.room][0]}: ${doing}`;
   },
 
-  // every box's spot: rooms hold them in rows along the floor
-  layout(walk = true) {
+  DOOR: 28, // the door's width at the left of each room, px
+
+  // a room's box on the stage
+  rect(room) {
     const stage = document.getElementById('hive-stage');
-    if (!stage || !stage.offsetWidth) return;
-    const base = stage.getBoundingClientRect();
+    const el = document.querySelector(`.hq-hive-room[data-room="${room}"]`);
+    if (!stage || !el || !stage.offsetWidth) return null;
+    const b = stage.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return { left: r.left - b.left, width: r.width, floor: r.bottom - b.top - 8 }; // the floor strip is 8 px
+  },
+
+  // where a box stands in a room's door
+  door(room, s) {
+    const r = this.rect(room);
+    return r && { x: r.left + 8 + (this.DOOR - this.SIZE * s) / 2, y: r.floor - this.SIZE * s };
+  },
+
+  flash(room) {
+    const d = document.querySelector(`.hq-hive-room[data-room="${room}"] .hq-hive-door`);
+    if (!d) return;
+    d.classList.add('open');
+    clearTimeout(d.shut);
+    d.shut = setTimeout(() => d.classList.remove('open'), this.live ? 700 : 300);
+  },
+
+  // every box's spot: one row on the room's floor, never stacked up; a full room packs them closer and a little smaller
+  layout(walk = true) {
     const by = {};
     Object.values(this.agents).forEach((a) => (by[a.room] = by[a.room] || []).push(a));
     Object.entries(by).forEach(([room, list]) => {
-      const r = document.querySelector(`.hq-hive-room[data-room="${room}"]`).getBoundingClientRect();
-      const per = Math.max(1, Math.floor((r.width - 16) / (this.SIZE + 10)));
+      const r = this.rect(room);
+      if (!r) return;
+      const x0 = r.left + 8 + this.DOOR + 10;
+      const room_ = r.width - (x0 - r.left) - 8;
+      const n = list.length;
+      const s = Math.max(0.7, Math.min(1, room_ / (n * (this.SIZE + 10)))); // shrink only when even close spacing does not fit
+      const size = this.SIZE * s;
+      const step = n > 1 ? Math.min(size + 34, (room_ - size) / (n - 1)) : 0; // room for the names when it fits
+      const crowd = n > 1 && step < size + 30; // too close for every name: a name shows on hover or while it talks
       list.forEach((a, i) => {
-        const x = r.left - base.left + 10 + (i % per) * (this.SIZE + 10);
-        const y = r.bottom - base.top - this.SIZE - 8 - Math.floor(i / per) * 18;
-        this.move(a, x, y, walk);
-        a.el.style.zIndex = 10 + Math.floor(i / per) * -1 + 5;
+        a.s = s;
+        a.tx = x0 + i * step;
+        a.ty = r.floor - size;
+        a.el.style.setProperty('--s', s);
+        a.el.classList.toggle('crowd', crowd);
+        a.el.style.zIndex = 10 + i;
+        if (a.from) { const from = a.from; a.from = ''; this.warp(a, from); }
+        else if (a.warping) { /* its warp walks it to tx, ty at the end */ }
+        else if (a.x === null || !walk) this.put(a, a.tx, a.ty);
+        else this.slide(a, a.tx, a.ty);
       });
     });
   },
 
-  move(a, x, y, walk) {
-    if (a.x === null) { // first time: no walk
-      a.el.style.transition = 'none';
-      a.el.style.transform = `translate(${x}px, ${y}px)`;
-      a.x = x; a.y = y;
-      return;
-    }
+  put(a, x, y) {
+    a.el.style.transition = 'none';
+    a.el.style.transform = `translate(${x}px, ${y}px) scale(${a.s})`;
+    a.x = x; a.y = y;
+    void a.el.offsetWidth; // the jump is drawn before the next move
+  },
+
+  // walk along the floor; answers the seconds it takes
+  slide(a, x, y) {
     const d = Math.hypot(x - a.x, y - a.y);
-    if (d < 1) return;
-    const secs = walk ? (this.live ? Math.min(2.4, Math.max(0.4, d / 140)) : Math.min(0.5, Math.max(0.15, d / 1600))) : 0; // a replay walks fast, or the boxes trail the events
+    if (d < 1) { this.put(a, x, y); return 0; }
+    const secs = this.live ? Math.min(2.4, Math.max(0.35, d / 140)) : Math.min(0.35, Math.max(0.1, d / 1600)); // a replay walks fast, or the boxes trail the events
     a.el.classList.toggle('left', x < a.x);
-    a.el.classList.toggle('walk', secs > 0);
-    a.el.style.transition = secs ? `transform ${secs}s linear` : 'none';
-    a.el.style.transform = `translate(${x}px, ${y}px)`;
+    a.el.classList.add('walk');
+    a.el.style.transition = `transform ${secs}s linear`;
+    a.el.style.transform = `translate(${x}px, ${y}px) scale(${a.s})`;
     a.x = x; a.y = y;
     clearTimeout(a.stop);
-    if (secs) a.stop = setTimeout(() => a.el.classList.remove('walk'), secs * 1000);
+    a.stop = setTimeout(() => a.el.classList.remove('walk'), secs * 1000);
+    return secs;
+  },
+
+  // to another room by the doors: walk to this room's door, vanish, come out of the other room's door, walk to the spot
+  async warp(a, from) {
+    const tok = ++a.tok;
+    a.warping = true;
+    const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const gone = () => tok !== a.tok;
+    const d1 = this.door(from, a.s);
+    if (d1) {
+      a.el.classList.remove('warp');
+      await wait(this.slide(a, d1.x, a.y) * 1000);
+      if (gone()) return;
+      this.flash(from);
+      a.el.classList.add('warp');
+      await wait(this.live ? 260 : 70);
+      if (gone()) return;
+    }
+    const d2 = this.door(a.room, a.s);
+    if (d2) this.put(a, d2.x, d2.y);
+    this.flash(a.room);
+    a.el.classList.remove('warp');
+    await wait(this.live ? 220 : 50);
+    if (gone()) return;
+    a.warping = false;
+    this.slide(a, a.tx, a.ty);
   },
 
   go(a, room) {
     if (a.room === room) return;
+    a.from = a.from || a.room;
     a.room = room;
     this.layout(true);
   },
@@ -5066,9 +5137,13 @@ const Hive = {
   sweep() {
     Object.values(this.agents).forEach((a) => {
       if (a.room === 'lounge' || this.clock - a.last < this.IDLE) return;
-      if (a.status === 'offline' && this.live) {
-        a.el.remove();
+      if (a.status === 'offline' && this.live) { // out through its room's door
         delete this.agents[a.id];
+        a.tok++;
+        a.warping = true;
+        const d = this.door(a.room, a.s);
+        const t = d ? this.slide(a, d.x, a.y) : 0;
+        setTimeout(() => { this.flash(a.room); a.el.classList.add('warp'); setTimeout(() => a.el.remove(), 300); }, t * 1000);
         this.layout(true);
         return;
       }
