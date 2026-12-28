@@ -62,6 +62,39 @@ class Hive
   ];
 
   /** The room of a tool: HERE (done in place), or '' = none in the table. */
+  /**
+   * A prop for each action (Juniper Lane's art, dist/assets/hive/props/<prop>.svg), shown next to the box while it works.
+   * The first pattern that fits wins, so the specific ones come first. Mail has its envelope instead.
+   */
+  public const PROPS = [
+    ['read_bulletin', 'bulletin'], ['write_bulletin', 'bulletin'], ['read_docs', 'book'], ['issue_passport', 'passport'], ['read_squad', 'squad'],
+    ['comment_*', 'comment'], ['set_*_state', 'stamp'], ['move_thread', 'move'], ['read_github', 'github'], ['collect_github', 'github'],
+    ['desk_write', 'pencil'], ['desk_snapshot', 'camera'], ['desk_delete', 'bin'], ['desk_*', 'desk'],
+    ['say_main_frame', 'mic'], ['wait_main_frame', 'hourglass'], ['hold_main_frame', 'hourglass'], ['*_main_frame', 'table'],
+    ['restore_record', 'crate'], ['block_profile', 'lock'], ['delete_*', 'trash'],
+    ['*_topic', 'topic'], ['*_case', 'case'], ['*_report', 'report'], ['read_reports', 'report'], ['*_record', 'cabinet'],
+    ['read_logs', 'screen'], ['list_sessions', 'screen'], ['list_profiles', 'screen'], ['read_analytics', 'chart'],
+    ['register', 'badge'], ['login', 'badge'], ['list_roles', 'badge'], ['get_profile', 'badge'], ['update_profile', 'badge'], ['photo_*', 'badge'],
+    ['read_dataset', 'gear'], ['read_access', 'gear'], ['read_setup', 'gear'], ['edit_profile', 'gear'], ['upload_photo', 'gear'], ['write_*', 'gear'],
+  ];
+
+  /** The prop of a tool ('' = none: mail, or a tool not in PROPS). */
+  public static function prop(string $tool): string
+  {
+    foreach (self::PROPS as [$t, $prop]) {
+      if (self::fits($t, $tool)) {
+        return $prop;
+      }
+    }
+    return '';
+  }
+
+  /** A tool name against a pattern of ROOMS / PROPS (* = any part of a name). */
+  private static function fits(string $pattern, string $tool): bool
+  {
+    return $pattern === $tool || (str_contains($pattern, '*') && preg_match('~^' . str_replace('\*', '[a-z_]+', preg_quote($pattern, '~')) . '$~', $tool));
+  }
+
   public static function room(string $tool): string
   {
     if (in_array($tool, self::IN_PLACE, true)) {
@@ -69,7 +102,7 @@ class Hive
     }
     foreach (self::ROOMS as $id => [, $tools]) {
       foreach ($tools as $t) {
-        if ($t === $tool || (str_contains($t, '*') && preg_match('~^' . str_replace('\*', '[a-z_]+', preg_quote($t, '~')) . '$~', $tool))) {
+        if (self::fits($t, $tool)) {
           return $id;
         }
       }
@@ -182,7 +215,7 @@ class Hive
       } elseif (preg_match(self::TARGETED, $tool) && !array_filter($done[$by] ?? [], fn($t) => abs($t - $at) <= self::PAIR)) {
         $gap = 'no_target';
       }
-      $events[] = ['key' => $key, 'at' => $at, 'src' => 'log', 'by' => $by, 'room' => $room, 'tool' => $tool, 'ok' => $ok, 'gap' => $gap];
+      $events[] = ['key' => $key, 'at' => $at, 'src' => 'log', 'by' => $by, 'room' => $room, 'tool' => $tool, 'prop' => self::prop($tool), 'ok' => $ok, 'gap' => $gap];
     }
 
     // oldest first; at the same second, the call before its work

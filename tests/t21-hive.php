@@ -32,6 +32,12 @@ $check(Hive::room('write_label') === 'control' && Hive::room('login') === 'lobby
 $check(Hive::room('no_such_tool') === '', 'an unknown tool has no room');
 $check(Hive::room('set_report_state') === 'office' && Hive::room('set_topic_state') === 'office' && Hive::room('set_case_state') === 'office', 'set_*_state → Office (a log gap on the live HQ)');
 preg_match_all("~self::tool\\('([a-z_]+)'~", file_get_contents(dirname(__DIR__) . '/core/Mcp/Tools.php'), $m);
+$propless = array_values(array_filter(array_unique($m[1]), fn($t) => Hive::prop($t) === '' && Hive::room($t) !== Hive::HERE));
+$check($propless === [], 'every MCP tool but mail has a prop' . ($propless ? ': none for ' . implode(', ', $propless) : ''));
+$check(Hive::prop('desk_write') === 'pencil' && Hive::prop('desk_read') === 'desk' && Hive::prop('delete_topic') === 'trash' && Hive::prop('set_report_state') === 'stamp' && Hive::prop('send_message') === '', 'props: the specific pattern wins, mail has none');
+foreach (array_unique(array_column(Hive::PROPS, 1)) as $prop) {
+  if (!is_file(dirname(__DIR__) . "/dist/assets/hive/props/$prop.svg")) $check(false, "prop file $prop.svg");
+}
 $roomless = array_values(array_filter(array_unique($m[1]), fn($t) => Hive::room($t) === ''));
 $check(count($m[1]) > 50 && $roomless === [], 'every MCP tool has a room (' . count(array_unique($m[1])) . ' tools)' . ($roomless ? ': none for ' . implode(', ', $roomless) : ''));
 

@@ -4968,7 +4968,7 @@ const Hive = {
     if (!owner) { el.type = 'button'; el.dataset.card = p.id; }
     el.style.setProperty('--c', owner ? 'var(--hq-primary)' : `hsl(${this.hue(p.id)} 55% 55%)`);
     el.style.setProperty('--blink', (this.hue(p.id) % 30) / 10 + 's');
-    el.innerHTML = `<span class="hq-hive-say"></span><span class="hq-hive-name">${UI.esc(owner ? 'HQ' : p.name)}</span>${this.box()}`;
+    el.innerHTML = `<span class="hq-hive-say"></span><img class="hq-hive-prop" alt="" hidden><span class="hq-hive-name">${UI.esc(owner ? 'HQ' : p.name)}</span>${this.box()}`;
     document.getElementById('hive-stage').appendChild(el);
     const a = { id: p.id, name: owner ? 'HQ' : p.name, role: p.role || '', status: p.status || '', el, room, last: this.clock, x: null, y: null, s: 1, tx: 0, ty: 0, tok: 0, warping: false, from: '' };
     this.agents[p.id] = a;
@@ -5104,6 +5104,17 @@ const Hive = {
     a.hush = setTimeout(() => a.el.classList.remove('saying'), this.live ? 3200 : 1400);
   },
 
+  // Juniper Lane's prop for the action (dist/assets/hive/props), beside the box while it works; never mirrored with it
+  prop(a, name) {
+    const img = a.el.querySelector('.hq-hive-prop');
+    clearTimeout(a.propOff);
+    if (!name) { img.hidden = true; return; }
+    img.src = '/assets/hive/props/' + name + '.svg';
+    img.title = name;
+    img.hidden = false;
+    a.propOff = setTimeout(() => { img.hidden = true; }, this.live ? 4000 : 1600);
+  },
+
   // an envelope from one box to another
   fly(from, to) {
     const env = document.createElement('i');
@@ -5132,6 +5143,7 @@ const Hive = {
       setTimeout(() => this.fly(a, to), this.live ? 600 : 200);
     }
     this.say(a, text, !!e.gap);
+    this.prop(a, e.prop || '');
     this.title(a, text);
     this.feed.unshift({ at: e.at, by: a, text, room: a.room, gap: e.gap, title: e.title || '' });
     this.feed.length = Math.min(this.feed.length, 16);
