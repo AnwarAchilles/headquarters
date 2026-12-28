@@ -4859,6 +4859,11 @@ const Hive = {
       document.getElementById('hive-rooms').innerHTML = Object.entries(this.ROOMS).map(([id, [name, icon]]) =>
         `<div class="hq-hive-room" data-room="${id}"><span class="hq-hive-door" title="Door"></span><span class="hq-hive-room-name"><i class="bx ${icon}"></i> ${name}</span><i class="bx ${icon} hq-hive-room-art"></i></div>`).join('');
       document.getElementById('hive-replay').addEventListener('click', () => this.replay());
+      const menu = document.getElementById('hive-menu');
+      const open = (on) => { document.documentElement.classList.toggle('hq-hive-open', on); menu.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+      menu.addEventListener('click', (e) => { e.stopPropagation(); open(!document.documentElement.classList.contains('hq-hive-open')); });
+      document.addEventListener('click', (e) => { if (!e.target.closest('#hive-tools')) open(false); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
       document.getElementById('hive-fs').addEventListener('click', () => {
         if (document.fullscreenElement) document.exitFullscreen();
         else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -5233,7 +5238,8 @@ const Experimental = {
     document.querySelectorAll('#xp-tab [data-xp]').forEach((b) => b.classList.toggle('active', b.dataset.xp === name));
     document.querySelectorAll('[data-xp-panel]').forEach((p) => { p.hidden = p.dataset.xpPanel !== name; });
     try { localStorage.setItem('hq-xp-tab', name); } catch (e) { /* private mode */ }
-    history.replaceState(null, '', name === 'main-frame' ? '/main-frame' : '/main-frame?tab=' + name);
+    const alone = document.documentElement.classList.contains('hq-hive-alone'); // Hive alone keeps ?full=1, so a reload stays full size
+    history.replaceState(null, '', alone ? '/main-frame?full=1' : name === 'main-frame' ? '/main-frame' : '/main-frame?tab=' + name);
     document.title = (name === 'main-frame' ? 'Main-Frame' : 'Hive') + ' · Headquarters';
     if (name === 'hive') Hive.init();
   },
@@ -5246,7 +5252,7 @@ const Experimental = {
     let saved = '';
     try { saved = localStorage.getItem('hq-xp-tab') || ''; } catch (e) { /* private mode */ }
     const q = new URLSearchParams(location.search);
-    if (q.get('full') === '1') { document.documentElement.classList.add('hq-full'); q.set('tab', 'hive'); }
+    if (q.get('full') === '1') { document.documentElement.classList.add('hq-hive-alone'); q.set('tab', 'hive'); }
     this.tab(q.get('tab') || saved || 'main-frame');
   },
 };

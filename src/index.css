@@ -1030,22 +1030,21 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-hive-limits b { color: var(--hq-text); font-weight: 500; }
 .hq-hive-limits em { color: var(--hq-warn); font-style: normal; }
 .hq-hive-none { color: var(--hq-faint); font-size: 12px; margin: 0; }
-/* Hive alone (?full=1, the New tab button): no top bar, no menu, no head; the rooms fill the window, the panels sit thin below */
-.hq-hive-fs { display: none; }
-.hq-full .hq-top, .hq-full .hq-menu, .hq-full .hq-more, .hq-full [data-page="main-frame"] > .hq-head, .hq-full .hq-hive-about, .hq-full .hq-hive-pop { display: none; }
-.hq-full .hq-hive-fs { display: inline-flex; }
-.hq-full .hq-main { margin: 0; padding: 0; }
-.hq-full .hq-hive-tools { position: fixed; top: 10px; right: 12px; z-index: 30; margin: 0; padding: 6px 8px; border-radius: 12px; background: rgba(5, 6, 7, .72); backdrop-filter: blur(6px); }
-.hq-full .hq-hive { gap: 0; height: 100vh; }
-.hq-full .hq-hive-scene, .hq-full .hq-hive-floors { border-radius: 0; }
-.hq-full .hq-hive-floors { border-left: 0; border-right: 0; }
-.hq-full .hq-hive-room { height: calc((100vh - 150px) / 2); min-height: 150px; }
-.hq-full .hq-hive-side { height: 150px; gap: 0; }
-.hq-full .hq-hive-box { border-radius: 0; border-width: 0 1px 0 0; overflow: hidden; display: flex; flex-direction: column; padding: 8px 14px; }
-.hq-full .hq-hive-box h3 { margin-bottom: 6px; font-size: 13px; }
-.hq-full .hq-hive-feed, .hq-full .hq-hive-gaps { max-height: none; flex: 1; min-height: 0; }
-.hq-full .hq-hive-limits { display: none; }
-@media (max-width: 640px) { .hq-full .hq-hive-room { height: calc((100vh - 150px) / 3); min-height: 110px; } .hq-full .hq-hive-side { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Hive alone (?full=1, the New tab button): the six rooms fill the window; no top bar, menu, head or panels.
+   html.hq-hive-alone (not .hq-full: that is a grid cell elsewhere). The clock, Replay and Full screen wait behind a small corner button. */
+.hq-hive-fs, .hq-hive-menu { display: none; }
+.hq-hive-alone .hq-top, .hq-hive-alone .hq-menu, .hq-hive-alone .hq-more, .hq-hive-alone [data-page="main-frame"] > .hq-head, .hq-hive-alone .hq-hive-about, .hq-hive-alone .hq-hive-pop, .hq-hive-alone .hq-hive-side { display: none; }
+.hq-hive-alone .hq-hive-fs { display: inline-flex; }
+.hq-hive-alone .hq-main { margin: 0; padding: 0; }
+.hq-hive-alone .hq-hive-menu { display: grid; place-items: center; position: fixed; top: 8px; right: 8px; z-index: 31; width: 30px; height: 30px; padding: 0; border: 1px solid var(--hq-line-strong); border-radius: 50%; background: rgba(5, 6, 7, .6); color: var(--hq-text); font-size: 18px; cursor: pointer; opacity: .8; transition: opacity .2s; }
+.hq-hive-alone .hq-hive-menu:hover, .hq-hive-alone.hq-hive-open .hq-hive-menu { opacity: 1; }
+.hq-hive-alone .hq-hive-tools { display: none; position: fixed; top: 44px; right: 8px; z-index: 30; margin: 0; padding: 6px 8px; border-radius: 12px; background: rgba(5, 6, 7, .85); backdrop-filter: blur(6px); }
+.hq-hive-alone.hq-hive-open .hq-hive-tools { display: flex; }
+.hq-hive-alone .hq-hive { gap: 0; height: 100vh; }
+.hq-hive-alone .hq-hive-scene, .hq-hive-alone .hq-hive-floors { border-radius: 0; }
+.hq-hive-alone .hq-hive-floors { border-left: 0; border-right: 0; border-bottom: 0; }
+.hq-hive-alone .hq-hive-room { height: 50vh; min-height: 150px; }
+@media (max-width: 640px) { .hq-hive-alone .hq-hive-room { height: calc(100vh / 3); min-height: 110px; } }
 @media (max-width: 900px) { .hq-hive-side { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .hq-hive-floors { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hq-hive-room:nth-child(3n) { border-right: 2px solid var(--hq-line-strong); } .hq-hive-room:nth-child(2n) { border-right: 0; } }
 @media (prefers-reduced-motion: reduce) { .hq-hive-agent, .hq-hive-agent * { animation: none !important; transition: none !important; } }
