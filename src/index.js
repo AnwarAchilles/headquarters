@@ -4897,7 +4897,7 @@ const Hive = {
       if (first) {
         this.from = d.since;
         this.clock = d.since;
-        d.agents.forEach((a) => { if (a.active && a.status !== 'offline') this.place(a, 'lounge'); }); // who is around now waits in the Lounge
+        d.agents.forEach((a) => { if (a.active && a.status === 'online') this.place(a, 'lounge'); }); // only who is online now waits in the Lounge (idle = a session kept, but quiet: not in the building)
       }
       d.agents.forEach((a) => { this.people[a.id] = a; if (this.agents[a.id]) this.agents[a.id].status = a.status; });
       d.missed.forEach((m) => { if (!this.missed.has(m.key)) this.missed.set(m.key, m); });
@@ -5133,11 +5133,11 @@ const Hive = {
     this.paintFeed();
   },
 
-  // nothing done for IDLE seconds: to the Lounge; gone (offline) and quiet: out of the building
+  // nothing done for IDLE seconds: online = to the Lounge; not online (idle, offline) = out of the building
   sweep() {
     Object.values(this.agents).forEach((a) => {
       if (a.room === 'lounge' || this.clock - a.last < this.IDLE) return;
-      if (a.status === 'offline' && this.live) { // out through its room's door
+      if (a.status !== 'online' && this.live) { // not online (idle or offline) and quiet: out through its room's door
         delete this.agents[a.id];
         a.tok++;
         a.warping = true;
