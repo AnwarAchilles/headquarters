@@ -1,28 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="hc" data-state="idle" viewBox="0 0 140 94" width="140" height="94" fill="none" stroke-linecap="round" stroke-linejoin="round" style="overflow:visible;--from-x:-60px">
+<svg xmlns="http://www.w3.org/2000/svg" class="hc" data-state="idle" viewBox="0 0 140 94" width="140" height="94" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="overflow:visible;--from-x:-60px">
 <style>
-.hc .hc-l{stroke:#1b1d2a;stroke-width:2.5}
-.hc .hc-a{animation-duration:3s;animation-fill-mode:both;transform-box:view-box}
+.hc{color:var(--holo,#afd554);opacity:.5;transition:opacity .4s}
+.hc:not([data-state=idle]):not([data-state=empty]){opacity:1;filter:drop-shadow(0 0 3px)}
+.hc .hc-a{animation-duration:2.8s;animation-fill-mode:both;transform-box:view-box}
 .hc .hc-off{opacity:0}
-.hc .hc-gear{transform-origin:114px 31px}.hc .hc-lock{transform-origin:70px 28px}.hc .hc-red{transform-origin:30px 75px}.hc .hc-bars rect{transform-box:fill-box;transform-origin:50% 100%}
-.hc[data-state=read] .hc-log path{stroke-dasharray:1 2;animation:hc-line .7s linear both 2}
-.hc[data-state=read] .hc-log path:nth-child(2){animation-delay:.3s}.hc[data-state=read] .hc-log path:nth-child(3){animation-delay:.6s}.hc[data-state=read] .hc-log path:nth-child(4){animation-delay:.9s}
-.hc[data-state=remove] .hc-log path{stroke-dasharray:1 2;animation:hc-wipe 3s both}.hc[data-state=remove] .hc-red{animation-name:hc-press}
-.hc[data-state=chart] .hc-bars rect{animation:hc-grow 1.4s both}.hc[data-state=chart] .hc-bars rect:nth-child(2){animation-delay:.4s}.hc[data-state=chart] .hc-bars rect:nth-child(3){animation-delay:.8s}
-.hc[data-state=set] .hc-gear{animation-name:hc-spin;animation-timing-function:ease-in-out}.hc[data-state=lock] .hc-lock{animation-name:hc-lock}
-@keyframes hc-line{from{stroke-dashoffset:1.1}to{stroke-dashoffset:0}}
-@keyframes hc-wipe{0%,18%{stroke-dashoffset:0;opacity:1}40%{stroke-dashoffset:1.1;opacity:1}41%,80%{stroke-dashoffset:1.1;opacity:0}81%{stroke-dashoffset:0;opacity:0}100%{stroke-dashoffset:0;opacity:1}}
-@keyframes hc-press{0%,40%,100%{transform:none}10%,24%{transform:scale(1.7)}17%{transform:scale(.8)}}
+.hc .hc-hi{stroke:#e6ffb0}
+@keyframes hc-make{0%,12%{clip-path:inset(0 0 100% 0)}58%{clip-path:inset(-3px);opacity:1}64%{opacity:.35}68%{opacity:1}72%{opacity:.5}76%,100%{opacity:1;clip-path:inset(-3px)}}
+@keyframes hc-gone{0%,8%{opacity:1}12%{opacity:.3}16%{opacity:1}20%{opacity:.3}24%{opacity:.9}29%,80%{opacity:0}100%{opacity:1}}
+@keyframes hc-bit{0%{opacity:.9;transform:none}100%{opacity:0;transform:translate(calc((var(--i) - 2.5)*3px),-24px)}}
+.hc[data-state=remove] .hc-bit{animation:hc-bit 1.4s calc(.75s + var(--i)*.06s) forwards}
+
+.hc .hc-gear{transform-origin:115px 29.5px}.hc .hc-lock{transform-origin:70px 26px}.hc .hc-bars rect{transform-box:fill-box;transform-origin:50% 100%}
+.hc[data-state=read] .hc-log path{stroke-dasharray:1 2;animation:hc-type .6s linear both 2}.hc[data-state=read] .hc-log path:nth-child(2){animation-delay:.3s}.hc[data-state=read] .hc-log path:nth-child(3){animation-delay:.6s}.hc[data-state=read] .hc-log path:nth-child(4){animation-delay:.9s}
+.hc[data-state=chart] .hc-bars rect{animation:hc-grow 1.2s both}.hc[data-state=chart] .hc-bars rect:nth-child(2){animation-delay:.4s}.hc[data-state=chart] .hc-bars rect:nth-child(3){animation-delay:.8s}
+.hc[data-state=set] .hc-gear{animation-name:hc-spin;animation-timing-function:ease-in-out}.hc[data-state=lock] .hc-lock{animation-name:hc-lock}.hc[data-state=remove] .hc-log{animation-name:hc-gone}.hc[data-state=remove] .hc-key{animation-name:hc-key}
+@keyframes hc-type{from{stroke-dashoffset:1.1}to{stroke-dashoffset:0}}
 @keyframes hc-grow{from{transform:scaleY(0)}70%{transform:scaleY(1.12)}to{transform:none}}
 @keyframes hc-spin{to{transform:rotate(360deg)}}
-@keyframes hc-lock{0%{transform:scale(2);opacity:0}16%{transform:scale(.88);opacity:1}24%,82%{transform:none;opacity:1}100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.hc *{animation-duration:.01s!important}}
+@keyframes hc-key{0%,30%,100%{stroke:currentColor}8%,20%{stroke:#fff}}
+@keyframes hc-lock{0%{opacity:0;transform:scale(1.3)}10%{opacity:.9}14%{opacity:.3}20%,82%{opacity:1;transform:none}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.hc *{animation-duration:.01s!important;animation-delay:0s!important}}
 </style>
-<ellipse cx="70" cy="91" rx="64" ry="3" fill="#000" opacity=".35"/>
-<path d="M26 48v14M70 48v14M114 48v14" stroke="#1b1d2a" stroke-width="6.5"/><path d="M26 48v14M70 48v14M114 48v14" stroke="#98a1bd" stroke-width="3"/><path class="hc-l" d="M14 61h112l9 28H5z" fill="#6f7a96"/>
-<rect x="6" y="14" width="40" height="34" rx="3" stroke="#1b1d2a" stroke-width="7"/><rect x="6" y="14" width="40" height="34" rx="3" fill="#2f3247" stroke="#98a1bd" stroke-width="3"/><rect x="50" y="6" width="40" height="42" rx="3" stroke="#1b1d2a" stroke-width="7"/><rect x="50" y="6" width="40" height="42" rx="3" fill="#2f3247" stroke="#98a1bd" stroke-width="3"/><rect x="94" y="14" width="40" height="34" rx="3" stroke="#1b1d2a" stroke-width="7"/><rect x="94" y="14" width="40" height="34" rx="3" fill="#2f3247" stroke="#98a1bd" stroke-width="3"/>
-<g class="hc-log" stroke-width="3.5"><path pathLength="1" stroke="#5cc0a2" d="M13 22h16"/><path pathLength="1" stroke="#4a8fd8" d="M13 28h25"/><path pathLength="1" stroke="#d9a53a" d="M13 34h19"/><path pathLength="1" stroke="#5cc0a2" d="M13 40h23"/></g>
-<g class="hc-bars" stroke="none"><rect x="56" y="28" width="7" height="14" fill="#4a8fd8"/><rect x="66.500" y="20" width="7" height="22" fill="#5cc0a2"/><rect x="77" y="13" width="7" height="29" fill="#d9a53a"/></g>
-<g class="hc-a hc-gear" stroke="#8570cf" stroke-width="6" stroke-linecap="butt"><path d="M114 19v24M103.600 25l20.800 12M103.600 37l20.800-12"/><circle cx="114" cy="31" r="6.500" fill="#2f3247" stroke-width="5"/></g>
-<g stroke="none"><circle cx="30" cy="75" r="4" fill="#d0607f" class="hc-a hc-red"/><circle cx="43" cy="75" r="4" fill="#d9a53a"/><circle cx="56" cy="75" r="4" fill="#5cc0a2"/></g><path d="M76 71h34M76 79h34" stroke="#e9e7f2" stroke-width="3" opacity=".7"/>
-<g class="hc-a hc-off hc-lock"><path d="M62 26v-6q0-8 8-8t8 8v6" stroke="#1b1d2a" stroke-width="7"/><path d="M62 26v-6q0-8 8-8t8 8v6" stroke="#98a1bd" stroke-width="3.5"/><rect class="hc-l" x="57" y="25" width="26" height="18" rx="3" fill="#d9a53a"/><path d="M70 31v5" stroke="#3a3d55" stroke-width="4"/></g>
+<defs><linearGradient id="hc-beam" x1="0" y1="1" x2="0" y2="0"><stop stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+<path d="M58 88L11.2 62h117.6L82 88z" stroke="none" fill="url(#hc-beam)"/><path d="M56 89h28" stroke-width="3"/>
+<rect x="5" y="12" width="40" height="35" rx="4" fill="#0c1409" fill-opacity=".62"/><rect x="50" y="5" width="40" height="42" rx="4" fill="#0c1409" fill-opacity=".62"/><rect x="95" y="12" width="40" height="35" rx="4" fill="#0c1409" fill-opacity=".62"/><path d="M16 53h108l7 9H9z" fill="#0c1409" fill-opacity=".62"/><path class="hc-a hc-key" d="M28 57.500h.1" stroke-width="5"/><path d="M38 57.500h.1M48 57.500h.1" stroke-width="5"/><path d="M66 57.500h44"/>
+<g class="hc-a hc-log"><path pathLength="1" d="M12 20h15"/><path pathLength="1" d="M12 26.500h25"/><path pathLength="1" d="M12 33h18"/><path pathLength="1" d="M12 39.500h22"/></g><g fill="currentColor" stroke="none"><rect class="hc-off hc-bit" style="--i:0" x="12" y="17" width="12" height="7.33333"/><rect class="hc-off hc-bit" style="--i:1" x="25" y="17" width="12" height="7.33333"/><rect class="hc-off hc-bit" style="--i:2" x="12" y="25.3333" width="12" height="7.33333"/><rect class="hc-off hc-bit" style="--i:3" x="25" y="25.3333" width="12" height="7.33333"/><rect class="hc-off hc-bit" style="--i:4" x="12" y="33.6667" width="12" height="7.33333"/><rect class="hc-off hc-bit" style="--i:5" x="25" y="33.6667" width="12" height="7.33333"/></g>
+<g class="hc-a hc-bars"><rect x="57" y="28" width="6" height="13" fill="currentColor" fill-opacity=".22"/><rect x="67" y="20" width="6" height="21" fill="currentColor" fill-opacity=".22"/><rect x="77" y="12" width="6" height="29" fill="currentColor" fill-opacity=".22"/></g>
+<g class="hc-a hc-gear"><circle cx="115" cy="29.500" r="8"/><circle cx="115" cy="29.500" r="2.500"/><path d="M115 21.500v-4M115 37.500v4M121.900 25.500l3.500-2M108.100 33.500l-3.500 2M121.900 33.500l3.500 2M108.100 25.500l-3.500-2" stroke-width="3"/></g>
+<g class="hc-a hc-off hc-lock"><rect x="52" y="7" width="36" height="38" rx="3" fill="#0c1409" stroke="none"/><path d="M63 24v-5q0-7 7-7t7 7v5"/><rect x="58" y="24" width="24" height="16" rx="2" fill="currentColor" fill-opacity=".22"/><path class="hc-hi" d="M70 30v4" stroke-width="3"/></g>
 </svg>

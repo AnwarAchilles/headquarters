@@ -996,6 +996,7 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-hive-prop svg { display: block; width: 100%; height: 100%; }
 .hq-hive-agent.warp > .hq-hive-prop { opacity: 0; }
 @keyframes hq-hive-prop { from { transform: scale(.4) translateY(6px); opacity: 0; } }
+.hq-hive-scene { --holo: var(--hq-primary); } /* Juniper Lane's hologram fixtures take the doors' lime */
 .hq-hive-fixture { position: absolute; right: 16px; bottom: 8px; height: 75px; aspect-ratio: 96 / 94; pointer-events: none; z-index: 1; } /* the fixture draws its own floor shadow */
 .hq-hive-fixture svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .hq-hive-alone .hq-hive-fixture { height: 94px; }
