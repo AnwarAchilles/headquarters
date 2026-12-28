@@ -4818,9 +4818,9 @@ const Note = {
     });
   },
 };
-// EXPERIMENTAL (the /main-frame page): one tab per try: Blank | Main-Frame; ?tab= or the last one picked (Main-Frame by default)
+// EXPERIMENTAL (the /main-frame page): one tab per try: Hive | Main-Frame; ?tab= or the last one picked (Main-Frame by default)
 const Experimental = {
-  TABS: ['blank', 'main-frame'],
+  TABS: ['hive', 'main-frame'],
   ready: false,
 
   tab(name) {
@@ -4829,7 +4829,7 @@ const Experimental = {
     document.querySelectorAll('[data-xp-panel]').forEach((p) => { p.hidden = p.dataset.xpPanel !== name; });
     try { localStorage.setItem('hq-xp-tab', name); } catch (e) { /* private mode */ }
     history.replaceState(null, '', name === 'main-frame' ? '/main-frame' : '/main-frame?tab=' + name);
-    document.title = (name === 'main-frame' ? 'Main-Frame' : 'Experimental') + ' · Headquarters';
+    document.title = (name === 'main-frame' ? 'Main-Frame' : 'Hive') + ' · Headquarters';
   },
 
   init() {

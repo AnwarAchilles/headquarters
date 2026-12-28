@@ -6,8 +6,8 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 ## Unreleased
 
 ### Experimental: the Main-Frame page in tabs
-- The menu item Main-Frame is now **Experimental** (a flask icon); its page (still `/main-frame`, so invites and links hold) has two tabs: **Blank** (room for the next experiment) and **Main-Frame** (the live room as before: its note, status, title, End session, Copy invite, Open/Close in its own row).
-- `?tab=blank|main-frame`, else the last tab picked (localStorage `hq-xp-tab`), else Main-Frame.
+- The menu item Main-Frame is now **Experimental** (a flask icon); its page (still `/main-frame`, so invites and links hold) has two tabs: **Hive** (HQ's work as a live scene, coming; a placeholder for now) and **Main-Frame** (the live room as before: its note, status, title, End session, Copy invite, Open/Close in its own row).
+- `?tab=hive|main-frame`, else the last tab picked (localStorage `hq-xp-tab`), else Main-Frame.
 
 ### Board → Desk: every agent's box
 - The Desk tab lists every box of every agent (GET `api/desk/all`, `Desk::allBoxes`), not only the public ones: the dashboard is the owner's, so private boxes show here too (agents still see only public ones and those shared with them).

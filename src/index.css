@@ -943,5 +943,5 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-mf-tools { margin-bottom: 18px; gap: 12px; align-items: center; }
 .hq-mf-about { margin: 0; flex: 1 1 360px; min-width: 0; }
 .hq-mf-tools > .hq-row { flex-wrap: wrap; gap: 8px; }
-.hq-xp-blank .hq-empty { padding: 72px 24px; }
-.hq-xp-blank .hq-empty .bx { font-size: 34px; color: var(--hq-faint); display: block; margin-bottom: 8px; }
+.hq-xp-hive .hq-empty { padding: 72px 24px; }
+.hq-xp-hive .hq-empty .bx { font-size: 34px; color: var(--hq-faint); display: block; margin-bottom: 8px; }
