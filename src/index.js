@@ -4859,6 +4859,10 @@ const Hive = {
       document.getElementById('hive-rooms').innerHTML = Object.entries(this.ROOMS).map(([id, [name, icon]]) =>
         `<div class="hq-hive-room" data-room="${id}"><span class="hq-hive-door" title="Door"></span><span class="hq-hive-room-name"><i class="bx ${icon}"></i> ${name}</span><i class="bx ${icon} hq-hive-room-art"></i></div>`).join('');
       document.getElementById('hive-replay').addEventListener('click', () => this.replay());
+      document.getElementById('hive-fs').addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen?.().catch(() => {});
+      });
       document.getElementById('hive-copy').addEventListener('click', () => this.copy());
       document.addEventListener('visibilitychange', () => { if (this.visible()) this.start(); });
       new ResizeObserver(() => this.layout(false)).observe(document.getElementById('hive-house'));
@@ -5229,7 +5233,9 @@ const Experimental = {
     }
     let saved = '';
     try { saved = localStorage.getItem('hq-xp-tab') || ''; } catch (e) { /* private mode */ }
-    this.tab(new URLSearchParams(location.search).get('tab') || saved || 'main-frame');
+    const q = new URLSearchParams(location.search);
+    if (q.get('full') === '1') { document.documentElement.classList.add('hq-full'); q.set('tab', 'hive'); }
+    this.tab(q.get('tab') || saved || 'main-frame');
   },
 };
 
