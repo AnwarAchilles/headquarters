@@ -4979,7 +4979,7 @@ const Hive = {
     if (!owner) { el.type = 'button'; el.dataset.card = p.id; }
     el.style.setProperty('--c', owner ? 'var(--hq-primary)' : `hsl(${this.hue(p.id)} 55% 55%)`);
     el.style.setProperty('--blink', (this.hue(p.id) % 30) / 10 + 's');
-    el.innerHTML = `<span class="hq-hive-say"></span><img class="hq-hive-prop" alt="" hidden><span class="hq-hive-name">${UI.esc(owner ? 'HQ' : p.name)}</span>${this.box()}`;
+    el.innerHTML = `<span class="hq-hive-say"></span><span class="hq-hive-prop" hidden></span><span class="hq-hive-name">${UI.esc(owner ? 'HQ' : p.name)}</span>${this.box()}`;
     document.getElementById('hive-stage').appendChild(el);
     const a = { id: p.id, name: owner ? 'HQ' : p.name, role: p.role || '', status: p.status || '', el, room, last: this.clock, x: null, y: null, s: 1, tx: 0, ty: 0, tok: 0, warping: false, from: '' };
     this.agents[p.id] = a;
@@ -5207,24 +5207,33 @@ const Hive = {
     later(5600, () => { this.carry(a, false); this.play(a, then[1], then[2], kind); });
   },
 
+  // a prop's SVG, inline so index.css can set its line colour (--hive-line): fetched once, kept by name
+  svgs: {},
+  inline(el, name) {
+    el.dataset.prop = name;
+    const put = (t) => { if (el.dataset.prop === name) el.innerHTML = t; };
+    if (this.svgs[name] !== undefined) { put(this.svgs[name]); return; }
+    fetch('/assets/hive/props/' + name + '.svg').then((r) => (r.ok ? r.text() : '')).then((t) => { this.svgs[name] = t; put(t); }).catch(() => {});
+  },
+
   // the crate in the box's hands while it walks (prop-record), never mirrored
   carry(a, on) {
-    const img = a.el.querySelector('.hq-hive-prop');
+    const el = a.el.querySelector('.hq-hive-prop');
     clearTimeout(a.propOff);
-    img.src = '/assets/hive/props/record.svg';
-    img.title = 'a record';
-    img.hidden = !on;
+    this.inline(el, 'record');
+    el.title = 'a record';
+    el.hidden = !on;
   },
 
   // Juniper Lane's prop for the action (dist/assets/hive/props), beside the box while it works; never mirrored with it
   prop(a, name) {
-    const img = a.el.querySelector('.hq-hive-prop');
+    const el = a.el.querySelector('.hq-hive-prop');
     clearTimeout(a.propOff);
-    if (!name) { img.hidden = true; return; }
-    img.src = '/assets/hive/props/' + name + '.svg';
-    img.title = name;
-    img.hidden = false;
-    a.propOff = setTimeout(() => { img.hidden = true; }, this.live ? 4000 : 1600);
+    if (!name) { el.hidden = true; return; }
+    this.inline(el, name);
+    el.title = name;
+    el.hidden = false;
+    a.propOff = setTimeout(() => { el.hidden = true; }, this.live ? 4000 : 1600);
   },
 
   // an envelope from one box to another
