@@ -994,15 +994,9 @@ button.hq-top-btn i { font-size: 17px; }
 .hq-hive-prop { position: absolute; left: 100%; bottom: 2px; width: calc(24px / var(--s)); height: calc(24px / var(--s)); margin-left: 2px; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); animation: hq-hive-prop .25s ease-out; z-index: 2; }
 .hq-hive-prop[hidden] { display: none; }
 .hq-hive-prop svg { display: block; width: 100%; height: 100%; }
-/* one line colour for Juniper Lane's art: her files draw it light (#e9e7f2); on the photo rooms a dark line sits better.
-   Their own <style> sets .xx .xx-l, so these rules add the svg for weight. */
-.hq-hive-scene { --hive-line: #1b1d2a; }
-.hq-hive-fixture svg [stroke="#e9e7f2"], .hq-hive-fixture svg .hb-l, .hq-hive-fixture svg .ht-l, .hq-hive-fixture svg .hd-l,
-.hq-hive-fixture svg .hh-l, .hq-hive-fixture svg .hs-l, .hq-hive-fixture svg .hc-l,
-.hq-hive-prop svg[stroke="#e9e7f2"], .hq-hive-prop svg [stroke="#e9e7f2"] { stroke: var(--hive-line); }
 .hq-hive-agent.warp > .hq-hive-prop { opacity: 0; }
 @keyframes hq-hive-prop { from { transform: scale(.4) translateY(6px); opacity: 0; } }
-.hq-hive-fixture { position: absolute; right: 16px; bottom: 8px; height: 75px; aspect-ratio: 96 / 94; pointer-events: none; z-index: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .6)); }
+.hq-hive-fixture { position: absolute; right: 16px; bottom: 8px; height: 75px; aspect-ratio: 96 / 94; pointer-events: none; z-index: 1; } /* the fixture draws its own floor shadow */
 .hq-hive-fixture svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .hq-hive-alone .hq-hive-fixture { height: 94px; }
 @media (max-width: 640px) { .hq-hive-fixture, .hq-hive-alone .hq-hive-fixture { height: 52px; right: 8px; } }

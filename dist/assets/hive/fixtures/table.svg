@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="hh" data-state="idle" viewBox="0 0 140 94" width="140" height="94" fill="none" stroke-linecap="round" stroke-linejoin="round" style="overflow:visible;--from-x:-60px">
 <style>
-.hh .hh-l{stroke:#e9e7f2;stroke-width:3.5}
+.hh .hh-l{stroke:#1b1d2a;stroke-width:2.5}
 .hh .hh-a{animation-duration:3s;animation-fill-mode:both;transform-box:view-box}
 .hh .hh-off{opacity:0}
 .hh .hh-holo{transform-origin:70px 54px}.hh .hh-glass{transform-origin:70px 26px}.hh .hh-wave{transform-origin:70px 26px}
@@ -15,7 +15,8 @@
 @keyframes hh-turn{0%,40%{transform:none}55%,90%{transform:rotate(180deg)}100%{transform:rotate(180deg)}}
 @media(prefers-reduced-motion:reduce){.hh *{animation-duration:.01s!important}}
 </style>
-<path class="hh-l" d="M70 72v17M52 90h36"/><ellipse class="hh-l" cx="70" cy="64" rx="64" ry="12" fill="#6f7a96"/><path stroke="none" fill="#d8d6e6" d="M22 60h14l-3 6H18zM104 60h14l4 6h-15z"/>
+<ellipse cx="70" cy="91" rx="64" ry="3" fill="#000" opacity=".35"/>
+<path d="M70 72v17M52 90h36" stroke="#1b1d2a" stroke-width="6.5"/><path d="M70 72v17M52 90h36" stroke="#98a1bd" stroke-width="3"/><ellipse class="hh-l" cx="70" cy="64" rx="64" ry="12" fill="#6f7a96"/><path stroke="none" fill="#d8d6e6" d="M22 60h14l-3 6H18zM104 60h14l4 6h-15z"/>
 <path class="hh-l" d="M60 60l3-7h14l3 7z" fill="#2f3247"/>
 <g class="hh-a hh-off hh-holo"><path d="M63 52L50 34h40L77 52z" fill="#4a8fd8" opacity=".25"/><circle cx="70" cy="26" r="17" fill="#2f5f9a" stroke="#8fc4f5" stroke-width="3"/>
 <g class="hh-talk"><path d="M61 26h.1M70 26h.1M79 26h.1" stroke="#fff" stroke-width="5"/></g>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="hd" data-state="idle" viewBox="0 0 120 94" width="120" height="94" fill="none" stroke-linecap="round" stroke-linejoin="round" style="overflow:visible;--from-x:-60px">
 <style>
-.hd .hd-l{stroke:#e9e7f2;stroke-width:3.5}
+.hd .hd-l{stroke:#1b1d2a;stroke-width:2.5}
 .hd .hd-a{animation-duration:3s;animation-fill-mode:both;transform-box:view-box}
 .hd .hd-off{opacity:0}
 .hd .hd-flash{transform-origin:67px 28px}.hd .hd-sheet{transform-origin:67px 28px}.hd .hd-bin{transform-origin:81px 90px}
@@ -16,10 +16,11 @@
 @keyframes hd-bin{0%,72%,100%{transform:none}78%{transform:scale(1.15,.85)}86%{transform:scale(.94,1.08)}}
 @media(prefers-reduced-motion:reduce){.hd *{animation-duration:.01s!important}}
 </style>
-<path class="hd-l" d="M14 62v27M106 62v27M8 90h12M100 90h12M60 46v8M50 54h20"/><path class="hd-l" d="M20 53V38l11-9"/><path class="hd-l" d="M25 22l14 9l-9 9z" fill="#d9a53a"/>
-<rect class="hd-l" x="40" y="10" width="54" height="37" rx="3" fill="#2f3247"/><g class="hd-a hd-lines" stroke-width="3.5"><path pathLength="1" stroke="#5cc0a2" d="M48 19h22"/><path pathLength="1" stroke="#4a8fd8" d="M48 26h36"/><path pathLength="1" stroke="#d9a53a" d="M48 33h28"/><path pathLength="1" stroke="#d0607f" d="M48 40h16"/></g>
+<ellipse cx="60" cy="91" rx="54" ry="3" fill="#000" opacity=".35"/>
+<path d="M14 62v27M106 62v27M8 90h12M100 90h12M60 46v8M50 54h20" stroke="#1b1d2a" stroke-width="6.5"/><path d="M14 62v27M106 62v27M8 90h12M100 90h12M60 46v8M50 54h20" stroke="#98a1bd" stroke-width="3"/><path d="M20 53V38l11-9" stroke="#1b1d2a" stroke-width="6.5"/><path d="M20 53V38l11-9" stroke="#98a1bd" stroke-width="3"/><path class="hd-l" d="M25 22l14 9l-9 9z" fill="#d9a53a"/>
+<rect x="40" y="10" width="54" height="37" rx="3" stroke="#1b1d2a" stroke-width="7"/><rect x="40" y="10" width="54" height="37" rx="3" fill="#2f3247" stroke="#98a1bd" stroke-width="3"/><g class="hd-a hd-lines" stroke-width="3.5"><path pathLength="1" stroke="#5cc0a2" d="M48 19h22"/><path pathLength="1" stroke="#4a8fd8" d="M48 26h36"/><path pathLength="1" stroke="#d9a53a" d="M48 33h28"/><path pathLength="1" stroke="#d0607f" d="M48 40h16"/></g>
 <rect class="hd-a hd-off hd-flash" x="42" y="12" width="50" height="33" rx="2" fill="#fff"/>
 <rect class="hd-a hd-off hd-sheet" x="60" y="19" width="14" height="18" rx="1.5" fill="#d8d6e6"/>
 <path class="hd-l hd-a hd-bin" d="M72 71h18l-3 18H75z" fill="#4a8fd8"/><rect class="hd-l" x="5" y="54" width="110" height="8" rx="2" fill="#a8743f"/>
-<g class="hd-a hd-off hd-lens"><path d="M7 7l9 9" stroke="#e9e7f2" stroke-width="5"/><circle r="10" fill="#4a8fd8" fill-opacity=".35" stroke="#e9e7f2" stroke-width="3.5"/></g>
+<g class="hd-a hd-off hd-lens"><path d="M7 7l9 9" stroke="#1b1d2a" stroke-width="8"/><path d="M7 7l9 9" stroke="#98a1bd" stroke-width="4"/><circle r="10" stroke="#1b1d2a" stroke-width="6"/><circle r="10" fill="#4a8fd8" fill-opacity=".35" stroke="#e9e7f2" stroke-width="2.5"/></g>
 </svg>
