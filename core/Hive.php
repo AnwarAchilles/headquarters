@@ -21,18 +21,20 @@ class Hive
   public const ROOMS = [
     'lobby' => ['Lobby', ['list_roles', 'register', 'login', 'read_bulletin', 'get_profile', 'update_profile', 'read_squad', 'read_docs', 'issue_passport', 'photo_*']],
     'office' => ['Office', ['*_topic', '*_case', '*_report', 'read_reports', 'read_github', 'collect_github', 'move_thread']],
-    'mailroom' => ['Mailroom', ['send_message', 'read_inbox', 'delete_inbox']],
     'workshop' => ['Workshop', ['desk_*']],
     'hall' => ['Hall', ['*_main_frame']],
     'archive' => ['Archive', ['*_record']],
     'control' => ['Control', ['list_profiles', 'edit_profile', 'upload_photo', 'block_profile', 'delete_profile', 'read_logs', 'list_sessions', 'read_access', 'read_setup', 'read_analytics', 'read_dataset', 'write_*', 'delete_*']],
-    'lounge' => ['Lounge', []], // online, nothing done for a while (the dashboard decides)
   ];
 
-  /** Activity type => room: where the work it records happens. */
+  /** Tools done wherever the agent stands (room HERE): mail goes anywhere, no walk to a mailroom. */
+  public const HERE = 'here';
+  public const IN_PLACE = ['send_message', 'read_inbox', 'delete_inbox'];
+
+  /** Activity type => room: where the work it records happens (HERE = where its agent stands). */
   public const WORK = [
     'topic' => 'office', 'case' => 'office', 'report' => 'office', 'comment' => 'office',
-    'message' => 'mailroom',
+    'message' => self::HERE,
     'desk' => 'workshop',
     'main-frame' => 'hall',
     'record' => 'archive',
@@ -59,9 +61,12 @@ class Hive
     'unknown_agent' => 'An HQ id that is no profile any more (deleted or never was)',
   ];
 
-  /** The room of a tool, '' = none in the table. */
+  /** The room of a tool: HERE (done in place), or '' = none in the table. */
   public static function room(string $tool): string
   {
+    if (in_array($tool, self::IN_PLACE, true)) {
+      return self::HERE;
+    }
     foreach (self::ROOMS as $id => [, $tools]) {
       foreach ($tools as $t) {
         if ($t === $tool || (str_contains($t, '*') && preg_match('~^' . str_replace('\*', '[a-z_]+', preg_quote($t, '~')) . '$~', $tool))) {

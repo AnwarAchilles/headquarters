@@ -4827,10 +4827,10 @@ const Note = {
  * ========================================================================= */
 const Hive = {
   ROOMS: {
-    lobby: ['Lobby', 'bx-door-open'], office: ['Office', 'bx-briefcase'], mailroom: ['Mailroom', 'bx-envelope'], workshop: ['Workshop', 'bx-hammer'],
-    hall: ['Hall', 'bx-group'], archive: ['Archive', 'bx-archive'], control: ['Control', 'bx-shield-quarter'], lounge: ['Lounge', 'bx-coffee'],
+    lobby: ['Lobby', 'bx-door-open'], office: ['Office', 'bx-briefcase'], workshop: ['Workshop', 'bx-hammer'],
+    hall: ['Hall', 'bx-group'], archive: ['Archive', 'bx-archive'], control: ['Control', 'bx-shield-quarter'],
   },
-  IDLE: 180,   // seconds with nothing done: to the Lounge
+  IDLE: 180,   // seconds with nothing done: asleep where it stands (online) or out of the building (not online)
   POLL: 4000,
   SIZE: 40,    // a box, px
   ready: false,
@@ -4897,7 +4897,7 @@ const Hive = {
       if (first) {
         this.from = d.since;
         this.clock = d.since;
-        d.agents.forEach((a) => { if (a.active && a.status === 'online') this.place(a, 'lounge'); }); // only who is online now waits in the Lounge (idle = a session kept, but quiet: not in the building)
+        d.agents.forEach((a) => { if (a.active && a.status === 'online') this.place(a, 'lobby'); }); // only who is online now is in the building (idle = a session kept, but quiet: not in it); its room comes with its next call
       }
       d.agents.forEach((a) => { this.people[a.id] = a; if (this.agents[a.id]) this.agents[a.id].status = a.status; });
       d.missed.forEach((m) => { if (!this.missed.has(m.key)) this.missed.set(m.key, m); });
@@ -4921,7 +4921,7 @@ const Hive = {
       this.clock = Math.floor(Date.now() / 1000);
       this.sweep();
       this.paintClock();
-      this.pumping = setTimeout(() => this.pump(), 2000); // keep sweeping to the Lounge while quiet
+      this.pumping = setTimeout(() => this.pump(), 2000); // keep sweeping (asleep, out) while quiet
       if (!this.visible()) { clearTimeout(this.pumping); this.pumping = null; }
       return;
     }
@@ -5119,7 +5119,8 @@ const Hive = {
   apply(e) {
     const a = this.agent(e.by);
     a.last = e.at;
-    this.go(a, e.room);
+    a.el.classList.remove('sleep');
+    if (e.room !== 'here') this.go(a, e.room); // mail is done where it stands
     let text = this.text(e);
     if (e.type === 'message' && e.to) {
       const to = this.agent(e.to);
@@ -5128,15 +5129,15 @@ const Hive = {
     }
     this.say(a, text, !!e.gap);
     this.title(a, text);
-    this.feed.unshift({ at: e.at, by: a, text, room: e.room, gap: e.gap, title: e.title || '' });
+    this.feed.unshift({ at: e.at, by: a, text, room: a.room, gap: e.gap, title: e.title || '' });
     this.feed.length = Math.min(this.feed.length, 16);
     this.paintFeed();
   },
 
-  // nothing done for IDLE seconds: online = to the Lounge; not online (idle, offline) = out of the building
+  // nothing done for IDLE seconds: online = asleep where it stands (faded, eyes shut); not online (idle, offline) = out of the building
   sweep() {
     Object.values(this.agents).forEach((a) => {
-      if (a.room === 'lounge' || this.clock - a.last < this.IDLE) return;
+      if (this.clock - a.last < this.IDLE) return;
       if (a.status !== 'online' && this.live) { // not online (idle or offline) and quiet: out through its room's door
         delete this.agents[a.id];
         a.tok++;
@@ -5147,8 +5148,10 @@ const Hive = {
         this.layout(true);
         return;
       }
-      this.go(a, 'lounge');
-      this.title(a, 'idle');
+      if (!a.el.classList.contains('sleep')) {
+        a.el.classList.add('sleep');
+        this.title(a, 'asleep (nothing done for 3 minutes)');
+      }
     });
   },
 

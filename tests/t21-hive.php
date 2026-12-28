@@ -1,7 +1,7 @@
 <?php
 /**
- *   Hive (Experimental → Hive): the scene from the two logs. Rooms come from the table (Hive::ROOMS / WORK); a message
- *   in Activity names its receiver; a write with no Activity line, a call with no agent, a failed call and work with no
+ *   Hive (Experimental → Hive): the scene from the two logs. Rooms come from the table (Hive::ROOMS / WORK); mail is done
+ *   in place (Hive::HERE); a message in Activity names its receiver; a write with no Activity line, a call with no agent, a failed call and work with no
  *   actor are gaps; the replay window and since hold; events come oldest first, the call before its work.
  *   In process on the demo data in a scratch storage (never storage/).
  *   php tests/t21-hive.php
@@ -26,7 +26,7 @@ $ids = array_column(array_filter(Profile::all(), fn($p) => $p['active']), 'id');
 
 // the table
 $check(Hive::room('write_topic') === 'office', 'write_topic → Office (before Control\'s write_*)');
-$check(Hive::room('desk_delete') === 'workshop' && Hive::room('delete_inbox') === 'mailroom', 'desk_delete → Workshop, delete_inbox → Mailroom');
+$check(Hive::room('desk_delete') === 'workshop' && Hive::room('delete_inbox') === Hive::HERE && Hive::room('send_message') === Hive::HERE, 'desk_delete → Workshop; mail tools are done in place');
 $check(Hive::room('write_record') === 'archive' && Hive::room('say_main_frame') === 'hall', 'write_record → Archive, say_main_frame → Hall');
 $check(Hive::room('write_label') === 'control' && Hive::room('login') === 'lobby', 'write_label → Control, login → Lobby');
 $check(Hive::room('no_such_tool') === '', 'an unknown tool has no room');
@@ -64,7 +64,7 @@ $sorted = $ats;
 sort($sorted);
 $check($ats === $sorted, 'events come oldest first');
 $msg = array_values(array_filter($events, fn($e) => ($e['type'] ?? '') === 'message' && $e['by'] === $a))[0] ?? null;
-$check($msg && $msg['to'] === $b && $msg['room'] === 'mailroom' && $msg['title'] === '', 'a message names its receiver, in the Mailroom, without its title');
+$check($msg && $msg['to'] === $b && $msg['room'] === Hive::HERE && $msg['title'] === '', 'a message names its receiver, is thrown from where its sender stands, without its title');
 $own = array_values(array_filter($events, fn($e) => $e['by'] === 'OWNER'))[0] ?? null;
 $check($own && $own['to'] === $a, 'the owner\'s message to an agent is drawn (by OWNER)');
 $cm = array_values(array_filter($events, fn($e) => ($e['type'] ?? '') === 'comment'))[0] ?? null;
