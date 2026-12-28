@@ -32,11 +32,14 @@ $check(Hive::room('write_label') === 'control' && Hive::room('login') === 'lobby
 $check(Hive::room('no_such_tool') === '', 'an unknown tool has no room');
 $check(Hive::room('set_report_state') === 'office' && Hive::room('set_topic_state') === 'office' && Hive::room('set_case_state') === 'office', 'set_*_state → Office (a log gap on the live HQ)');
 preg_match_all("~self::tool\\('([a-z_]+)'~", file_get_contents(dirname(__DIR__) . '/core/Mcp/Tools.php'), $m);
-$fixtureTools = array_merge(...array_map(fn($f) => array_keys($f[1]), array_values(Hive::FIXTURES)));
-$propless = array_values(array_filter(array_unique($m[1]), fn($t) => Hive::prop($t) === '' && Hive::room($t) !== Hive::HERE && !in_array($t, $fixtureTools, true)));
+$propless = array_values(array_filter(array_unique($m[1]), fn($t) => Hive::prop($t) === '' && Hive::room($t) !== Hive::HERE && !Hive::fixed($t)));
 $check($propless === [], 'every MCP tool but mail has a prop or a fixture' . ($propless ? ': none for ' . implode(', ', $propless) : ''));
 $check(Hive::prop('desk_write') === 'pencil' && Hive::prop('desk_read') === 'desk' && Hive::prop('delete_topic') === 'trash' && Hive::prop('set_report_state') === 'stamp' && Hive::prop('send_message') === '', 'props: the specific pattern wins, mail has none');
-$check(Hive::room('write_bulletin') === 'lobby' && Hive::fixture('read_bulletin') === ['bulletin', 'read'] && Hive::fixture('write_bulletin') === [] && Hive::prop('read_bulletin') === '', 'the bulletin board is a Lobby fixture: read plays from the call, write from its Activity line');
+$check(Hive::fixture('write_topic') === ['threads', 'write', 'topic'] && Hive::fixture('set_report_state') === ['threads', 'done', 'report'] && Hive::fixture('delete_case') === ['threads', 'remove', 'case'], 'the Office wall: write, done, remove, with the kind');
+$check(Hive::fixture('desk_snapshot') === ['desk', 'snapshot', ''] && Hive::fixture('hold_main_frame') === ['table', 'wait', ''] && Hive::fixture('read_record') === ['shelf', 'read', ''], 'desk, table, shelf');
+$check(Hive::fixture('delete_role') === ['console', 'remove', ''] && Hive::fixture('write_label') === ['console', 'set', ''] && Hive::fixture('read_analytics') === ['console', 'chart', ''] && Hive::fixture('block_profile') === ['console', 'lock', ''], 'the Control console');
+$check(Hive::fixture('delete_inbox') === [] && Hive::fixture('desk_delete') === ['desk', 'remove', ''] && Hive::fixture('write_record') === [] && Hive::fixed('write_record'), 'a pattern counts only in its own room: delete_inbox is mail; a record plays from Activity');
+$check(Hive::room('write_bulletin') === 'lobby' && Hive::fixture('read_bulletin') === ['bulletin', 'read', ''] && Hive::fixture('write_bulletin') === [] && Hive::prop('read_bulletin') === '', 'the bulletin board is a Lobby fixture: read plays from the call, write from its Activity line');
 foreach (array_keys(Hive::FIXTURES) as $f) {
   if (!is_file(dirname(__DIR__) . "/dist/assets/hive/fixtures/$f.svg")) $check(false, "fixture file $f.svg");
 }
@@ -102,9 +105,18 @@ $board = fn(int $ago, string $before) => ['at' => $t($ago), 'by' => $a, 'via' =>
 file_put_contents("$tmp/activity.json", json_encode([$board(5, 'Hello'), $board(60, '')])); // newest first: '' → Hello, then Hello → ''
 file_put_contents("$tmp/bulletin.json", json_encode(['text' => '', 'updatedAt' => '', 'by' => '', 'name' => '', 'log' => []]));
 $b2 = Hive::feed();
-$plays = array_values(array_filter(array_map(fn($e) => $e['fixture'] ?? null, $b2['events'])));
-$check($plays === [['bulletin', 'write'], ['bulletin', 'remove']] && $b2['fixtures']['bulletin'] === 'empty', 'the board: a note written, then the board emptied; it stands empty now');
+$plays = array_values(array_filter(array_map(fn($e) => $e['src'] === 'activity' ? ($e['fixture'] ?? null) : null, $b2['events'])));
+$check($plays === [['bulletin', 'write', ''], ['bulletin', 'remove', '']] && $b2['fixtures']['bulletin'] === 'empty', 'the board: a note written, then the board emptied; it stands empty now');
+$check(($b2['fixtures']['table'] ?? '') === 'idle', 'the Hall table rests off with no Main-Frame open');
 $check(!array_filter($b2['events'], fn($e) => $e['src'] === 'activity' && $e['room'] !== 'lobby'), 'bulletin work is in the Lobby');
+
+// a record travels: one trip per call however many threads go, the threads' lines stay where the agent is
+$rec = fn(int $ago, string $action, string $type, string $id) => ['at' => $t($ago), 'by' => $a, 'via' => 'mcp', 'action' => $action, 'type' => $type, 'id' => $id, 'title' => 'x', 'fields' => [], 'before' => new stdClass()];
+file_put_contents("$tmp/activity.json", json_encode([$rec(5, 'restored', 'case', 'CS-T21R01'), $rec(20, 'recorded', 'topic', 'TP-T21R01'), $rec(20, 'recorded', 'report', 'RP-T21R01')]));
+$tr = Hive::feed();
+$trips = array_values(array_filter(array_map(fn($e) => $e['src'] === 'activity' ? ($e['fixture'] ?? null) : null, $tr['events'])));
+$check(count($trips) === 2 && $trips[0][0] === 'travel' && $trips[0][1] === 'store' && $trips[1] === ['travel', 'restore', 'case'], 'a record trip: packed and stored once per call, restored back');
+$check(!array_filter($tr['events'], fn($e) => $e['src'] === 'activity' && $e['room'] !== Hive::HERE), 'the trip walks the box itself (room here)');
 
 // clean up the scratch storage
 $rm = function ($dir) use (&$rm) {

@@ -79,22 +79,53 @@ class Hive
   ];
 
   /**
-   * Fixtures (Juniper Lane, dist/assets/hive/fixtures/<name>.svg): they stand on a room's floor and play when used.
-   * fixture => [room, tool => state]. A write plays from its Activity line (write, or remove when it emptied the board).
+   * Fixtures (Juniper Lane, dist/assets/hive/fixtures/<name>.svg): each room's HQ menu stands on its floor as one
+   * fixture and plays when used (Owner, 2026-12-28). fixture => [room, tool pattern => state]; '' = it plays from
+   * Activity instead (a bulletin write or clear; a record packed or restored travels between Office and Archive).
+   * A tool counts only in the fixture's own room, so delete_* never catches mail.
    */
   public const FIXTURES = [
-    'bulletin' => ['lobby', ['read_bulletin' => 'read', 'write_bulletin' => '']], // '' = it plays from the Activity line
+    'bulletin' => ['lobby', ['read_bulletin' => 'read', 'write_bulletin' => '']],
+    'threads' => ['office', ['read_topic' => 'read', 'read_case' => 'read', 'read_reports' => 'read', 'write_topic' => 'write', 'revise_topic' => 'write',
+      'write_case' => 'write', 'revise_case' => 'write', 'send_report' => 'write', 'set_*_state' => 'done', 'delete_topic' => 'remove', 'delete_case' => 'remove', 'delete_report' => 'remove']],
+    'desk' => ['workshop', ['desk_box' => 'read', 'desk_list' => 'read', 'desk_read' => 'read', 'desk_write' => 'write', 'desk_snapshot' => 'snapshot', 'desk_delete' => 'remove']],
+    'table' => ['hall', ['join_main_frame' => 'join', 'say_main_frame' => 'say', 'wait_main_frame' => 'wait', 'hold_main_frame' => 'wait', 'leave_main_frame' => 'leave']],
+    'shelf' => ['archive', ['read_record' => 'read', 'write_record' => '', 'restore_record' => '']],
+    'console' => ['control', ['read_logs' => 'read', 'list_sessions' => 'read', 'list_profiles' => 'read', 'read_analytics' => 'chart', 'block_profile' => 'lock',
+      'delete_*' => 'remove', 'read_dataset' => 'set', 'read_access' => 'set', 'read_setup' => 'set', 'edit_profile' => 'set', 'upload_photo' => 'set', 'write_*' => 'set']],
   ];
 
-  /** The fixture a tool uses: [fixture, state] ([] = none). */
+  /** The fixture a tool plays: [fixture, state, kind ('' or topic|case|report on the threads wall)]; [] = none. */
   public static function fixture(string $tool): array
   {
-    foreach (self::FIXTURES as $name => [, $tools]) {
-      if (isset($tools[$tool])) {
-        return $tools[$tool] === '' ? [] : [$name, $tools[$tool]];
+    [$name, $state] = self::fixtureOf($tool);
+    if ($state === '') {
+      return [];
+    }
+    return [$name, $state, $name === 'threads' && preg_match('~(topic|case|report)~', $tool, $m) ? $m[1] : ''];
+  }
+
+  /** Whether a fixture shows this tool (also when it plays from Activity): then it needs no prop. */
+  public static function fixed(string $tool): bool
+  {
+    return self::fixtureOf($tool)[0] !== '';
+  }
+
+  /** [fixture, state] of a tool in its own room ('' state = from Activity); ['', ''] = none. */
+  private static function fixtureOf(string $tool): array
+  {
+    $room = self::room($tool);
+    foreach (self::FIXTURES as $name => [$at, $tools]) {
+      if ($at !== $room) {
+        continue;
+      }
+      foreach ($tools as $pattern => $state) {
+        if (self::fits($pattern, $tool)) {
+          return [$name, $state];
+        }
       }
     }
-    return [];
+    return ['', ''];
   }
 
   /** The prop of a tool ('' = none: mail, a fixture's tool, or a tool not in PROPS). */
@@ -185,6 +216,7 @@ class Hive
     }
 
     // Activity first: the calls look for their work in it
+    $trips = []; // a record trip per agent, second and action
     $done = []; // HQ id => [unix times of its Activity lines]
     foreach ($work as $a) {
       $at = strtotime((string) ($a['at'] ?? '')) ?: 0;
@@ -212,8 +244,17 @@ class Hive
       $events[] = ['key' => $key, 'at' => $at, 'src' => 'activity', 'by' => $by, 'room' => $room,
         'action' => (string) ($a['action'] ?? ''), 'type' => $type, 'target' => $target, 'to' => $to, 'via' => (string) ($a['via'] ?? ''),
         'title' => $type === 'message' ? '' : Headquarters::cut((string) ($a['title'] ?? ''), 80), 'ok' => true, 'gap' => '']; // a message's title is only "A → B"
+      if (in_array($a['action'] ?? '', ['recorded', 'restored'], true) && in_array($type, ['topic', 'case', 'report'], true)) {
+        $i = array_key_last($events);
+        $events[$i]['room'] = self::HERE; // the travel walks it: Office → Archive (recorded) or back (restored)
+        $trip = $by . '|' . $at . '|' . $a['action'];
+        if (!isset($trips[$trip])) { // one trip per call, however many threads go
+          $trips[$trip] = true;
+          $events[$i]['fixture'] = ['travel', $a['action'] === 'recorded' ? 'store' : 'restore', $type];
+        }
+      }
       if ($type === 'bulletin' && isset($board[($a['at'] ?? '') . '|' . $by])) {
-        $events[array_key_last($events)]['fixture'] = ['bulletin', $board[($a['at'] ?? '') . '|' . $by]];
+        $events[array_key_last($events)]['fixture'] = ['bulletin', $board[($a['at'] ?? '') . '|' . $by], ''];
       }
     }
 
@@ -248,7 +289,7 @@ class Hive
       } elseif (preg_match(self::TARGETED, $tool) && !array_filter($done[$by] ?? [], fn($t) => abs($t - $at) <= self::PAIR)) {
         $gap = 'no_target';
       }
-      $events[] = ['key' => $key, 'at' => $at, 'src' => 'log', 'by' => $by, 'room' => $room, 'tool' => $tool, 'prop' => self::prop($tool), 'fixture' => self::fixture($tool) ?: null, 'ok' => $ok, 'gap' => $gap];
+      $events[] = ['key' => $key, 'at' => $at, 'src' => 'log', 'by' => $by, 'room' => $room, 'tool' => $tool, 'prop' => self::fixed($tool) ? '' : self::prop($tool), 'fixture' => self::fixture($tool) ?: null, 'ok' => $ok, 'gap' => $gap];
     }
 
     // oldest first; at the same second, the call before its work
@@ -270,7 +311,7 @@ class Hive
       'agents' => $agents,
       'rooms' => array_map(fn($r) => $r[0], self::ROOMS),
       'missed' => $missed,
-      'fixtures' => ['bulletin' => $boardNow ? 'idle' : 'empty'], // each fixture's state now
+      'fixtures' => ['bulletin' => $boardNow ? 'idle' : 'empty', 'table' => MainFrame::current() !== '' ? 'open' : 'idle'], // each fixture's rest now: a board with or without a note; the table on while a room is open
       'gaps' => self::GAPS,
       'limits' => [
         'log' => ['keep' => Log::KEEP, 'count' => count($log), 'oldest' => $oldest($log)],

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ht" data-state="idle" data-kind="report" viewBox="0 0 150 94" width="150" height="94" fill="none" stroke-linecap="round" stroke-linejoin="round" style="overflow:visible;--from-x:-60px">
+<style>
+.ht .ht-l{stroke:#e9e7f2;stroke-width:3.5}
+.ht .ht-a{animation-duration:3s;animation-fill-mode:both;transform-box:view-box}
+.ht .ht-off{opacity:0}
+.ht{--k:113px;--dx:-38px}.ht[data-kind=topic]{--k:28px;--dx:47px}.ht[data-kind=case]{--k:75px;--dx:0px}
+.ht .ht-at{transform:translate(var(--k),48px)}
+.ht .ht-topic{transform-origin:28px 48px}.ht .ht-case{transform-origin:75px 48px}.ht .ht-report{transform-origin:113px 48px}.ht .ht-crate{transform-origin:75px 90px}
+.ht .ht-lens,.ht .ht-ok{transform-box:fill-box;transform-origin:0 0}
+.ht[data-state=write][data-kind=topic] .ht-topic,.ht[data-state=write][data-kind=case] .ht-case,.ht[data-state=write][data-kind=report] .ht-report{animation-name:ht-write}
+.ht[data-state=remove][data-kind=topic] .ht-topic,.ht[data-state=remove][data-kind=case] .ht-case,.ht[data-state=remove][data-kind=report] .ht-report{animation-name:ht-remove}
+.ht[data-state=pack][data-kind=topic] .ht-topic,.ht[data-state=pack][data-kind=case] .ht-case,.ht[data-state=pack][data-kind=report] .ht-report{animation-name:ht-pack}
+.ht[data-state=read] .ht-lens{animation-name:ht-read}.ht[data-state=done] .ht-ok{animation-name:ht-done}.ht[data-state=pack] .ht-crate{animation-name:ht-crate}
+@keyframes ht-write{0%{transform:translate(var(--from-x),30px) scale(.4);opacity:0}8%{transform:translate(var(--from-x),26px) scale(.5) rotate(-15deg);opacity:1}42%{transform:translate(0,-3px) scale(1.2) rotate(4deg)}52%,100%{transform:none;opacity:1}}
+@keyframes ht-read{0%{transform:translate(-14px,-34px) scale(.6);opacity:0}15%{transform:translate(-8px,-24px);opacity:1}35%{transform:translate(8px,-24px)}55%{transform:translate(-6px,0)}78%{transform:translate(6px,0);opacity:1}100%{transform:translate(6px,0) scale(.7);opacity:0}}
+@keyframes ht-done{0%{transform:scale(2.6);opacity:0}16%{transform:scale(.85);opacity:1}24%,82%{transform:none;opacity:1}100%{opacity:0}}
+@keyframes ht-remove{0%{transform:none}14%{transform:rotate(16deg)}50%{transform:translate(4px,34px) rotate(70deg);opacity:1}64%{transform:translate(4px,34px) rotate(80deg);opacity:0}65%,84%{transform:none;opacity:0}100%{transform:none;opacity:1}}
+@keyframes ht-pack{0%,18%{transform:none;opacity:1}40%{transform:translate(var(--dx),-2px) scale(.8)}58%{transform:translate(var(--dx),28px) scale(.5);opacity:1}62%{transform:translate(var(--dx),30px) scale(.4);opacity:0}63%,84%{transform:none;opacity:0}100%{transform:none;opacity:1}}
+@keyframes ht-crate{0%{transform:scale(.3);opacity:0}14%{transform:scale(1.1);opacity:1}20%,58%{transform:none;opacity:1}66%{transform:scale(1.14,.84)}76%{transform:scale(.95,1.08)}84%,100%{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.ht *{animation-duration:.01s!important}}
+</style>
+<path class="ht-l" d="M24 64v25M126 64v25M17 90h14M119 90h14"/><rect class="ht-l" x="5" y="6" width="140" height="58" rx="4" fill="#8d623a"/><path d="M52 12v46M98 12v46" stroke="#e9e7f2" stroke-width="1.5" opacity=".4"/>
+<rect x="12" y="13" width="32" height="19" rx="2" fill="#4a8fd8"/><path d="M59 32V14h11l3 4h18v14z" fill="#d9a53a"/><rect x="106" y="12" width="14" height="20" rx="1.5" fill="#d8d6e6"/><rect x="125" y="12" width="14" height="20" rx="1.5" fill="#d8d6e6"/><rect x="125" y="38" width="14" height="20" rx="1.5" fill="#d8d6e6"/>
+<path d="M17 20h18M17 26h11" stroke="#fff" stroke-width="2.5"/><path d="M110 19h6M110 25h6M129 19h6M129 25h6M129 45h6M129 51h6" stroke="#3a3d55" stroke-width="2"/>
+<g class="ht-a ht-topic"><rect x="12" y="38" width="32" height="19" rx="2" fill="#4a8fd8"/><path d="M17 45h18M17 51h11" stroke="#fff" stroke-width="2.5"/></g>
+<g class="ht-a ht-case"><path d="M59 57V39h11l3 4h18v14z" fill="#d9a53a"/><path d="M64 50h16" stroke="#fff" stroke-width="2.5"/></g>
+<g class="ht-a ht-report"><rect x="106" y="38" width="14" height="20" rx="1.5" fill="#d8d6e6"/><path d="M110 45h6M110 51h6" stroke="#3a3d55" stroke-width="2"/></g>
+<g class="ht-at"><g class="ht-a ht-off ht-lens"><path d="M7 7l9 9" stroke="#e9e7f2" stroke-width="5"/><circle r="10" fill="#4a8fd8" fill-opacity=".35" stroke="#e9e7f2" stroke-width="3.5"/></g><g class="ht-a ht-off ht-ok"><circle class="ht-l" r="9" fill="#3a9f82" style="stroke-width:2.5"/><path d="M-4 0l3 3l5-6" stroke="#fff" stroke-width="3"/></g></g>
+<g class="ht-a ht-off ht-crate"><rect class="ht-l" x="61" y="68" width="28" height="21" rx="2" fill="#a8743f" style="stroke-width:2.5"/><path d="M75.0 69v7" stroke="#d9a53a" stroke-width="5" stroke-linecap="butt"/><path d="M67 84h7" stroke="#e9e7f2" stroke-width="2.5"/></g>
+</svg>
