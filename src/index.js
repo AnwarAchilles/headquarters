@@ -1208,11 +1208,12 @@ const Rel = {
     ['modal-report-view', 'modal-topic', 'modal-case', 'modal-record'].forEach((m) => UI.close(m));
     this.list = await UI.api('threads').catch(() => this.list);
     const at = (this.list.find((x) => x.id === id) || {}).record;
-    if (at) return Records.item(at, id);
+    if (at) { Thread.need('record'); return Records.item(at, id); }
     const kind = this.kind(id);
     if (kind === 'topic') return Topics.open(id);
     if (kind === 'case') return Cases.open(id);
-    const r = (await UI.api('reports').catch(() => [])).find((x) => x.id === id);
+    Thread.need('report'); // the report modal's buttons are set up with its tab
+    const r = Reports.list.find((x) => x.id === id) || (await UI.api('reports').catch(() => [])).find((x) => x.id === id);
     if (r) Reports.view(r); else UI.toast(`${id} is not in HQ`, 'error');
   },
 
@@ -2317,6 +2318,11 @@ const Reports = {
  * ============================================================ */
 
 const Thread = {
+  ready: false,
+  bound: {}, // the tabs whose panel is set up (its listeners, once)
+  fresh: {}, // the tabs loaded on this visit of the page
+  PANES: { topic: () => Topics, case: () => Cases, report: () => Reports, record: () => Records },
+
   tab(name) {
     document.querySelectorAll('#thread-tab button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     document.getElementById('thread-topic').hidden = name !== 'topic';
@@ -2324,16 +2330,49 @@ const Thread = {
     document.getElementById('thread-report').hidden = name !== 'report';
     document.getElementById('thread-record').hidden = name !== 'record';
     localStorage.setItem('hq-thread-tab', name);
+    this.show(name);
+  },
+
+  // only the tab shown loads (all four at once, the records too, made the page slow): set up the first time, loaded
+  // again on each visit of the page
+  show(name) {
+    const pane = this.PANES[name]();
+    if (!this.bound[name]) {
+      this.bound[name] = this.fresh[name] = true;
+      pane.init();
+    } else if (!this.fresh[name]) {
+      this.fresh[name] = true;
+      pane.load();
+    }
+  },
+
+  // a tab's panel set up (and loaded) before one of its modals opens from elsewhere (a thread chip)
+  need(name) {
+    if (!this.bound[name]) {
+      this.bound[name] = this.fresh[name] = true;
+      this.PANES[name]().init();
+    }
+  },
+
+  // the tab counts without loading the tabs (GET api/threads/count)
+  async counts() {
+    try {
+      const d = await UI.api('threads/count');
+      if (!this.fresh.topic) document.getElementById('n-hq').textContent = d.topic;
+      if (!this.fresh.case) document.getElementById('n-case').textContent = d.case;
+      if (!this.fresh.record) document.getElementById('n-record').textContent = d.record;
+    } catch (err) { /* the counts wait for their tab */ }
   },
 
   init() {
-    document.getElementById('thread-tab').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) this.tab(b.dataset.tab); });
+    if (!this.ready) {
+      this.ready = true;
+      document.getElementById('thread-tab').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) this.tab(b.dataset.tab); });
+    }
+    this.fresh = {};
     const want = new URLSearchParams(location.search).get('tab');
     this.tab(/^#report-/.test(location.hash) ? 'report' : ['topic', 'case', 'report', 'record'].includes(want) ? want : (localStorage.getItem('hq-thread-tab') || 'topic'));
-    Topics.init();
-    Cases.init();
-    Reports.init();
-    Records.init();
+    this.counts();
   },
 };
 
@@ -3594,10 +3633,14 @@ const Labels = {
   list: [],
   ready: false,
 
-  async load() {
-    try { this.list = await UI.api('labels'); } catch (err) { this.list = []; }
-    this.paint();
-    return this.list;
+  // one request at a time: the tabs that ask together share it
+  load() {
+    return this.pending || (this.pending = (async () => {
+      try { this.list = await UI.api('labels'); } catch (err) { this.list = []; }
+      this.pending = null;
+      this.paint();
+      return this.list;
+    })());
   },
 
   pill(id) {

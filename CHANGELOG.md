@@ -5,6 +5,12 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 
 ## Unreleased
 
+### Thread page: faster
+- Only the tab shown loads: the other tabs load when they are opened, and again on the next visit of the page (`Thread.show`). Before, all four loaded at once, the records too. `GET api/threads/count` gives the tab counts without the lists.
+- The Thread page sets up its tabs once. Before, each visit added their listeners again.
+- Labels load once when several tabs ask at the same time (`Labels.load` shares one request).
+- `Thread::index` looks at the disk once a second at most. Before, every report made it glob every record, several times. This process's own writes still read again at once (`Thread::forget`). On a test storage with 300 reports and 40 records, `api/reports` went from 270 ms to 50 ms, `api/labels` from 240 ms to 20 ms, and `api/topics` / `api/cases` from about 135 ms to about 14 ms.
+
 ### Desk: 100 MB a box
 - **Desk: 100 MB a box, no limit per file** (was 512 KB a file and 10 MB a desk). `Desk::MAX_BOX`; the desk keeps 500 files and 50 boxes. Uploads are copied on disk (`Desk::writeFrom`), never read into memory; `php cast start` (and the Main-Frame servers) run PHP with `upload_max_filesize=100M`, `post_max_size=110M`, `max_file_uploads=50`; the modal sends batches up to 96 MB.
 

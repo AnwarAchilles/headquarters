@@ -25,10 +25,19 @@ class Thread
   private static ?array $index = null;
   private static ?array $moves = null;
   private static string $seen = '';
+  private static float $checked = 0.0;
 
-  /** The stores as they are on disk (another process may have written them): a change = read again. */
+  /**
+   * The stores as they are on disk (another process may have written them): a change = read again. The disk is looked at
+   * once a second at most (a glob over every record each call made the Thread page slow): this process's own writes call
+   * forget(), which looks again at once.
+   */
   private static function fresh(): void
   {
+    if (self::$seen !== '' && microtime(true) - self::$checked < 1.0) {
+      return;
+    }
+    self::$checked = microtime(true);
     clearstatcache();
     $sign = '';
     foreach (['topics.json', 'cases.json', 'reports.json', 'thread-moves.json'] as $f) {
