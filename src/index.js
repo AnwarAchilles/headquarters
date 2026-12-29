@@ -2354,14 +2354,40 @@ const Thread = {
     }
   },
 
-  // the tab counts without loading the tabs (GET api/threads/count)
+  // the tab counts without loading the tabs (GET api/threads/count); its sign = what the stores look like now
   async counts() {
     try {
       const d = await UI.api('threads/count');
-      if (!this.fresh.topic) document.getElementById('n-hq').textContent = d.topic;
-      if (!this.fresh.case) document.getElementById('n-case').textContent = d.case;
-      if (!this.fresh.record) document.getElementById('n-record').textContent = d.record;
-    } catch (err) { /* the counts wait for their tab */ }
+      document.getElementById('n-hq').textContent = d.topic;
+      document.getElementById('n-case').textContent = d.case;
+      document.getElementById('n-record').textContent = d.record;
+      return d.sign;
+    } catch (err) { return ''; } // the counts wait for their tab
+  },
+
+  // auto update: every 5 s while the page is shown, the sign is asked; a change loads the tab shown again (the others
+  // when they are opened). Only the list paints again, never an open modal or form; not while a card is dragged.
+  INTERVAL: 5000,
+  shown() {
+    return !!document.querySelector('.hq-page[data-page="reports"]:not([hidden])');
+  },
+
+  watch() {
+    if (!this.timer) this.timer = setInterval(() => this.poll(), this.INTERVAL);
+  },
+
+  async poll() {
+    if (!this.shown()) { clearInterval(this.timer); this.timer = null; return; }
+    if (document.hidden || this.polling || document.querySelector('.dragging')) return;
+    this.polling = true;
+    const sign = await this.counts();
+    if (sign && this.sign && sign !== this.sign) {
+      const tab = localStorage.getItem('hq-thread-tab') || 'topic';
+      this.fresh = { [tab]: true };
+      await Promise.resolve(this.PANES[tab]().load()).catch(() => {});
+    }
+    if (sign) this.sign = sign;
+    this.polling = false;
   },
 
   init() {
@@ -2372,7 +2398,8 @@ const Thread = {
     this.fresh = {};
     const want = new URLSearchParams(location.search).get('tab');
     this.tab(/^#report-/.test(location.hash) ? 'report' : ['topic', 'case', 'report', 'record'].includes(want) ? want : (localStorage.getItem('hq-thread-tab') || 'topic'));
-    this.counts();
+    this.counts().then((sign) => { this.sign = sign; });
+    this.watch();
   },
 };
 

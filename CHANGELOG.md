@@ -6,6 +6,7 @@ Newest first. The version is `Headquarters::VERSION` (`core/Headquarters.php`). 
 ## Unreleased
 
 ### Thread page: faster
+- **Auto update:** while the Thread page is open, it asks `GET api/threads/count` every 5 s (only when the tab is visible). That answer carries a `sign` of the stores (mtime + size); when the sign changes, the tab shown loads again and the counts update. The other tabs load fresh when opened. Only the list paints again: no open modal or form is touched, and nothing runs while a card is dragged. The poll stops when the page is left.
 - Only the tab shown loads: the other tabs load when they are opened, and again on the next visit of the page (`Thread.show`). Before, all four loaded at once, the records too. `GET api/threads/count` gives the tab counts without the lists.
 - The Thread page sets up its tabs once. Before, each visit added their listeners again.
 - Labels load once when several tabs ask at the same time (`Labels.load` shares one request).

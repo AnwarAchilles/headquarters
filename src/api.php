@@ -590,12 +590,22 @@ Exura::module('GET', 'api/threads', function () {
   return ['data' => $out];
 });
 
-// the Thread tab counts, without the lists: open topics, open cases, records (index.js Thread.counts)
-Exura::module('GET', 'api/threads/count', fn() => ['data' => [
-  'topic' => count(array_filter(Topic::rows(), fn($p) => $p['state'] === 'open')),
-  'case' => count(array_filter(Cases::rows(), fn($p) => $p['state'] === 'open')),
-  'record' => count(glob(Record::dir() . '/RC-*/record.json') ?: []),
-]]);
+// the Thread tab counts, without the lists: open topics, open cases, records; sign = the stores' mtime + size, so the
+// page (index.js Thread.poll, every 5 s) loads its tab again only when something changed
+Exura::module('GET', 'api/threads/count', function () {
+  clearstatcache();
+  $sign = Record::sign();
+  foreach (['topics.json', 'cases.json', 'reports.json', 'thread-moves.json', 'labels.json'] as $f) {
+    $p = Headquarters::storage() . '/' . $f;
+    $sign .= is_file($p) ? filemtime($p) . ':' . filesize($p) . ';' : '-;';
+  }
+  return ['data' => [
+    'topic' => count(array_filter(Topic::rows(), fn($p) => $p['state'] === 'open')),
+    'case' => count(array_filter(Cases::rows(), fn($p) => $p['state'] === 'open')),
+    'record' => count(glob(Record::dir() . '/RC-*/record.json') ?: []),
+    'sign' => md5($sign),
+  ]];
+});
 
 Exura::module('POST', 'api/thread/move', function () {
   $in = Exura::method();
